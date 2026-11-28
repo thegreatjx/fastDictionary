@@ -63,6 +63,12 @@ func beginClipboardTransaction() *clipboardTransaction {
 	}
 }
 
+func (tx *clipboardTransaction) cancel() {
+	if tx != nil {
+		tx.restored = true
+	}
+}
+
 func (tx *clipboardTransaction) restore() {
 	if tx == nil || tx.restored {
 		return

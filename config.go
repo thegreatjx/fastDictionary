@@ -376,7 +376,8 @@ func cloneConfig(cfg Config) Config {
 		}
 	}
 	if cfg.SelectionBlocklist != nil {
-		clone.SelectionBlocklist = append([]string(nil), cfg.SelectionBlocklist...)
+		clone.SelectionBlocklist = make([]string, len(cfg.SelectionBlocklist))
+		copy(clone.SelectionBlocklist, cfg.SelectionBlocklist)
 	}
 	if cfg.DismissedNoteWords != nil {
 		clone.DismissedNoteWords = append([]string(nil), cfg.DismissedNoteWords...)

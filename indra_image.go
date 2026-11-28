@@ -36,11 +36,21 @@ func toGray(src image.Image) grayImage {
 			row := g.Pix[y*w : (y+1)*w]
 			for x := 0; x < w; x++ {
 				p := m.Pix[si+x*4:]
-				if p[3] == 0 {
+				a := p[3]
+				if a == 0 {
 					row[x] = 255
 					continue
 				}
-				row[x] = luma(p[0], p[1], p[2])
+				if a == 255 {
+					row[x] = luma(p[0], p[1], p[2])
+					continue
+				}
+				// *image.RGBA is alpha-premultiplied; composite over white paper.
+				inv := 255 - a
+				r := minInt(255, int(p[0])+int(inv))
+				gg := minInt(255, int(p[1])+int(inv))
+				bb := minInt(255, int(p[2])+int(inv))
+				row[x] = luma(uint8(r), uint8(gg), uint8(bb))
 			}
 		}
 		return g
@@ -50,11 +60,22 @@ func toGray(src image.Image) grayImage {
 			row := g.Pix[y*w : (y+1)*w]
 			for x := 0; x < w; x++ {
 				p := m.Pix[si+x*4:]
-				if p[3] == 0 {
+				a := p[3]
+				if a == 0 {
 					row[x] = 255
 					continue
 				}
-				row[x] = luma(p[0], p[1], p[2])
+				if a == 255 {
+					row[x] = luma(p[0], p[1], p[2])
+					continue
+				}
+				// *image.NRGBA is straight alpha; composite over white paper.
+				ia := uint32(a)
+				inv := 255 - ia
+				r := uint8((uint32(p[0])*ia + 255*inv + 127) / 255)
+				gg := uint8((uint32(p[1])*ia + 255*inv + 127) / 255)
+				bb := uint8((uint32(p[2])*ia + 255*inv + 127) / 255)
+				row[x] = luma(r, gg, bb)
 			}
 		}
 		return g
@@ -74,10 +95,23 @@ func toGray(src image.Image) grayImage {
 				row[x] = 255
 				continue
 			}
+			if a < 0xFFFF {
+				inv := 0xFFFF - a
+				r = minUint32(0xFFFF, r+inv)
+				gg = minUint32(0xFFFF, gg+inv)
+				bb = minUint32(0xFFFF, bb+inv)
+			}
 			row[x] = luma(uint8(r>>8), uint8(gg>>8), uint8(bb>>8))
 		}
 	}
 	return g
+}
+
+func minUint32(a, b uint32) uint32 {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func resizeGray(src grayImage, w, h int) grayImage {
@@ -176,7 +210,7 @@ type lineBox struct {
 	Score          float64
 }
 
-func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, int) {
+func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, int, int) {
 	if window < 1 {
 		window = 1
 	}
@@ -234,7 +268,7 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 			ink[i] = 1 - f
 		}
 	}
-	return ink, outW
+	return ink, outW, height
 }
 
 func isDarkLine(page grayImage, box lineBox) bool {

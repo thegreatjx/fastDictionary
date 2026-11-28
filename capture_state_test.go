@@ -83,8 +83,12 @@ func TestCaptureByCopyDefersRestore(t *testing.T) {
 	if !strings.Contains(body, "defer tx.restore()") {
 		t.Fatal("captureByCopy 必须用 defer 还原剪贴板")
 	}
-	if strings.Index(body, "defer tx.restore()") > strings.Index(body, "mygo.Clipboard.Clear()") {
-		t.Fatal("defer 必须在清空剪贴板之前登记")
+	if strings.Contains(body, "mygo.Clipboard.Clear()") {
+		t.Fatal("captureByCopy 不应调用 Clear() 污染剪贴板历史，应使用 GetClipboardSequenceNumber 判断变化")
+	}
+	sendIdx := strings.Index(body, "sendCtrlC()")
+	if sendIdx < 0 || strings.Index(body, "defer tx.restore()") > sendIdx {
+		t.Fatal("defer 必须在发送 Ctrl+C 之前登记")
 	}
 }
 

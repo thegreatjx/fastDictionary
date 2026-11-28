@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -35,9 +36,11 @@ var (
 )
 
 const (
-	coinitMultithreaded = 0x0
-	clsctxInprocServer  = 0x1
-	rpcEChangedMode     = 0x80010106
+	coinitMultithreaded        = 0x0
+	clsctxInprocServer         = 0x1
+	sOK                 uint32 = 0x00000000
+	sFalse              uint32 = 0x00000001
+	rpcEChangedMode     uint32 = 0x80010106
 )
 
 func comCall(this uintptr, slot int, args ...uintptr) uintptr {
@@ -84,17 +87,29 @@ func (v *variant) clear() {
 	procVariantClear.Call(uintptr(unsafe.Pointer(v)))
 }
 
+func comInitAction(hr uint32) (ok, needUninit bool) {
+	switch hr {
+	case sOK, sFalse:
+		return true, true
+	case rpcEChangedMode:
+		return true, false
+	default:
+		return false, false
+	}
+}
+
 func comApt(fn func() error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
 	hr, _, _ := procCoInitializeEx.Call(0, coinitMultithreaded)
-	owned := uint32(hr) == 0
-	defer func() {
-		if owned {
-			procCoUninitialize.Call()
-		}
-	}()
+	ok, owned := comInitAction(uint32(hr))
+	if !ok {
+		return ErrNoUIA
+	}
+	if owned {
+		defer procCoUninitialize.Call()
+	}
 	return fn()
 }
 
@@ -171,35 +186,40 @@ func selectionFromElement(el uintptr) (selection, error) {
 	}
 	defer comRelease(ranges)
 
-	length := int32(comCall(ranges, slotRangeArrayLength))
-	if length <= 0 {
+	var length int32
+	if hr := comCall(ranges, slotRangeArrayLength, uintptr(unsafe.Pointer(&length))); hr != 0 || length <= 0 {
 		return out, ErrNoUIA
 	}
 
-	var text string
+	var parts []string
 	for i := int32(0); i < length; i++ {
 		var rng uintptr
 		if hr := comCall(ranges, slotRangeArrayGetElement,
 			uintptr(i), uintptr(unsafe.Pointer(&rng))); hr != 0 || rng == 0 {
 			continue
 		}
+		var seg string
 		var bstr uintptr
 		if hr := comCall(rng, slotTextRangeGetText, ^uintptr(0), uintptr(unsafe.Pointer(&bstr))); hr == 0 && bstr != 0 {
-			text += bstrToString(bstr)
+			seg = bstrToString(bstr)
 			procSysFreeString.Call(bstr)
 		}
-		if r, ok := rangeBounds(rng); ok {
-			out.Rect, out.Bounds = r, true
+		if seg != "" {
+			parts = append(parts, seg)
+			if r, ok := rangeBounds(rng); ok {
+				out.Rect, out.Bounds = r, true
+			}
+		} else if !out.Bounds {
+			if r, ok := rangeBounds(rng); ok {
+				out.Rect, out.Bounds = r, true
+			}
 		}
 		comRelease(rng)
-		if text != "" {
-			break
-		}
 	}
-	if text == "" {
+	if len(parts) == 0 {
 		return out, ErrNoUIA
 	}
-	out.Text = text
+	out.Text = strings.Join(parts, "\n")
 	return out, nil
 }
 
@@ -351,12 +371,23 @@ func newUIAWorker() *uiaWorker {
 	return w
 }
 
+func elementProcessID(el uintptr) (int32, bool) {
+	if el == 0 {
+		return 0, false
+	}
+	var pid int32
+	if hr := comCall(el, slotElementCurrentProcessID, uintptr(unsafe.Pointer(&pid))); hr != 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
 func queryUIAOnce(uia uintptr) (selection, error) {
 	var el uintptr
 	if hr := comCall(uia, slotUiaGetFocusedElement, uintptr(unsafe.Pointer(&el))); hr != 0 {
 		el = 0
 	}
-	if el != 0 && int32(comCall(el, slotElementCurrentProcessID)) == int32(currentProcessID()) {
+	if pid, ok := elementProcessID(el); ok && pid == int32(currentProcessID()) {
 		comRelease(el)
 		el = 0
 	}
@@ -371,7 +402,7 @@ func queryUIAOnce(uia uintptr) (selection, error) {
 	pt := cursorPoint()
 	var under uintptr
 	if hr := comCall(uia, slotUiaElementFromPoint, pointArg(pt.X, pt.Y), uintptr(unsafe.Pointer(&under))); hr == 0 && under != 0 {
-		if int32(comCall(under, slotElementCurrentProcessID)) != int32(currentProcessID()) {
+		if pid, ok := elementProcessID(under); !ok || pid != int32(currentProcessID()) {
 			s, err := selectionFromElement(under)
 			comRelease(under)
 			if err == nil {

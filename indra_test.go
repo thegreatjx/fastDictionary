@@ -32,18 +32,15 @@ func TestCropLineWindowHeight(t *testing.T) {
 	}
 	box := lineBox{X0: 18, Y0: 48, X1: 382, Y1: 72, Score: 1}
 
-	ink1, w1 := cropLine(page, box, indraLineHeight, 1)
-	if len(ink1) != w1*indraLineHeight {
+	ink1, w1, h1 := cropLine(page, box, indraLineHeight, 1)
+	if h1 != indraLineHeight || len(ink1) != w1*h1 {
 		t.Fatalf("window 1 gave %d values for %dx%d, want %d",
-			len(ink1), w1, indraLineHeight, w1*indraLineHeight)
+			len(ink1), w1, h1, w1*indraLineHeight)
 	}
-	ink3, w3 := cropLine(page, box, indraLineHeight, 3)
-	if len(ink3) != w3*(indraLineHeight*3) {
+	ink3, w3, h3 := cropLine(page, box, indraLineHeight, 3)
+	if h3 != indraLatinHeight || len(ink3) != w3*h3 {
 		t.Fatalf("window 3 gave %d values for %dx%d, want %d",
-			len(ink3), w3, indraLineHeight*3, w3*(indraLineHeight*3))
-	}
-	if h := len(ink3) / w3; h != indraLatinHeight {
-		t.Fatalf("window 3 height = %d, want %d (rec.onnx's declared height)", h, indraLatinHeight)
+			len(ink3), w3, h3, w3*(indraLineHeight*3))
 	}
 	if w1 == 0 || w3 == 0 {
 		t.Fatal("crop width is zero")
@@ -62,7 +59,10 @@ func TestCropLineInvertsPaperAndInk(t *testing.T) {
 	}
 	box := lineBox{X0: 38, Y0: 23, X1: 162, Y1: 37, Score: 1}
 
-	ink, w := cropLine(page, box, indraLineHeight, 1)
+	ink, w, h := cropLine(page, box, indraLineHeight, 1)
+	if h != indraLineHeight || len(ink) != w*h {
+		t.Fatalf("cropLine returned %d values for %dx%d", len(ink), w, h)
+	}
 	var dark, light int
 	for _, v := range ink {
 		if v > 0.7 {

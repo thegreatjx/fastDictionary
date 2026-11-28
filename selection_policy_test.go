@@ -130,7 +130,7 @@ func TestSelectionTextProblem(t *testing.T) {
 		{"\r\n\t ", "empty"},
 
 		{"p", "one character"},
-		{"中", "one character"},
+		{"中", ""},
 		{"7", "one character"},
 
 		{"AI", ""},

@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -12,37 +13,38 @@ import (
 )
 
 var (
-	user32               = syscall.NewLazyDLL("user32.dll")
-	shcore               = syscall.NewLazyDLL("shcore.dll")
-	kernel32             = syscall.NewLazyDLL("kernel32.dll")
-	dwmapi               = syscall.NewLazyDLL("dwmapi.dll")
-	procKeybdEvent       = user32.NewProc("keybd_event")
-	procGetForegroundWnd = user32.NewProc("GetForegroundWindow")
-	procSetForegroundWnd = user32.NewProc("SetForegroundWindow")
-	procGetCursorPos     = user32.NewProc("GetCursorPos")
-	procGetWindowThread  = user32.NewProc("GetWindowThreadProcessId")
-	procGetClassNameW    = user32.NewProc("GetClassNameW")
-	procOpenProcess      = kernel32.NewProc("OpenProcess")
-	procQueryFullProcess = kernel32.NewProc("QueryFullProcessImageNameW")
-	procCloseHandle      = kernel32.NewProc("CloseHandle")
-	procGetAsyncKeyState = user32.NewProc("GetAsyncKeyState")
-	procGetWindowRect    = user32.NewProc("GetWindowRect")
-	procIsWindowVisible  = user32.NewProc("IsWindowVisible")
-	procIsIconic         = user32.NewProc("IsIconic")
-	procGetWindowLongPtr = user32.NewProc("GetWindowLongPtrW")
-	procSetWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
-	procSetWindowPos     = user32.NewProc("SetWindowPos")
-	procGetWindow        = user32.NewProc("GetWindow")
-	procMoveWindow       = user32.NewProc("MoveWindow")
-	procMonitorFromPoint = user32.NewProc("MonitorFromPoint")
-	procClientToScreen   = user32.NewProc("ClientToScreen")
-	procGetDpiForMonitor = shcore.NewProc("GetDpiForMonitor")
-	procDwmSetWindowAttr = dwmapi.NewProc("DwmSetWindowAttribute")
-	procGetCurrentPID    = kernel32.NewProc("GetCurrentProcessId")
-	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
-	procGetWindowTextW   = user32.NewProc("GetWindowTextW")
-	procEnumWindows      = user32.NewProc("EnumWindows")
-	procGetParent        = user32.NewProc("GetParent")
+	user32                 = syscall.NewLazyDLL("user32.dll")
+	shcore                 = syscall.NewLazyDLL("shcore.dll")
+	kernel32               = syscall.NewLazyDLL("kernel32.dll")
+	dwmapi                 = syscall.NewLazyDLL("dwmapi.dll")
+	procKeybdEvent         = user32.NewProc("keybd_event")
+	procGetForegroundWnd   = user32.NewProc("GetForegroundWindow")
+	procSetForegroundWnd   = user32.NewProc("SetForegroundWindow")
+	procGetCursorPos       = user32.NewProc("GetCursorPos")
+	procGetWindowThread    = user32.NewProc("GetWindowThreadProcessId")
+	procGetClassNameW      = user32.NewProc("GetClassNameW")
+	procOpenProcess        = kernel32.NewProc("OpenProcess")
+	procQueryFullProcess   = kernel32.NewProc("QueryFullProcessImageNameW")
+	procCloseHandle        = kernel32.NewProc("CloseHandle")
+	procGetAsyncKeyState   = user32.NewProc("GetAsyncKeyState")
+	procGetWindowRect      = user32.NewProc("GetWindowRect")
+	procIsWindowVisible    = user32.NewProc("IsWindowVisible")
+	procIsIconic           = user32.NewProc("IsIconic")
+	procGetWindowLongPtr   = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtr   = user32.NewProc("SetWindowLongPtrW")
+	procSetWindowPos       = user32.NewProc("SetWindowPos")
+	procGetWindow          = user32.NewProc("GetWindow")
+	procMoveWindow         = user32.NewProc("MoveWindow")
+	procMonitorFromPoint   = user32.NewProc("MonitorFromPoint")
+	procClientToScreen     = user32.NewProc("ClientToScreen")
+	procGetDpiForMonitor   = shcore.NewProc("GetDpiForMonitor")
+	procDwmSetWindowAttr   = dwmapi.NewProc("DwmSetWindowAttribute")
+	procGetCurrentPID      = kernel32.NewProc("GetCurrentProcessId")
+	procGetModuleHandle    = kernel32.NewProc("GetModuleHandleW")
+	procGetWindowTextW     = user32.NewProc("GetWindowTextW")
+	procEnumWindows        = user32.NewProc("EnumWindows")
+	procGetParent          = user32.NewProc("GetParent")
+	procGetClipboardSeqNum = user32.NewProc("GetClipboardSequenceNumber")
 )
 
 const (
@@ -182,24 +184,49 @@ func restoreClipboard(snap transfer.Data, text string) {
 	}
 }
 
+var (
+	captureCopyMu     sync.Mutex
+	copyWaitModifiers = waitForModifiersReleased
+	copyForegroundApp = foregroundAppName
+)
+
+func clipboardSequenceNumber() uint32 {
+	r, _, _ := procGetClipboardSeqNum.Call()
+	return uint32(r)
+}
+
 func captureByCopy() string {
+	captureCopyMu.Lock()
+	defer captureCopyMu.Unlock()
+
+	if fg := copyForegroundApp(); neverSimulateCopy(fg) {
+		log.Printf("fastDictionary: copy capture refused for foreground=%q", fg)
+		return ""
+	}
 	// 快捷键触发时修饰键仍按住，必须等释放后再取选区。
-	waitForModifiersReleased(modifierReleaseTimeout)
+	if !copyWaitModifiers(modifierReleaseTimeout) {
+		log.Printf("fastDictionary: copy capture aborted: modifier key still held")
+		return ""
+	}
 
 	tx := beginClipboardTransaction()
 	defer tx.restore()
 
-	mygo.Clipboard.Clear()
+	seqBefore := clipboardSequenceNumber()
 	sendCtrlC()
 
 	deadline := time.Now().Add(clipboardPollTimeout)
 	var got string
+	changed := false
 	interval := 3 * time.Millisecond
 	for time.Now().Before(deadline) {
 		time.Sleep(interval)
-		if t := mygo.Clipboard.ReadText(); t != "" {
-			got = t
-			break
+		if clipboardSequenceNumber() != seqBefore {
+			changed = true
+			if t := mygo.Clipboard.ReadText(); t != "" {
+				got = t
+				break
+			}
 		}
 		if interval < clipboardPollInterval {
 			interval += 4 * time.Millisecond
@@ -207,6 +234,10 @@ func captureByCopy() string {
 				interval = clipboardPollInterval
 			}
 		}
+	}
+	if !changed {
+		tx.cancel()
+		return ""
 	}
 
 	return strings.TrimSpace(got)
@@ -220,6 +251,10 @@ func (a *app) CaptureSelection() selection {
 		}
 	}
 	if !allowCopy {
+		return selection{}
+	}
+	if fg := copyForegroundApp(); neverSimulateCopy(fg) {
+		log.Printf("fastDictionary: capture path=uia-empty foreground=%q fallback=refused", fg)
 		return selection{}
 	}
 	return selection{Text: captureByCopy()}
@@ -362,7 +397,12 @@ func windowClassName(hwnd uintptr) string {
 	return syscall.UTF16ToString(buf[:n])
 }
 
-var procWindowFromPoint = user32.NewProc("WindowFromPoint")
+var (
+	procWindowFromPoint = user32.NewProc("WindowFromPoint")
+	procGetAncestor     = user32.NewProc("GetAncestor")
+)
+
+const gaRoot = 2
 
 func windowAt(x, y int32) uintptr {
 	pt := uintptr(uint32(x)) | uintptr(uint32(y))<<32
@@ -370,12 +410,8 @@ func windowAt(x, y int32) uintptr {
 	if h == 0 {
 		return 0
 	}
-	for {
-		parent, _, _ := procGetParent.Call(h)
-		if parent == 0 {
-			break
-		}
-		h = parent
+	if root, _, _ := procGetAncestor.Call(h, gaRoot); root != 0 {
+		return root
 	}
 	return h
 }

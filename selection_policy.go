@@ -91,11 +91,65 @@ func selectionTextProblem(text string) string {
 	runes := []rune(trimmed)
 	switch {
 	case len(runes) <= shortSelectionRunes:
+		if len(runes) == 1 && isCJK(runes[0]) {
+			return ""
+		}
 		return "one character"
-	case len(runes) <= shortSelectionNeedsWordRunes && !isWordLike(runes):
+	case len(runes) <= shortSelectionNeedsWordRunes && !isShortSelectionValid(runes):
 		return "fragment"
 	}
 	return ""
+}
+
+func isShortSelectionValid(runes []rune) bool {
+	if isWordLike(runes) {
+		return true
+	}
+	core := trimEdgePunct(runes)
+	if len(core) == 0 {
+		return false
+	}
+	if isWordLike(core) {
+		return true
+	}
+	hasLetter := false
+	for i, r := range core {
+		switch {
+		case unicode.IsLetter(r) || isCJK(r):
+			hasLetter = true
+		case unicode.IsDigit(r):
+			continue
+		case r == '\'' || r == '’':
+			if i == 0 || i == len(core)-1 {
+				return false
+			}
+		case r == '#' || r == '+':
+			if i == 0 || !hasLetter {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return hasLetter
+}
+
+func trimEdgePunct(runes []rune) []rune {
+	isEdge := func(r rune) bool {
+		switch r {
+		case '.', ',', '!', '?', ';', ':', '"', '\'', '(', ')', '[', ']', '“', '”', '‘', '’', '（', '）', '。', '，', '！', '？', '；', '：', '、':
+			return true
+		}
+		return false
+	}
+	start, end := 0, len(runes)
+	for start < end && isEdge(runes[start]) {
+		start++
+	}
+	for end > start && isEdge(runes[end-1]) {
+		end--
+	}
+	return runes[start:end]
 }
 
 func isWordLike(runes []rune) bool {

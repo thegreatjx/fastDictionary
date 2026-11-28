@@ -188,8 +188,12 @@ func recognizeIndraWithRetries(ctx context.Context, img image.Image) (string, er
 	if !isSuspiciousOCRText(best) || !needsColorRetry(img) {
 		return best, nil
 	}
-	for _, variant := range []image.Image{colorDistanceForOCR(img), backgroundSubtractForOCR(img)} {
-		candidate, err := indraRecognizePrepared(ctx, variant)
+	variants := []func(image.Image) image.Image{colorDistanceForOCR, backgroundSubtractForOCR}
+	for _, makeVariant := range variants {
+		if ctx.Err() != nil {
+			return best, ctx.Err()
+		}
+		candidate, err := indraRecognizePrepared(ctx, makeVariant(img))
 		if err != nil {
 			continue
 		}

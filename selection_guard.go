@@ -20,7 +20,7 @@ func DefaultSelectionBlocklist() []string {
 
 func (a *app) selectionBlocklist() []string {
 	list := a.store.Get().SelectionBlocklist
-	if len(list) == 0 {
+	if list == nil {
 		return DefaultSelectionBlocklist()
 	}
 	return list

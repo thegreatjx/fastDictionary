@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +46,8 @@ type indraEngine struct {
 
 var (
 	indraMu       sync.Mutex
+	indraLoadMu   sync.Mutex
+	indraGen      uint64
 	indraInst     *indraEngine
 	indraErr      error
 	indraLoaded   bool
@@ -100,24 +103,70 @@ func indraRuntimeCandidates() []string {
 	return out
 }
 
+func indraIntraOpThreads() int32 {
+	n := runtime.NumCPU()
+	if n < 1 {
+		return 1
+	}
+	if n > 4 {
+		return 4
+	}
+	return int32(n)
+}
+
 func indraGet() (*indraEngine, error) {
 	indraMu.Lock()
-	defer indraMu.Unlock()
 	if indraLoaded && indraErr == nil {
-		return indraInst, nil
+		inst := indraInst
+		indraMu.Unlock()
+		return inst, nil
 	}
 	if indraLoaded && indraErr != nil && time.Since(indraFailedAt) < indraRetryCooldown {
-		return indraInst, indraErr
+		inst, err := indraInst, indraErr
+		indraMu.Unlock()
+		return inst, err
 	}
-	indraInst, indraErr = indraLoadEngine()
+	indraMu.Unlock()
+
+	indraLoadMu.Lock()
+	defer indraLoadMu.Unlock()
+
+	indraMu.Lock()
+	if indraLoaded && indraErr == nil {
+		inst := indraInst
+		indraMu.Unlock()
+		return inst, nil
+	}
+	if indraLoaded && indraErr != nil && time.Since(indraFailedAt) < indraRetryCooldown {
+		inst, err := indraInst, indraErr
+		indraMu.Unlock()
+		return inst, err
+	}
+	gen := indraGen
+	loader := indraLoadEngine
+	indraMu.Unlock()
+
+	inst, err := loader()
+
+	indraMu.Lock()
+	if indraGen != gen {
+		indraMu.Unlock()
+		if inst != nil {
+			inst.Destroy()
+		}
+		return nil, context.Canceled
+	}
+	indraInst, indraErr = inst, err
 	indraLoaded = true
-	if indraErr != nil {
+	if err != nil {
 		indraFailedAt = time.Now()
-		log.Printf("fastDictionary: Indra OCR unavailable, using Windows OCR: %v", indraErr)
-	} else {
-		indraFailedAt = time.Time{}
+		indraMu.Unlock()
+		log.Printf("fastDictionary: Indra OCR unavailable, using Windows OCR: %v", err)
+		return inst, err
 	}
-	return indraInst, indraErr
+	indraFailedAt = time.Time{}
+	indraMu.Unlock()
+	return inst, nil
 }
 
 // 模型目录与 exe 同级；找不到会静默回落到 Windows OCR。
@@ -157,7 +206,7 @@ func indraLoad() (*indraEngine, error) {
 		eng.Destroy()
 		return nil, err
 	}
-	_ = opts.SetIntraOpNumThreads(4)
+	_ = opts.SetIntraOpNumThreads(indraIntraOpThreads())
 
 	e := &indraEngine{eng: eng, opts: opts}
 	open := func(name string) (*ort.Session, error) {
@@ -180,9 +229,13 @@ func indraLoad() (*indraEngine, error) {
 	}
 	if s, err := open("rec.onnx"); err == nil {
 		e.recLatin = s
+	} else {
+		log.Printf("fastDictionary: indra optional rec.onnx skipped: %v", err)
 	}
 	if s, err := open("script.onnx"); err == nil {
 		e.script = s
+	} else {
+		log.Printf("fastDictionary: indra optional script.onnx skipped: %v", err)
 	}
 
 	if err := e.loadVocab(modelDir); err != nil {
@@ -283,6 +336,7 @@ func destroyOrtOutputs(out map[string]*ort.Value) {
 
 func closeIndraOCR() {
 	indraMu.Lock()
+	indraGen++
 	inst := indraInst
 	indraInst = nil
 	indraLoaded = false
@@ -321,6 +375,7 @@ func indraRecognize(ctx context.Context, img image.Image) (string, error) {
 	}
 	sortBoxesByY(boxes)
 	if len(boxes) > indraMaxLines {
+		log.Printf("fastDictionary: indra truncated %d detected lines to %d", len(boxes), indraMaxLines)
 		boxes = boxes[:indraMaxLines]
 	}
 
@@ -330,7 +385,11 @@ func indraRecognize(ctx context.Context, img image.Image) (string, error) {
 			return "", err
 		}
 		txt, err := e.readLine(page, b)
-		if err != nil || strings.TrimSpace(txt) == "" {
+		if err != nil {
+			log.Printf("fastDictionary: indra readLine skipped: %v", err)
+			continue
+		}
+		if strings.TrimSpace(txt) == "" {
 			continue
 		}
 		lines = append(lines, txt)
@@ -339,7 +398,13 @@ func indraRecognize(ctx context.Context, img image.Image) (string, error) {
 }
 
 func (e *indraEngine) detect(ctx context.Context, page grayImage) ([]lineBox, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ink, ph, pw, scale := detPageToInput(page)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	in, err := ort.NewTensor([]int64{1, 1, int64(ph), int64(pw)}, ink)
 	if err != nil {
@@ -352,6 +417,9 @@ func (e *indraEngine) detect(ctx context.Context, page grayImage) ([]lineBox, er
 		return nil, fmt.Errorf("检测失败：%w", err)
 	}
 	defer destroyOrtOutputs(out)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	v, ok := out["out"]
 	if !ok {
 		return nil, fmt.Errorf("检测输出缺失")
@@ -383,7 +451,7 @@ func dropNestedBoxes(boxes []lineBox) []lineBox {
 	if len(boxes) < 2 {
 		return boxes
 	}
-	keep := boxes[:0]
+	keep := make([]lineBox, 0, len(boxes))
 	for i, b := range boxes {
 		covered := false
 		for j, other := range boxes {
@@ -416,21 +484,24 @@ const indraLatinMinHeight = 40
 
 func (e *indraEngine) readLine(page grayImage, box lineBox) (string, error) {
 	sess := e.recCJK
-	height, window, vocab := indraLineHeight, 1, e.vocabCJK
+	window, vocab := 1, e.vocabCJK
 
 	if e.script != nil && e.recLatin != nil && len(e.vocabLatin) > 0 {
 		if !preferCJKRecognizer(e.classifyScript(page, box), box.Y1-box.Y0) {
-			sess, height, vocab, window = e.recLatin, indraLatinHeight, e.vocabLatin, maxInt(1, e.window)
+			sess, vocab, window = e.recLatin, e.vocabLatin, maxInt(1, e.window)
+			if indraLineHeight*window != indraLatinHeight && indraLatinHeight%indraLineHeight == 0 {
+				window = indraLatinHeight / indraLineHeight
+			}
 		}
 	}
 
-	ink, width := cropLine(page, box, indraLineHeight, window)
+	ink, width, height := cropLine(page, box, indraLineHeight, window)
 	return e.runRecognizer(sess, vocab, ink, width, height)
 }
 
 func (e *indraEngine) classifyScript(page grayImage, box lineBox) scriptKind {
-	ink, width := cropLine(page, box, indraLineHeight, 1)
-	in, err := ort.NewTensor([]int64{1, 1, indraLineHeight, int64(width)}, ink)
+	ink, width, height := cropLine(page, box, indraLineHeight, 1)
+	in, err := ort.NewTensor([]int64{1, 1, int64(height), int64(width)}, ink)
 	if err != nil {
 		return scriptCJK
 	}
@@ -463,6 +534,15 @@ func (e *indraEngine) classifyScript(page grayImage, box lineBox) scriptKind {
 	return best
 }
 
+func indraDecodeLength(idCount int, lens []int64) int {
+	if len(lens) > 0 {
+		if n := int(lens[0]); n >= 0 && n <= idCount {
+			return n
+		}
+	}
+	return idCount
+}
+
 func (e *indraEngine) runRecognizer(s *ort.Session, vocab []string, ink []float32, width, height int) (string, error) {
 	in, err := ort.NewTensor([]int64{1, 1, int64(height), int64(width)}, ink)
 	if err != nil {
@@ -490,10 +570,8 @@ func (e *indraEngine) runRecognizer(s *ort.Session, vocab []string, ink []float3
 	}
 	length := len(idList)
 	if lens, ok := out["lengths"]; ok {
-		if ln, err := ort.GetTensorData[int64](lens); err == nil && len(ln) > 0 {
-			if n := int(ln[0]); n > 0 && n <= len(idList) {
-				length = n
-			}
+		if ln, err := ort.GetTensorData[int64](lens); err == nil {
+			length = indraDecodeLength(len(idList), ln)
 		}
 	}
 

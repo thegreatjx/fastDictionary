@@ -21,8 +21,24 @@ const (
 	ocrColorSpread    = 25
 )
 
+func isOpaqueRGBA(img *image.RGBA) bool {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	for y := 0; y < h; y++ {
+		row := img.Pix[y*img.Stride : y*img.Stride+w*4]
+		for x := 3; x < len(row); x += 4 {
+			if row[x] != 255 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func flattenRGBA(src image.Image) *image.RGBA {
 	b := src.Bounds()
+	if rgba, ok := src.(*image.RGBA); ok && b.Min.X == 0 && b.Min.Y == 0 && isOpaqueRGBA(rgba) {
+		return rgba
+	}
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(out, out.Bounds(), &image.Uniform{C: color.RGBA{R: 255, G: 255, B: 255, A: 255}}, image.Point{}, draw.Src)
 	draw.Draw(out, out.Bounds(), src, b.Min, draw.Over)
@@ -42,30 +58,34 @@ func adaptivePadForOCR(src image.Image) image.Image {
 	if pad > ocrMaxEdgePad {
 		pad = ocrMaxEdgePad
 	}
-	out := image.NewRGBA(image.Rect(0, 0, w+2*pad, h+2*pad))
+	outW, outH := w+2*pad, h+2*pad
+	out := image.NewRGBA(image.Rect(0, 0, outW, outH))
 	draw.Draw(out, image.Rect(pad, pad, pad+w, pad+h), flat, flat.Bounds().Min, draw.Src)
 
-	for x := 0; x < w; x++ {
-		top := flat.RGBAAt(x, 0)
-		bottom := flat.RGBAAt(x, h-1)
-		for y := 0; y < pad; y++ {
-			out.SetRGBA(x+pad, y, top)
-			out.SetRGBA(x+pad, pad+h+y, bottom)
-		}
+	topRow := flat.Pix[:w*4]
+	botRow := flat.Pix[(h-1)*flat.Stride : (h-1)*flat.Stride+w*4]
+	for y := 0; y < pad; y++ {
+		dstTop := out.Pix[y*out.Stride+pad*4 : y*out.Stride+(pad+w)*4]
+		copy(dstTop, topRow)
+		dstBot := out.Pix[(pad+h+y)*out.Stride+pad*4 : (pad+h+y)*out.Stride+(pad+w)*4]
+		copy(dstBot, botRow)
 	}
-	for y := 0; y < h+2*pad; y++ {
+	for y := 0; y < outH; y++ {
 		sy := y - pad
 		if sy < 0 {
 			sy = 0
-		}
-		if sy >= h {
+		} else if sy >= h {
 			sy = h - 1
 		}
-		left := flat.RGBAAt(0, sy)
-		right := flat.RGBAAt(w-1, sy)
+		srcRow := flat.Pix[sy*flat.Stride : sy*flat.Stride+w*4]
+		lr, lg, lb, la := srcRow[0], srcRow[1], srcRow[2], srcRow[3]
+		rr, rg, rb, ra := srcRow[(w-1)*4], srcRow[(w-1)*4+1], srcRow[(w-1)*4+2], srcRow[(w-1)*4+3]
+		dstRow := out.Pix[y*out.Stride : y*out.Stride+outW*4]
 		for x := 0; x < pad; x++ {
-			out.SetRGBA(x, y, left)
-			out.SetRGBA(pad+w+x, y, right)
+			li := x * 4
+			dstRow[li], dstRow[li+1], dstRow[li+2], dstRow[li+3] = lr, lg, lb, la
+			ri := (pad + w + x) * 4
+			dstRow[ri], dstRow[ri+1], dstRow[ri+2], dstRow[ri+3] = rr, rg, rb, ra
 		}
 	}
 	return out
@@ -73,15 +93,23 @@ func adaptivePadForOCR(src image.Image) image.Image {
 
 func colorDistanceForOCR(src image.Image) image.Image {
 	flat := flattenRGBA(src)
+	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if w <= 0 || h <= 0 {
+		return flat
+	}
 	bg := borderMedianRGB(flat)
+	bgR, bgG, bgB := bg[0], bg[1], bg[2]
 	out := image.NewRGBA(flat.Bounds())
-	for y := 0; y < flat.Bounds().Dy(); y++ {
-		for x := 0; x < flat.Bounds().Dx(); x++ {
-			c := flat.RGBAAt(x, y)
-			dist := maxInt(absInt(int(c.R)-bg[0]), maxInt(absInt(int(c.G)-bg[1]), absInt(int(c.B)-bg[2])))
-			ink := clampByte((dist - 4) * 5)
-			v := 255 - ink
-			out.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+	for y := 0; y < h; y++ {
+		sRow := flat.Pix[y*flat.Stride : y*flat.Stride+w*4]
+		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
+		for i := 0; i < w*4; i += 4 {
+			dr := absInt(int(sRow[i]) - bgR)
+			dg := absInt(int(sRow[i+1]) - bgG)
+			db := absInt(int(sRow[i+2]) - bgB)
+			dist := maxInt(dr, maxInt(dg, db))
+			v := 255 - clampByte((dist-4)*5)
+			dRow[i], dRow[i+1], dRow[i+2], dRow[i+3] = v, v, v, 255
 		}
 	}
 	return out
@@ -90,6 +118,9 @@ func colorDistanceForOCR(src image.Image) image.Image {
 func backgroundSubtractForOCR(src image.Image) image.Image {
 	flat := flattenRGBA(src)
 	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if w <= 0 || h <= 0 {
+		return flat
+	}
 	small := image.NewRGBA(image.Rect(0, 0, maxInt(1, w/8), maxInt(1, h/8)))
 	xdraw.CatmullRom.Scale(small, small.Bounds(), flat, flat.Bounds(), xdraw.Src, nil)
 	smooth := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -97,13 +128,16 @@ func backgroundSubtractForOCR(src image.Image) image.Image {
 
 	out := image.NewRGBA(flat.Bounds())
 	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
-			c := flat.RGBAAt(x, y)
-			b := smooth.RGBAAt(x, y)
-			dist := maxInt(absInt(int(c.R)-int(b.R)), maxInt(absInt(int(c.G)-int(b.G)), absInt(int(c.B)-int(b.B))))
-			ink := clampByte((dist - 5) * 5)
-			v := 255 - ink
-			out.SetRGBA(x, y, color.RGBA{R: v, G: v, B: v, A: 255})
+		sRow := flat.Pix[y*flat.Stride : y*flat.Stride+w*4]
+		bRow := smooth.Pix[y*smooth.Stride : y*smooth.Stride+w*4]
+		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
+		for i := 0; i < w*4; i += 4 {
+			dr := absInt(int(sRow[i]) - int(bRow[i]))
+			dg := absInt(int(sRow[i+1]) - int(bRow[i+1]))
+			db := absInt(int(sRow[i+2]) - int(bRow[i+2]))
+			dist := maxInt(dr, maxInt(dg, db))
+			v := 255 - clampByte((dist-5)*5)
+			dRow[i], dRow[i+1], dRow[i+2], dRow[i+3] = v, v, v, 255
 		}
 	}
 	return out
@@ -117,20 +151,20 @@ type ocrImageStats struct {
 
 func inspectOCRImage(src image.Image) ocrImageStats {
 	flat := flattenRGBA(src)
-	var hist [256]int
-	n := 0
-	spreadSum := 0
-	for y := 0; y < flat.Bounds().Dy(); y++ {
-		for x := 0; x < flat.Bounds().Dx(); x++ {
-			c := flat.RGBAAt(x, y)
-			lum := (299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000
-			hist[lum]++
-			spreadSum += maxInt(int(c.R), maxInt(int(c.G), int(c.B))) - minInt(int(c.R), minInt(int(c.G), int(c.B)))
-			n++
-		}
-	}
-	if n == 0 {
+	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if w <= 0 || h <= 0 {
 		return ocrImageStats{}
+	}
+	var hist [256]int
+	n := w * h
+	spreadSum := 0
+	for y := 0; y < h; y++ {
+		row := flat.Pix[y*flat.Stride : y*flat.Stride+w*4]
+		for i := 0; i < w*4; i += 4 {
+			r, g, b := int(row[i]), int(row[i+1]), int(row[i+2])
+			hist[(299*r+587*g+114*b)/1000]++
+			spreadSum += maxInt(r, maxInt(g, b)) - minInt(r, minInt(g, b))
+		}
 	}
 	bg := borderMedianRGB(flat)
 	background := (299*bg[0] + 587*bg[1] + 114*bg[2]) / 1000
@@ -152,18 +186,20 @@ func isSuspiciousOCRText(text string) bool {
 		return true
 	}
 	lines := strings.Split(clean, "\n")
-	isolated := 0
+	isolatedASCII := 0
 	short := 0
 	for _, line := range lines {
-		length := utf8.RuneCountInString(strings.TrimSpace(line))
-		if length == 1 {
-			isolated++
+		trimmed := strings.TrimSpace(line)
+		runes := []rune(trimmed)
+		length := len(runes)
+		if length == 1 && runes[0] <= unicode.MaxASCII && unicode.IsLetter(runes[0]) {
+			isolatedASCII++
 		}
 		if length <= 2 {
 			short++
 		}
 	}
-	if len(lines) > 1 && isolated > 0 {
+	if len(lines) > 1 && isolatedASCII > 0 {
 		return true
 	}
 	if len(lines) >= 4 && short*2 >= len(lines) {
@@ -173,12 +209,26 @@ func isSuspiciousOCRText(text string) bool {
 	if len(fields) == 0 {
 		return false
 	}
-	core, _ := splitTrailingPunct(fields[0])
-	if len(core) < 3 || !isASCIIWord(core) {
-		return false
+	checkedLower, unknownLower := 0, 0
+	for i, field := range fields {
+		core, _ := splitTrailingPunct(field)
+		if len(core) < 3 || !isASCIIWord(core) {
+			continue
+		}
+		if core != strings.ToLower(core) {
+			// Skip proper nouns, acronyms, and camelCase/PascalCase identifiers.
+			continue
+		}
+		checkedLower++
+		if !hasSpellWord(core) {
+			if i == 0 {
+				// Leading lowercase unknown fragment strongly suggests left-edge clipping.
+				return true
+			}
+			unknownLower++
+		}
 	}
-	ok := hasSpellWord(strings.ToLower(core))
-	return !ok
+	return checkedLower >= 3 && unknownLower*2 > checkedLower
 }
 
 func scoreOCRText(text string) int {
@@ -207,22 +257,34 @@ func scoreOCRText(text string) int {
 
 func borderMedianRGB(src *image.RGBA) [3]int {
 	w, h := src.Bounds().Dx(), src.Bounds().Dy()
-	channels := [3][]int{}
-	add := func(c color.RGBA) {
-		channels[0] = append(channels[0], int(c.R))
-		channels[1] = append(channels[1], int(c.G))
-		channels[2] = append(channels[2], int(c.B))
+	if w <= 0 || h <= 0 {
+		return [3]int{255, 255, 255}
 	}
+	capN := 2 * (w + h)
+	channels := [3][]int{
+		make([]int, 0, capN),
+		make([]int, 0, capN),
+		make([]int, 0, capN),
+	}
+	addPix := func(pix []uint8, off int) {
+		channels[0] = append(channels[0], int(pix[off]))
+		channels[1] = append(channels[1], int(pix[off+1]))
+		channels[2] = append(channels[2], int(pix[off+2]))
+	}
+	topRow := src.Pix[:w*4]
+	botRow := src.Pix[(h-1)*src.Stride : (h-1)*src.Stride+w*4]
 	for x := 0; x < w; x++ {
-		add(src.RGBAAt(x, 0))
+		off := x * 4
+		addPix(topRow, off)
 		if h > 1 {
-			add(src.RGBAAt(x, h-1))
+			addPix(botRow, off)
 		}
 	}
 	for y := 0; y < h; y++ {
-		add(src.RGBAAt(0, y))
+		row := src.Pix[y*src.Stride : y*src.Stride+w*4]
+		addPix(row, 0)
 		if w > 1 {
-			add(src.RGBAAt(w-1, y))
+			addPix(row, (w-1)*4)
 		}
 	}
 	var out [3]int

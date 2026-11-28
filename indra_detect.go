@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"sort"
 )
 
 const (
@@ -18,6 +19,7 @@ func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 	nh := maxInt(1, int(math.Round(float64(page.H)*scale)))
 	nw := maxInt(1, int(math.Round(float64(page.W)*scale)))
 	small := resizeGray(page, nw, nh)
+	dark := isDarkLine(small, lineBox{X0: 0, Y0: 0, X1: float64(nw - 1), Y1: float64(nh - 1)})
 
 	ph := int(math.Ceil(float64(nh)/detInputMultiple)) * detInputMultiple
 	pw := int(math.Ceil(float64(nw)/detInputMultiple)) * detInputMultiple
@@ -26,7 +28,11 @@ func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 	for y := 0; y < nh; y++ {
 		for x := 0; x < nw; x++ {
 			v := float32(small.Pix[y*nw+x]) / 255
-			ink[y*pw+x] = 1 - v
+			if dark {
+				ink[y*pw+x] = v
+			} else {
+				ink[y*pw+x] = 1 - v
+			}
 		}
 	}
 	return ink, ph, pw, scale
@@ -153,13 +159,58 @@ func connectedComponents4(mask []bool, h, w int) []component {
 }
 
 func sortBoxesByY(boxes []lineBox) {
-	for i := 1; i < len(boxes); i++ {
-		for j := i; j > 0; j-- {
-			a, b := boxes[j-1], boxes[j]
-			if a.Y0 < b.Y0-1 || (math.Abs(a.Y0-b.Y0) <= 1 && a.X0 <= b.X0) {
+	if len(boxes) < 2 {
+		return
+	}
+	sort.Slice(boxes, func(i, j int) bool {
+		ci := (boxes[i].Y0 + boxes[i].Y1) / 2
+		cj := (boxes[j].Y0 + boxes[j].Y1) / 2
+		if ci != cj {
+			return ci < cj
+		}
+		return boxes[i].X0 < boxes[j].X0
+	})
+
+	type visualRow struct {
+		y0, y1 float64
+		items  []lineBox
+	}
+	var rows []visualRow
+	for _, b := range boxes {
+		bh := math.Max(1, b.Y1-b.Y0)
+		placed := false
+		for i := range rows {
+			rh := math.Max(1, rows[i].y1-rows[i].y0)
+			overlap := math.Min(b.Y1, rows[i].y1) - math.Max(b.Y0, rows[i].y0)
+			if overlap >= 0.5*math.Min(bh, rh) {
+				n := float64(len(rows[i].items))
+				rows[i].y0 = (rows[i].y0*n + b.Y0) / (n + 1)
+				rows[i].y1 = (rows[i].y1*n + b.Y1) / (n + 1)
+				rows[i].items = append(rows[i].items, b)
+				placed = true
 				break
 			}
-			boxes[j-1], boxes[j] = boxes[j], boxes[j-1]
+		}
+		if !placed {
+			rows = append(rows, visualRow{y0: b.Y0, y1: b.Y1, items: []lineBox{b}})
+		}
+	}
+
+	sort.Slice(rows, func(i, j int) bool {
+		return (rows[i].y0+rows[i].y1)/2 < (rows[j].y0+rows[j].y1)/2
+	})
+
+	idx := 0
+	for _, row := range rows {
+		sort.Slice(row.items, func(i, j int) bool {
+			if row.items[i].X0 != row.items[j].X0 {
+				return row.items[i].X0 < row.items[j].X0
+			}
+			return row.items[i].Y0 < row.items[j].Y0
+		})
+		for _, b := range row.items {
+			boxes[idx] = b
+			idx++
 		}
 	}
 }
