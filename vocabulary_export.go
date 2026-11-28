@@ -73,6 +73,18 @@ func (s *VocabularyStore) Filter(category string, query string) []VocabularyEntr
 	return results
 }
 
+func sanitizeCSSClassToken(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func (s *VocabularyStore) ExportHTML() (string, error) {
 	s.mu.RLock()
 	entries := make([]VocabularyEntry, len(s.entries))
@@ -147,8 +159,12 @@ func (s *VocabularyStore) ExportHTML() (string, error) {
 			sb.WriteString(fmt.Sprintf("<span class=\"card-pos\">%s</span>", esc(e.PartOfSpeech)))
 		}
 		if e.Difficulty != "" {
-			diffLower := strings.ToLower(strings.TrimSpace(e.Difficulty))
-			sb.WriteString(fmt.Sprintf("<span class=\"card-diff %s\">%s</span>", diffLower, esc(strings.ToUpper(e.Difficulty))))
+			diffLower := sanitizeCSSClassToken(e.Difficulty)
+			cls := "card-diff"
+			if diffLower != "" {
+				cls += " " + diffLower
+			}
+			sb.WriteString(fmt.Sprintf("<span class=\"%s\">%s</span>", cls, esc(strings.ToUpper(e.Difficulty))))
 		}
 		sb.WriteString(fmt.Sprintf("<span style=\"margin-left:auto;color:#94A3B8;font-size:11px;\">%s</span></div>", e.CreatedAt.Format("2006-01-02 15:04")))
 		if e.Definition != "" {
@@ -174,8 +190,12 @@ func (s *VocabularyStore) ExportHTML() (string, error) {
 	sb.WriteString("<div id=\"noResult\" style=\"display:none;text-align:center;padding:48px 16px;color:#94A3B8;font-size:14px;\"><div style=\"font-size:28px;margin-bottom:8px;\">🔍</div><div>未找到匹配的笔记</div><div style=\"font-size:12px;margin-top:4px;\">尝试缩短搜索词或切换上方分类</div></div>\n")
 	sb.WriteString("</div></div>\n")
 	sb.WriteString("<script>\n")
+	catsJSON, _ := json.Marshal(allCats)
+	if len(catsJSON) == 0 {
+		catsJSON = []byte("[]")
+	}
 	sb.WriteString(fmt.Sprintf("let allEntries = %s;\n", strings.ReplaceAll(string(entriesJSON), "</", "<\\/")))
-	sb.WriteString(fmt.Sprintf("let allCats = %s;\n", strings.Join(allCats, ",")))
+	sb.WriteString(fmt.Sprintf("let allCats = %s;\n", strings.ReplaceAll(string(catsJSON), "</", "<\\/")))
 	sb.WriteString("const CAT=Object.freeze({ALL:'all',WORDS:'words',SENTENCES:'sentences',WRITING:'writing'});\n")
 	sb.WriteString("let curCat=CAT.ALL;\n")
 	sb.WriteString("function filterCat(c,b){curCat=c;document.querySelectorAll('.tab-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');doSearch();}\n")

@@ -136,6 +136,7 @@ func (a *app) quitApp() {
 	if a.cache != nil {
 		a.cache.flush()
 	}
+	mygo.GlobalShortcut.UnregisterAll()
 	if err := postHookCommand(removeHooks); err != nil {
 		removeHooks()
 	}
@@ -173,8 +174,11 @@ func (a *app) buildTray() {
 	}
 	t.OnClick(a.toggleMainWindow)
 	t.OnRightClick(func() {
-		if a.trayFlyout != nil && !a.trayFlyout.IsDestroyed() {
-			a.trayFlyout.Close()
+		a.mu.Lock()
+		flyout := a.trayFlyout
+		a.mu.Unlock()
+		if flyout != nil && !flyout.IsDestroyed() {
+			flyout.Close()
 		}
 		t.SetMenu(a.trayMenu())
 		defer t.SetMenu(nil)

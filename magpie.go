@@ -38,8 +38,9 @@ var modelEfforts = struct {
 }{m: map[string][]string{}}
 
 func lowestReasoningLevel(model string) (string, bool) {
+	key := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(model), "models/"))
 	modelEfforts.RLock()
-	levels := modelEfforts.m[model]
+	levels := modelEfforts.m[key]
 	modelEfforts.RUnlock()
 	best, found := "", false
 	for _, l := range levels {

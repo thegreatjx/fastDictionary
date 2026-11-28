@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -37,20 +38,22 @@ type queryCacheSnapshot struct {
 }
 
 type queryCache struct {
-	mu           sync.Mutex
-	saveMu       sync.Mutex
-	wg           sync.WaitGroup
-	persistMu    sync.Mutex
-	persistTimer *time.Timer
-	persistDirty bool
-	persistDelay time.Duration
-	path         string
-	Translations map[string]cachedTranslation `json:"translations"`
-	TransOrder   []string                     `json:"trans_order,omitempty"`
-	Notes        map[string][]NoteItem        `json:"notes"`
-	NotesOrder   []string                     `json:"notes_order,omitempty"`
-	AI           map[string]string            `json:"ai"`
-	AIOrder      []string                     `json:"ai_order,omitempty"`
+	mu             sync.Mutex
+	saveMu         sync.Mutex
+	persistMu      sync.Mutex
+	persistTimer   *time.Timer
+	persistDirty   bool
+	persistWriting bool
+	persistDone    chan struct{}
+	persistGen     uint64
+	persistDelay   time.Duration
+	path           string
+	Translations   map[string]cachedTranslation `json:"translations"`
+	TransOrder     []string                     `json:"trans_order,omitempty"`
+	Notes          map[string][]NoteItem        `json:"notes"`
+	NotesOrder     []string                     `json:"notes_order,omitempty"`
+	AI             map[string]string            `json:"ai"`
+	AIOrder        []string                     `json:"ai_order,omitempty"`
 }
 
 func defaultQueryCachePath() string {
@@ -82,10 +85,13 @@ func (c *queryCache) load() {
 	c.mu.Lock()
 	c.Translations = disk.Translations
 	c.TransOrder = disk.TransOrder
+	reconcileBoundedLRU(&c.Translations, &c.TransOrder, queryCacheLimit)
 	c.Notes = disk.Notes
 	c.NotesOrder = disk.NotesOrder
+	reconcileBoundedLRU(&c.Notes, &c.NotesOrder, queryCacheLimit)
 	c.AI = disk.AI
 	c.AIOrder = disk.AIOrder
+	reconcileBoundedLRU(&c.AI, &c.AIOrder, queryCacheLimit)
 	c.mu.Unlock()
 }
 
@@ -140,49 +146,141 @@ func (c *queryCache) persistAsync() {
 	}
 	c.persistMu.Lock()
 	c.persistDirty = true
+	c.persistGen++
+	gen := c.persistGen
 	delay := c.persistDelay
 	if delay <= 0 {
 		delay = queryCachePersistDebounce
 	}
 	if c.persistTimer != nil {
-		c.persistTimer.Reset(delay)
-		c.persistMu.Unlock()
-		return
+		c.persistTimer.Stop()
 	}
 	c.persistTimer = time.AfterFunc(delay, func() {
 		defer recoverLog("cache.go:persistAsync")
+		c.runScheduledPersist(gen)
+	})
+	c.persistMu.Unlock()
+}
+
+func (c *queryCache) runScheduledPersist(gen uint64) {
+	c.persistMu.Lock()
+	if gen != c.persistGen || !c.persistDirty {
+		c.persistMu.Unlock()
+		return
+	}
+	c.persistTimer = nil
+	if c.persistWriting {
+		c.persistMu.Unlock()
+		return
+	}
+	c.persistWriting = true
+	done := make(chan struct{})
+	c.persistDone = done
+	c.persistMu.Unlock()
+
+	c.drainPersistLoop(done)
+}
+
+func (c *queryCache) drainPersistLoop(done chan struct{}) {
+	defer func() {
 		c.persistMu.Lock()
-		dirty := c.persistDirty
-		c.persistDirty = false
-		c.persistTimer = nil
-		if !dirty {
+		c.persistWriting = false
+		c.persistDone = nil
+		close(done)
+		c.persistMu.Unlock()
+	}()
+	for {
+		c.persistMu.Lock()
+		if !c.persistDirty {
 			c.persistMu.Unlock()
 			return
 		}
-		c.wg.Add(1)
+		c.persistDirty = false
 		c.persistMu.Unlock()
-		defer c.wg.Done()
+
 		c.writeSnapshotToDisk()
-	})
-	c.persistMu.Unlock()
+	}
 }
 
 func (c *queryCache) flush() {
 	if c == nil {
 		return
 	}
-	c.persistMu.Lock()
-	if c.persistTimer != nil {
-		c.persistTimer.Stop()
-		c.persistTimer = nil
+	for {
+		c.persistMu.Lock()
+		if c.persistTimer != nil {
+			c.persistTimer.Stop()
+			c.persistTimer = nil
+		}
+		c.persistGen++
+		if c.persistWriting {
+			done := c.persistDone
+			c.persistMu.Unlock()
+			<-done
+			continue
+		}
+		if !c.persistDirty {
+			c.persistMu.Unlock()
+			return
+		}
+		c.persistWriting = true
+		done := make(chan struct{})
+		c.persistDone = done
+		c.persistMu.Unlock()
+
+		c.drainPersistLoop(done)
+		return
 	}
-	dirty := c.persistDirty
-	c.persistDirty = false
-	c.persistMu.Unlock()
-	if dirty {
-		c.writeSnapshotToDisk()
+}
+
+func touchLRU(order *[]string, key string) {
+	s := *order
+	if n := len(s); n > 0 && s[n-1] == key {
+		return
 	}
-	c.wg.Wait()
+	kept := s[:0]
+	for _, k := range s {
+		if k != key {
+			kept = append(kept, k)
+		}
+	}
+	*order = append(kept, key)
+}
+
+func reconcileBoundedLRU[V any](m *map[string]V, order *[]string, limit int) {
+	if len(*m) == 0 {
+		*m = nil
+		*order = nil
+		return
+	}
+	seen := make(map[string]struct{}, len(*m))
+	clean := make([]string, 0, len(*m))
+	for _, k := range *order {
+		if _, exists := (*m)[k]; !exists {
+			continue
+		}
+		if _, dup := seen[k]; dup {
+			continue
+		}
+		seen[k] = struct{}{}
+		clean = append(clean, k)
+	}
+	if len(seen) < len(*m) {
+		orphans := make([]string, 0, len(*m)-len(seen))
+		for k := range *m {
+			if _, ok := seen[k]; !ok {
+				orphans = append(orphans, k)
+			}
+		}
+		sort.Strings(orphans)
+		clean = append(clean, orphans...)
+	}
+	for len(clean) > limit {
+		oldest := clean[0]
+		clean = clean[1:]
+		delete(*m, oldest)
+	}
+	*order = clean
 }
 
 func putBoundedLRU[V any](m *map[string]V, order *[]string, key string, val V, limit int) {
@@ -233,6 +331,7 @@ func (c *queryCache) getTranslation(key string) (cachedTranslation, bool) {
 	if !ok {
 		return cachedTranslation{}, false
 	}
+	touchLRU(&c.TransOrder, key)
 	return cloneCachedTranslation(v), true
 }
 
@@ -273,6 +372,7 @@ func (c *queryCache) getNotes(key string) ([]NoteItem, bool) {
 	if !ok {
 		return nil, false
 	}
+	touchLRU(&c.NotesOrder, key)
 	out := make([]NoteItem, len(items))
 	copy(out, items)
 	return out, true
@@ -299,7 +399,12 @@ func (c *queryCache) getAI(key string) string {
 	if c.AI == nil {
 		return ""
 	}
-	return c.AI[key]
+	v, ok := c.AI[key]
+	if !ok {
+		return ""
+	}
+	touchLRU(&c.AIOrder, key)
+	return v
 }
 
 func (c *queryCache) putAI(key, raw string) {

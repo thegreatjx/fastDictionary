@@ -399,15 +399,21 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 		switch mode {
 		case "microsoft":
 			r, err := MicrosoftTranslate(ctx2, text, from, to)
-			currentBreaker().record("microsoft", err)
+			if shouldRecordBreaker(ctx2, err) {
+				currentBreaker().record("microsoft", err)
+			}
 			res = raceResult{Text: r.Text, Engine: "微软", Detected: r.Detected, Err: err}
 		case "tencent":
 			r, err := tencentTranslate(ctx2, text, from, to)
-			currentBreaker().record("tencent", err)
+			if shouldRecordBreaker(ctx2, err) {
+				currentBreaker().record("tencent", err)
+			}
 			res = raceResult{Text: r.Text, Engine: "腾讯", Detected: r.Detected, Err: err}
 		default:
 			t, d, err := googleTranslate(ctx2, text, from, to, true)
-			currentBreaker().record("google", err)
+			if shouldRecordBreaker(ctx2, err) {
+				currentBreaker().record("google", err)
+			}
 			res = raceResult{Text: t, Engine: "谷歌", Detected: d, Err: err}
 		}
 		return finalizePinned(text, from, to, res)
@@ -477,7 +483,13 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 	var errs []string
 	var held *raceResult
 	var echoed *raceResult
+	var graceTimer *time.Timer
 	var grace <-chan time.Time
+	defer func() {
+		if graceTimer != nil {
+			graceTimer.Stop()
+		}
+	}()
 	for i := 0; i < len(cands); i++ {
 		var r raceResult
 		select {
@@ -504,7 +516,8 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 			}
 			if held == nil {
 				held = &r
-				grace = time.After(raceGrace)
+				graceTimer = time.NewTimer(raceGrace)
+				grace = graceTimer.C
 			}
 			continue
 		}
@@ -683,14 +696,19 @@ func isWord(text string) bool {
 	if len(t) == 0 || len(t) > 32 {
 		return false
 	}
+	hasAlpha := false
 	for i := 0; i < len(t); i++ {
 		r := t[i]
 		isAlpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
-		if !isAlpha && r != '-' && r != '\'' {
+		if isAlpha {
+			hasAlpha = true
+			continue
+		}
+		if r != '-' && r != '\'' {
 			return false
 		}
 	}
-	return true
+	return hasAlpha
 }
 
 type engineBreaker struct {

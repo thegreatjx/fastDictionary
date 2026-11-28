@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -102,6 +103,9 @@ func (s *NotebookStore) save() error {
 	if s.path == "" {
 		return nil
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	s.mu.RLock()
 	entries := make([]NotebookEntry, len(s.entries))
 	copy(entries, s.entries)
@@ -112,8 +116,6 @@ func (s *NotebookStore) save() error {
 	if err != nil {
 		return err
 	}
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
 	return atomicWriteFile(path, data, atomicWriteOptions{retries: 6, backup: true})
 }
 
@@ -153,6 +155,12 @@ func (s *NotebookStore) Count() int {
 	return len(s.entries)
 }
 
+var notebookIDSeq atomic.Int64
+
+func nextNotebookID() string {
+	return fmt.Sprintf("note_%d_%d", time.Now().UnixNano(), notebookIDSeq.Add(1))
+}
+
 func (s *NotebookStore) KindCounts() (all, grammar, writing int) {
 	if s == nil {
 		return 0, 0, 0
@@ -161,7 +169,7 @@ func (s *NotebookStore) KindCounts() (all, grammar, writing int) {
 	defer s.mu.RUnlock()
 	for _, e := range s.entries {
 		all++
-		switch e.Kind {
+		switch normalizeNotebookKind(e.Kind) {
 		case "writing":
 			writing++
 		default:
@@ -209,7 +217,7 @@ func (s *NotebookStore) Add(e NotebookEntry) bool {
 
 	s.mu.Lock()
 	if e.ID == "" {
-		e.ID = fmt.Sprintf("note_%d", time.Now().UnixNano())
+		e.ID = nextNotebookID()
 	}
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now()

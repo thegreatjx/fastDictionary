@@ -299,7 +299,17 @@ func pointAtArcLength(pts [][2]float32, target float32) [2]float32 {
 }
 
 func strokeDashedSmooth(p *ui.Painter, r ui.Rect, box markBox, pts [][2]float32, c ui.Color, width float32, pattern []float32) {
-	if len(pts) < 2 {
+	if len(pts) < 2 || len(pattern) == 0 {
+		return
+	}
+	hasPositive := false
+	for _, seg := range pattern {
+		if seg > 0 {
+			hasPositive = true
+			break
+		}
+	}
+	if !hasPositive {
 		return
 	}
 	pts = scalePoints(pts, box, r)

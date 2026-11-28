@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"log"
 	"os"
@@ -160,7 +161,6 @@ func (c *Config) sealAIKey() error {
 	}
 	enc, err := protectSecret(c.AIKey)
 	if err != nil {
-		c.AIKeyEnc = ""
 		return err
 	}
 	c.AIKeyEnc = enc
@@ -452,15 +452,14 @@ func (s *store) Update(fn func(*Config)) Config {
 	s.mu.Unlock()
 
 	var saveErr error
-	if path != "" {
+	if sealErr != nil {
+		saveErr = sealErr
+		log.Printf("fastDictionary: AI key could not be encrypted: %v", sealErr)
+	} else if path != "" {
 		saveErr = saveConfig(path, cfg)
 		if saveErr != nil {
 			log.Printf("fastDictionary: config save failed: %v", saveErr)
 		}
-	}
-	if sealErr != nil {
-		saveErr = sealErr
-		log.Printf("fastDictionary: AI key could not be encrypted: %v", sealErr)
 	}
 
 	s.mu.Lock()
@@ -488,6 +487,7 @@ func (s *store) load() bool {
 	if err != nil {
 		return false
 	}
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	cfg := DefaultConfig()
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		log.Printf("fastDictionary: config parse failed, using defaults: %v", err)
@@ -547,6 +547,13 @@ func (s *store) load() bool {
 	}
 	if cfg.PopupWidth < 360 {
 		cfg.PopupWidth = 360
+	} else if cfg.PopupWidth > 1200 {
+		cfg.PopupWidth = 1200
+	}
+	if cfg.AudioVolume < 0 {
+		cfg.AudioVolume = 80
+	} else if cfg.AudioVolume > 100 {
+		cfg.AudioVolume = 100
 	}
 	if cfg.WindowOpacity <= 0 || cfg.WindowOpacity > 1 {
 		cfg.WindowOpacity = 0.95

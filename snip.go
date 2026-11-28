@@ -109,6 +109,9 @@ type msgW struct {
 }
 
 func captureScreenArea(x, y, w, h int32) (*image.RGBA, error) {
+	if w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("invalid capture size %dx%d", w, h)
+	}
 	hInputDesk, _, _ := procOpenInputDesktop.Call(0, 0, 0x01FF)
 	if hInputDesk != 0 {
 		procSetThreadDesktop.Call(hInputDesk)
@@ -118,6 +121,7 @@ func captureScreenArea(x, y, w, h int32) (*image.RGBA, error) {
 	hwndDesk, _, _ := procGetDesktopWindow.Call()
 	hdcScreen, _, _ := procGetDC.Call(hwndDesk)
 	if hdcScreen == 0 {
+		hwndDesk = 0
 		hdcScreen, _, _ = procGetDC.Call(0)
 	}
 	if hdcScreen == 0 {
@@ -158,12 +162,15 @@ func captureScreenArea(x, y, w, h int32) (*image.RGBA, error) {
 	}
 
 	img := image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
-	procGetDIBits.Call(
+	scanlines, _, errDIB := procGetDIBits.Call(
 		hdcMem, hbm, 0, uintptr(h),
 		uintptr(unsafe.Pointer(&img.Pix[0])),
 		uintptr(unsafe.Pointer(&bih)),
 		0,
 	)
+	if scanlines == 0 {
+		return nil, fmt.Errorf("GetDIBits failed: %v", errDIB)
+	}
 
 	for i := 0; i < len(img.Pix); i += 4 {
 		img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
@@ -247,6 +254,69 @@ func maxI32(a, b int32) int32 {
 	return b
 }
 
+func clampI32(v, lo, hi int32) int32 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampSnipPoint(x, y, vw, vh int32) (int32, int32) {
+	if vw < 0 {
+		vw = 0
+	}
+	if vh < 0 {
+		vh = 0
+	}
+	return clampI32(x, 0, vw), clampI32(y, 0, vh)
+}
+
+func normalizeSnipRect(vx, vy, vw, vh, startX, startY, curX, curY int32) (winRect, bool) {
+	sx, sy := clampSnipPoint(startX, startY, vw, vh)
+	cx, cy := clampSnipPoint(curX, curY, vw, vh)
+	x1, x2 := minI32(sx, cx), maxI32(sx, cx)
+	y1, y2 := minI32(sy, cy), maxI32(sy, cy)
+	if x2-x1 < 10 || y2-y1 < 10 {
+		return winRect{}, false
+	}
+	return winRect{
+		Left:   vx + x1,
+		Top:    vy + y1,
+		Right:  vx + x2,
+		Bottom: vy + y2,
+	}, true
+}
+
+func writeSnipPNGAtomically(cacheDir string, img image.Image) (string, error) {
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", err
+	}
+	outPath := filepath.Join(cacheDir, "snip.png")
+	f, err := os.CreateTemp(cacheDir, "snip-*.png.tmp")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := f.Name()
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := enc.Encode(f, img); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, outPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return outPath, nil
+}
+
 func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	snipMu.Lock()
 	s := currentSnip
@@ -256,8 +326,7 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case 0x0201:
 		if s != nil {
 			s.selecting = true
-			s.startX = int32(int16(lParam & 0xFFFF))
-			s.startY = int32(int16((lParam >> 16) & 0xFFFF))
+			s.startX, s.startY = clampSnipPoint(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)), s.vw, s.vh)
 			s.curX = s.startX
 			s.curY = s.startY
 			procSetCapture.Call(hwnd)
@@ -267,8 +336,7 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 	case 0x0200:
 		if s != nil && s.selecting {
-			s.curX = int32(int16(lParam & 0xFFFF))
-			s.curY = int32(int16((lParam >> 16) & 0xFFFF))
+			s.curX, s.curY = clampSnipPoint(int32(int16(lParam&0xFFFF)), int32(int16((lParam>>16)&0xFFFF)), s.vw, s.vh)
 			procInvalidateRect.Call(hwnd, 0, 0)
 			return 0
 		}
@@ -277,24 +345,20 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		if s != nil && s.selecting {
 			s.selecting = false
 			procReleaseCapture.Call()
-			x1 := minI32(s.startX, s.curX)
-			x2 := maxI32(s.startX, s.curX)
-			y1 := minI32(s.startY, s.curY)
-			y2 := maxI32(s.startY, s.curY)
-			w := x2 - x1
-			h := y2 - y1
-			if w >= 10 && h >= 10 {
+			if rect, ok := normalizeSnipRect(s.vx, s.vy, s.vw, s.vh, s.startX, s.startY, s.curX, s.curY); ok {
 				s.cropDone = true
-				s.cropRect = winRect{
-					Left:   s.vx + x1,
-					Top:    s.vy + y1,
-					Right:  s.vx + x2,
-					Bottom: s.vy + y2,
-				}
+				s.cropRect = rect
 			}
 			procDestroyWindow.Call(hwnd)
 			return 0
 		}
+
+	case 0x0215:
+		if s != nil && s.selecting {
+			s.selecting = false
+			procInvalidateRect.Call(hwnd, 0, 0)
+		}
+		return 0
 
 	case 0x0204, 0x0205:
 		if s != nil && s.selecting {
@@ -329,7 +393,7 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			procBitBlt.Call(target, 0, 0, uintptr(s.vw), uintptr(s.vh), s.hdcMem, 0, 0, srccopy)
 
 			blendDim := func(x, y, w, h int32, alpha byte) {
-				if w <= 0 || h <= 0 {
+				if s.hdcDark == 0 || w <= 0 || h <= 0 {
 					return
 				}
 				blendVal := uint32(0) | (uint32(alpha) << 16)
@@ -410,6 +474,12 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 			vh, _, _ = procGetSystemMetrics.Call(1)
 		}
 
+		reportErr := func(err error) {
+			if onError != nil {
+				onError(err)
+			}
+		}
+
 		hwndDesk, _, _ := procGetDesktopWindow.Call()
 		hdcScreen, _, _ := procGetDC.Call(hwndDesk)
 		if hdcScreen == 0 {
@@ -418,6 +488,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		}
 		if hdcScreen == 0 {
 			log.Println("fastDictionary: failed to get screen DC")
+			reportErr(fmt.Errorf("failed to get screen DC"))
 			return
 		}
 		defer procReleaseDC.Call(hwndDesk, hdcScreen)
@@ -425,6 +496,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		hdcMem, _, _ := procCreateCompatibleDC.Call(hdcScreen)
 		if hdcMem == 0 {
 			log.Println("fastDictionary: failed to create compatible DC")
+			reportErr(fmt.Errorf("failed to create compatible DC"))
 			return
 		}
 		defer procDeleteDC.Call(hdcMem)
@@ -432,6 +504,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		hbm, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, vw, vh)
 		if hbm == 0 {
 			log.Println("fastDictionary: failed to create compatible bitmap")
+			reportErr(fmt.Errorf("failed to create compatible bitmap"))
 			return
 		}
 		defer procDeleteObject.Call(hbm)
@@ -443,6 +516,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		rBlt, _, errBlt := procBitBlt.Call(hdcMem, 0, 0, vw, vh, hdcScreen, vx, vy, srccopy)
 		if rBlt == 0 {
 			log.Printf("fastDictionary: BitBlt screen capture failed: %v", errBlt)
+			reportErr(fmt.Errorf("BitBlt screen capture failed: %v", errBlt))
 			return
 		}
 
@@ -451,6 +525,12 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		var oldDarkBmp uintptr
 		if hdcDark != 0 && hbmDark != 0 {
 			oldDarkBmp, _, _ = procSelectObject.Call(hdcDark, hbmDark)
+			blackBrush, _, _ := procCreateSolidBrush.Call(0)
+			if blackBrush != 0 {
+				pixelRect := winRect{Left: 0, Top: 0, Right: 1, Bottom: 1}
+				procFillRect.Call(hdcDark, uintptr(unsafe.Pointer(&pixelRect)), blackBrush)
+				procDeleteObject.Call(blackBrush)
+			}
 			defer procDeleteDC.Call(hdcDark)
 			defer procDeleteObject.Call(hbmDark)
 			defer procSelectObject.Call(hdcDark, oldDarkBmp)
@@ -532,6 +612,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 
 		if hwnd == 0 {
 			log.Println("fastDictionary: cannot create snip overlay window")
+			reportErr(fmt.Errorf("cannot create snip overlay window"))
 			return
 		}
 
@@ -560,12 +641,32 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 			srcY := s.cropRect.Top - s.vy
 
 			cropHdc, _, _ := procCreateCompatibleDC.Call(hdcScreen)
+			if cropHdc == 0 {
+				err := fmt.Errorf("failed to create crop DC")
+				log.Printf("fastDictionary: %v", err)
+				reportErr(err)
+				return
+			}
 			cropHbm, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(cropW), uintptr(cropH))
+			if cropHbm == 0 {
+				procDeleteDC.Call(cropHdc)
+				err := fmt.Errorf("failed to create crop bitmap")
+				log.Printf("fastDictionary: %v", err)
+				reportErr(err)
+				return
+			}
 			oldCropBmp, _, _ := procSelectObject.Call(cropHdc, cropHbm)
 
-			procBitBlt.Call(cropHdc, 0, 0, uintptr(cropW), uintptr(cropH), s.hdcMem, uintptr(srcX), uintptr(srcY), srccopy)
-
+			rCropBlt, _, errCropBlt := procBitBlt.Call(cropHdc, 0, 0, uintptr(cropW), uintptr(cropH), s.hdcMem, uintptr(srcX), uintptr(srcY), srccopy)
 			procSelectObject.Call(cropHdc, oldCropBmp)
+			if rCropBlt == 0 {
+				procDeleteDC.Call(cropHdc)
+				procDeleteObject.Call(cropHbm)
+				err := fmt.Errorf("crop BitBlt failed: %v", errCropBlt)
+				log.Printf("fastDictionary: %v", err)
+				reportErr(err)
+				return
+			}
 
 			bih := bitmapInfoHeader{
 				BiSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
@@ -576,7 +677,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 				BiCompression: 0,
 			}
 			cropImg := image.NewRGBA(image.Rect(0, 0, int(cropW), int(cropH)))
-			procGetDIBits.Call(
+			scanlines, _, errDIB := procGetDIBits.Call(
 				cropHdc, cropHbm, 0, uintptr(cropH),
 				uintptr(unsafe.Pointer(&cropImg.Pix[0])),
 				uintptr(unsafe.Pointer(&bih)),
@@ -585,6 +686,12 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 
 			procDeleteDC.Call(cropHdc)
 			procDeleteObject.Call(cropHbm)
+			if scanlines == 0 {
+				err := fmt.Errorf("crop GetDIBits failed: %v", errDIB)
+				log.Printf("fastDictionary: %v", err)
+				reportErr(err)
+				return
+			}
 
 			for i := 0; i < len(cropImg.Pix); i += 4 {
 				cropImg.Pix[i], cropImg.Pix[i+2] = cropImg.Pix[i+2], cropImg.Pix[i]
@@ -594,38 +701,15 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 			cacheDir, dirErr := snipCacheDir()
 			if dirErr != nil {
 				log.Printf("fastDictionary: snip cache dir: %v", dirErr)
-				if s.onError != nil {
-					s.onError(dirErr)
-				}
+				reportErr(dirErr)
 				return
 			}
-			if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-				log.Printf("fastDictionary: snip cache mkdir: %v", err)
-				if s.onError != nil {
-					s.onError(err)
-				}
+			outPath, saveErr := writeSnipPNGAtomically(cacheDir, cropImg)
+			if saveErr != nil {
+				log.Printf("fastDictionary: snip save: %v", saveErr)
+				reportErr(saveErr)
 				return
 			}
-			outPath := filepath.Join(cacheDir, "snip.png")
-
-			f, err := os.Create(outPath)
-			if err != nil {
-				log.Printf("fastDictionary: snip save: %v", err)
-				if s.onError != nil {
-					s.onError(err)
-				}
-				return
-			}
-			enc := png.Encoder{CompressionLevel: png.BestSpeed}
-			if err := enc.Encode(f, cropImg); err != nil {
-				f.Close()
-				log.Printf("fastDictionary: snip encode: %v", err)
-				if s.onError != nil {
-					s.onError(err)
-				}
-				return
-			}
-			f.Close()
 			if s.onSuccess != nil {
 				s.onSuccess(s.cropRect, outPath)
 			}

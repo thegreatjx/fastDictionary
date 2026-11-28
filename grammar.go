@@ -266,7 +266,7 @@ func normalizeClauses(res *SentenceAnalysisResult) {
 		clauses = append(clauses, c)
 	}
 	for i := range clauses {
-		if dropped[clauses[i].ParentID] {
+		if dropped[clauses[i].ParentID] || clauses[i].ParentID == clauses[i].ID {
 			clauses[i].ParentID = ""
 		}
 	}
@@ -301,6 +301,9 @@ func normalizeClauses(res *SentenceAnalysisResult) {
 		}
 		seenPhrase[p.ID] = true
 		p.ParentID = strings.TrimSpace(p.ParentID)
+		if p.ParentID == p.ID {
+			p.ParentID = ""
+		}
 		p.Type = strings.TrimSpace(p.Type)
 		p.ShortTag = strings.TrimSpace(p.ShortTag)
 		p.Role = strings.TrimSpace(p.Role)

@@ -19,7 +19,13 @@ func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 	nh := maxInt(1, int(math.Round(float64(page.H)*scale)))
 	nw := maxInt(1, int(math.Round(float64(page.W)*scale)))
 	small := resizeGray(page, nw, nh)
-	dark := isDarkLine(small, lineBox{X0: 0, Y0: 0, X1: float64(nw - 1), Y1: float64(nh - 1)})
+	dark, _, med, _, ok := lineGrayStats(small, lineBox{X0: 0, Y0: 0, X1: float64(nw - 1), Y1: float64(nh - 1)})
+	bg := float32(0)
+	invScale := float32(1)
+	if dark && ok && med > 0 && med < 180 {
+		bg = float32(med) / 255
+		invScale = 1 / (1 - bg)
+	}
 
 	ph := int(math.Ceil(float64(nh)/detInputMultiple)) * detInputMultiple
 	pw := int(math.Ceil(float64(nw)/detInputMultiple)) * detInputMultiple
@@ -29,7 +35,13 @@ func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 		for x := 0; x < nw; x++ {
 			v := float32(small.Pix[y*nw+x]) / 255
 			if dark {
-				ink[y*pw+x] = v
+				val := (v - bg) * invScale
+				if val < 0 {
+					val = 0
+				} else if val > 1 {
+					val = 1
+				}
+				ink[y*pw+x] = val
 			} else {
 				ink[y*pw+x] = 1 - v
 			}

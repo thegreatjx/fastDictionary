@@ -40,6 +40,12 @@ type reviewSchedule struct {
 }
 
 func nextReview(intervalDays, count int, grade reviewGrade, now time.Time) reviewSchedule {
+	if intervalDays < 0 {
+		intervalDays = 0
+	}
+	if count < 0 {
+		count = 0
+	}
 	count++
 	switch grade {
 	case reviewAgain:

@@ -196,10 +196,14 @@ func (a *app) setUpdateState(checking bool, msg, url string, newer bool) {
 }
 
 func (a *app) checkUpdatesAsync() {
-	if checking, _, _, _ := a.updateSnapshot(); checking {
+	a.mu.Lock()
+	if a.updateChecking {
+		a.mu.Unlock()
 		return
 	}
-	a.setUpdateState(true, "正在检查…", "", false)
+	a.updateChecking, a.updateMsg, a.updateURL, a.updateNewer = true, "正在检查…", "", false
+	a.mu.Unlock()
+	a.settingsRefresh()
 	go func() {
 		defer recoverLog("update.go:checkUpdates")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

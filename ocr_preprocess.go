@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"sort"
 	"strings"
 	"unicode"
@@ -13,12 +14,13 @@ import (
 )
 
 const (
-	ocrMinEdgePad     = 24
-	ocrMaxEdgePad     = 64
-	ocrPadRatio       = 0.30
-	ocrLowContrast    = 95
-	ocrDarkBackground = 100
-	ocrColorSpread    = 25
+	ocrMinEdgePad         = 24
+	ocrMaxEdgePad         = 64
+	ocrPadRatio           = 0.30
+	ocrLowContrast        = 95
+	ocrDarkBackground     = 100
+	ocrColorSpread        = 25
+	ocrMinAdaptiveDistMax = 48.0
 )
 
 func isOpaqueRGBA(img *image.RGBA) bool {
@@ -91,6 +93,62 @@ func adaptivePadForOCR(src image.Image) image.Image {
 	return out
 }
 
+func distanceMapToPaper(dists []uint8, w, h int, floor float64) *image.RGBA {
+	var allHist [256]int
+	var fgHist [256]int
+	fgN := 0
+	floorByte := uint8(math.Ceil(floor))
+	for _, d := range dists {
+		allHist[d]++
+		if d > floorByte {
+			fgHist[d]++
+			fgN++
+		}
+	}
+	dMax := histPercentile(&allHist, len(dists), 0.98)
+	if fgN >= 16 {
+		if fgP98 := histPercentile(&fgHist, fgN, 0.98); fgP98 > dMax {
+			dMax = fgP98
+		}
+	}
+	if dMax < ocrMinAdaptiveDistMax {
+		dMax = ocrMinAdaptiveDistMax
+	}
+	span := dMax - floor
+	if span < 1 {
+		span = 1
+	}
+
+	out := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
+		base := y * w
+		for x := 0; x < w; x++ {
+			t := (float64(dists[base+x]) - floor) / span
+			if t < 0 {
+				t = 0
+			} else if t > 1 {
+				t = 1
+			}
+			v := uint8(math.Round(255 * (1 - t)))
+			off := x * 4
+			dRow[off], dRow[off+1], dRow[off+2], dRow[off+3] = v, v, v, 255
+		}
+	}
+	return out
+}
+
+func isDarkBackgroundImage(src image.Image) bool {
+	flat := flattenRGBA(src)
+	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	bg := borderMedianRGB(flat)
+	lum := (299*bg[0] + 587*bg[1] + 114*bg[2]) / 1000
+	return lum < ocrDarkBackground
+}
+
 func colorDistanceForOCR(src image.Image) image.Image {
 	flat := flattenRGBA(src)
 	w, h := flat.Bounds().Dx(), flat.Bounds().Dy()
@@ -99,20 +157,19 @@ func colorDistanceForOCR(src image.Image) image.Image {
 	}
 	bg := borderMedianRGB(flat)
 	bgR, bgG, bgB := bg[0], bg[1], bg[2]
-	out := image.NewRGBA(flat.Bounds())
+	dists := make([]uint8, w*h)
 	for y := 0; y < h; y++ {
 		sRow := flat.Pix[y*flat.Stride : y*flat.Stride+w*4]
-		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
-		for i := 0; i < w*4; i += 4 {
+		base := y * w
+		for x := 0; x < w; x++ {
+			i := x * 4
 			dr := absInt(int(sRow[i]) - bgR)
 			dg := absInt(int(sRow[i+1]) - bgG)
 			db := absInt(int(sRow[i+2]) - bgB)
-			dist := maxInt(dr, maxInt(dg, db))
-			v := 255 - clampByte((dist-4)*5)
-			dRow[i], dRow[i+1], dRow[i+2], dRow[i+3] = v, v, v, 255
+			dists[base+x] = uint8(maxInt(dr, maxInt(dg, db)))
 		}
 	}
-	return out
+	return distanceMapToPaper(dists, w, h, 6.0)
 }
 
 func backgroundSubtractForOCR(src image.Image) image.Image {
@@ -126,21 +183,20 @@ func backgroundSubtractForOCR(src image.Image) image.Image {
 	smooth := image.NewRGBA(image.Rect(0, 0, w, h))
 	xdraw.CatmullRom.Scale(smooth, smooth.Bounds(), small, small.Bounds(), xdraw.Src, nil)
 
-	out := image.NewRGBA(flat.Bounds())
+	dists := make([]uint8, w*h)
 	for y := 0; y < h; y++ {
 		sRow := flat.Pix[y*flat.Stride : y*flat.Stride+w*4]
 		bRow := smooth.Pix[y*smooth.Stride : y*smooth.Stride+w*4]
-		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
-		for i := 0; i < w*4; i += 4 {
+		base := y * w
+		for x := 0; x < w; x++ {
+			i := x * 4
 			dr := absInt(int(sRow[i]) - int(bRow[i]))
 			dg := absInt(int(sRow[i+1]) - int(bRow[i+1]))
 			db := absInt(int(sRow[i+2]) - int(bRow[i+2]))
-			dist := maxInt(dr, maxInt(dg, db))
-			v := 255 - clampByte((dist-5)*5)
-			dRow[i], dRow[i+1], dRow[i+2], dRow[i+3] = v, v, v, 255
+			dists[base+x] = uint8(maxInt(dr, maxInt(dg, db)))
 		}
 	}
-	return out
+	return distanceMapToPaper(dists, w, h, 6.0)
 }
 
 type ocrImageStats struct {
@@ -228,7 +284,13 @@ func isSuspiciousOCRText(text string) bool {
 			unknownLower++
 		}
 	}
-	return checkedLower >= 3 && unknownLower*2 > checkedLower
+	if checkedLower == 0 {
+		return false
+	}
+	if checkedLower <= 4 {
+		return unknownLower >= 1
+	}
+	return unknownLower*4 >= checkedLower
 }
 
 func scoreOCRText(text string) int {

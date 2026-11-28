@@ -227,9 +227,11 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	ix1, iy1 := int(math.Ceil(X1)), int(math.Ceil(Y1))
 	cw, ch := maxInt(1, ix1-ix0), maxInt(1, iy1-iy0)
 
-	dark := isDarkLine(page, box)
+	dark, _, med, _, ok := lineGrayStats(page, box)
 	fill := uint8(255)
-	if dark {
+	if ok {
+		fill = uint8(math.Round(med))
+	} else if dark {
 		fill = 0
 	}
 	crop := grayImage{W: cw, H: ch, Pix: make([]uint8, cw*ch)}
@@ -259,11 +261,23 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	}
 	resized := resizeGray(crop, outW, height)
 
+	bg := float32(0)
+	invScale := float32(1)
+	if dark && ok && med > 0 && med < 180 {
+		bg = float32(med) / 255
+		invScale = 1 / (1 - bg)
+	}
 	ink := make([]float32, outW*height)
 	for i, v := range resized.Pix {
 		f := float32(v) / 255
 		if dark {
-			ink[i] = f
+			val := (f - bg) * invScale
+			if val < 0 {
+				val = 0
+			} else if val > 1 {
+				val = 1
+			}
+			ink[i] = val
 		} else {
 			ink[i] = 1 - f
 		}
@@ -271,7 +285,7 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	return ink, outW, height
 }
 
-func isDarkLine(page grayImage, box lineBox) bool {
+func lineGrayStats(page grayImage, box lineBox) (dark bool, lo, med, hi float64, ok bool) {
 	x0, y0 := int(box.X0), int(box.Y0)
 	x1, y1 := int(box.X1), int(box.Y1)
 	if x0 < 0 {
@@ -287,7 +301,7 @@ func isDarkLine(page grayImage, box lineBox) bool {
 		y1 = page.H - 1
 	}
 	if x1 < x0 || y1 < y0 {
-		return false
+		return false, 0, 0, 0, false
 	}
 	var hist [256]int
 	n := 0
@@ -298,10 +312,15 @@ func isDarkLine(page grayImage, box lineBox) bool {
 		}
 	}
 	if n == 0 {
-		return false
+		return false, 0, 0, 0, false
 	}
-	lo, med, hi := histPercentile(&hist, n, 0.02), histPercentile(&hist, n, 0.50), histPercentile(&hist, n, 0.98)
-	return hi-med > 2*(med-lo)+8
+	lo, med, hi = histPercentile(&hist, n, 0.02), histPercentile(&hist, n, 0.50), histPercentile(&hist, n, 0.98)
+	return hi-med > 2*(med-lo)+8, lo, med, hi, true
+}
+
+func isDarkLine(page grayImage, box lineBox) bool {
+	dark, _, _, _, _ := lineGrayStats(page, box)
+	return dark
 }
 
 func histPercentile(hist *[256]int, n int, q float64) float64 {

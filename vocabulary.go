@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -95,6 +96,7 @@ func (s *VocabularyStore) load() {
 	if err != nil {
 		return
 	}
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	var entries []VocabularyEntry
 	if err := json.Unmarshal(data, &entries); err != nil {
 		log.Printf("fastDictionary: failed to parse vocabulary.json: %v", err)
@@ -117,6 +119,9 @@ func (s *VocabularyStore) save() error {
 	if s.path == "" {
 		return nil
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+
 	s.mu.RLock()
 	entries := make([]VocabularyEntry, len(s.entries))
 	copy(entries, s.entries)
@@ -127,8 +132,6 @@ func (s *VocabularyStore) save() error {
 	if err != nil {
 		return err
 	}
-	s.saveMu.Lock()
-	defer s.saveMu.Unlock()
 	return atomicWriteFile(path, data, atomicWriteOptions{retries: 6, backup: true})
 }
 
@@ -140,6 +143,42 @@ func dataOfFile(path string) []byte {
 	return b
 }
 
+var vocabIDSeq atomic.Int64
+
+func nextVocabID() string {
+	return fmt.Sprintf("vocab_%d_%d", time.Now().UnixNano(), vocabIDSeq.Add(1))
+}
+
+func mergeVocabEntryFields(existing *VocabularyEntry, e VocabularyEntry) {
+	if e.Phonetic != "" {
+		existing.Phonetic = e.Phonetic
+	}
+	if e.Difficulty != "" {
+		existing.Difficulty = e.Difficulty
+	}
+	if e.PartOfSpeech != "" {
+		existing.PartOfSpeech = e.PartOfSpeech
+	}
+	if e.Definition != "" {
+		existing.Definition = e.Definition
+	}
+	if e.Context != "" {
+		existing.Context = e.Context
+	}
+	if e.ContextTerm != "" {
+		existing.ContextTerm = e.ContextTerm
+	}
+	if e.ContextTranslation != "" {
+		existing.ContextTranslation = e.ContextTranslation
+	}
+	if e.MemoryTips != "" {
+		existing.MemoryTips = e.MemoryTips
+	}
+	if e.Source != "" {
+		existing.Source = e.Source
+	}
+}
+
 func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 	if (e.Phonetic == "" || e.Difficulty == "") && isWord(e.Term) {
 		EnrichVocabularyEntry(&e)
@@ -147,7 +186,7 @@ func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 
 	s.mu.Lock()
 	if e.ID == "" {
-		e.ID = fmt.Sprintf("vocab_%d", time.Now().UnixNano())
+		e.ID = nextVocabID()
 	}
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now()
@@ -158,30 +197,7 @@ func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 
 	for i, existing := range s.entries {
 		if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
-			if e.Phonetic != "" {
-				existing.Phonetic = e.Phonetic
-			}
-			if e.Difficulty != "" {
-				existing.Difficulty = e.Difficulty
-			}
-			if e.PartOfSpeech != "" {
-				existing.PartOfSpeech = e.PartOfSpeech
-			}
-			if e.Definition != "" {
-				existing.Definition = e.Definition
-			}
-			if e.Context != "" {
-				existing.Context = e.Context
-			}
-			if e.ContextTranslation != "" {
-				existing.ContextTranslation = e.ContextTranslation
-			}
-			if e.MemoryTips != "" {
-				existing.MemoryTips = e.MemoryTips
-			}
-			if e.Source != "" {
-				existing.Source = e.Source
-			}
+			mergeVocabEntryFields(&existing, e)
 			s.entries[i] = existing
 			s.mu.Unlock()
 			s.saveOrLog()
@@ -206,9 +222,10 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 	}
 	s.mu.Lock()
 	added := 0
+	var prepended []VocabularyEntry
 	for _, e := range entries {
 		if e.ID == "" {
-			e.ID = fmt.Sprintf("vocab_%d", time.Now().UnixNano()+int64(added))
+			e.ID = nextVocabID()
 		}
 		if e.CreatedAt.IsZero() {
 			e.CreatedAt = time.Now()
@@ -217,41 +234,35 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 			e.ReviewDueAt = e.CreatedAt
 		}
 		merged := false
-		for i, existing := range s.entries {
-			if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
-				if e.Phonetic != "" {
-					existing.Phonetic = e.Phonetic
-				}
-				if e.Difficulty != "" {
-					existing.Difficulty = e.Difficulty
-				}
-				if e.PartOfSpeech != "" {
-					existing.PartOfSpeech = e.PartOfSpeech
-				}
-				if e.Definition != "" {
-					existing.Definition = e.Definition
-				}
-				if e.Context != "" {
-					existing.Context = e.Context
-				}
-				if e.ContextTranslation != "" {
-					existing.ContextTranslation = e.ContextTranslation
-				}
-				if e.MemoryTips != "" {
-					existing.MemoryTips = e.MemoryTips
-				}
-				if e.Source != "" {
-					existing.Source = e.Source
-				}
-				s.entries[i] = existing
+		for i := range prepended {
+			if strings.EqualFold(prepended[i].Term, e.Term) && (prepended[i].Context == "" || e.Context == "" || prepended[i].Context == e.Context) {
+				mergeVocabEntryFields(&prepended[i], e)
 				merged = true
 				break
 			}
 		}
 		if !merged {
-			s.entries = append([]VocabularyEntry{e}, s.entries...)
+			for i, existing := range s.entries {
+				if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
+					mergeVocabEntryFields(&existing, e)
+					s.entries[i] = existing
+					merged = true
+					break
+				}
+			}
+		}
+		if !merged {
+			prepended = append(prepended, e)
 			added++
 		}
+	}
+	if len(prepended) > 0 {
+		next := make([]VocabularyEntry, len(prepended)+len(s.entries))
+		for i, item := range prepended {
+			next[len(prepended)-1-i] = item
+		}
+		copy(next[len(prepended):], s.entries)
+		s.entries = next
 	}
 	s.mu.Unlock()
 	return added, s.saveOrLog()
@@ -321,7 +332,7 @@ func (s *VocabularyStore) Clear() error {
 	s.mu.Lock()
 	s.entries = []VocabularyEntry{}
 	s.mu.Unlock()
-	return s.save()
+	return s.saveOrLog()
 }
 
 func (s *VocabularyStore) Path() string {
@@ -382,18 +393,20 @@ func (s *VocabularyStore) ExportCSV(filePath string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
-	_, _ = f.Write([]byte{0xEF, 0xBB, 0xBF})
+	if _, err := f.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
+		_ = f.Close()
+		return err
+	}
 
 	w := csv.NewWriter(f)
-	defer w.Flush()
 
 	header := []string{
 		"单词", "音标", "词性", "释义", "难度(CEFR)",
 		"例句", "例句翻译", "记忆技巧", "分类", "添加时间",
 	}
 	if err := w.Write(header); err != nil {
+		_ = f.Close()
 		return err
 	}
 
@@ -411,10 +424,16 @@ func (s *VocabularyStore) ExportCSV(filePath string) error {
 			e.CreatedAt.Format("2006-01-02 15:04:05"),
 		}
 		if err := w.Write(record); err != nil {
+			_ = f.Close()
 			return err
 		}
 	}
-	return nil
+	w.Flush()
+	if err := w.Error(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (s *VocabularyStore) ExportAnki(filePath string) error {
@@ -427,7 +446,6 @@ func (s *VocabularyStore) ExportAnki(filePath string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
 	var sb strings.Builder
 	sb.WriteString("#separator:tab\n")
@@ -448,8 +466,12 @@ func (s *VocabularyStore) ExportAnki(filePath string) error {
 		sb.WriteString(row)
 	}
 
-	_, err = f.WriteString(sb.String())
-	return err
+	_, writeErr := f.WriteString(sb.String())
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 func highlightTermInContext(ctx, term string) string {
@@ -554,8 +576,8 @@ func formatAnkiCard(e VocabularyEntry) (front, back, term, tags string) {
 		`</style>`
 
 	diffClass := ""
-	if e.Difficulty != "" {
-		diffClass = "fd-badge-" + strings.ToLower(strings.TrimSpace(e.Difficulty))
+	if tok := sanitizeCSSClassToken(e.Difficulty); tok != "" {
+		diffClass = "fd-badge-" + tok
 	}
 
 	if isWord {
@@ -960,6 +982,9 @@ func (s *VocabularyStore) mergeEnriched(work []VocabularyEntry) {
 		}
 		if e.Context != "" {
 			cur.Context = e.Context
+		}
+		if e.ContextTerm != "" {
+			cur.ContextTerm = e.ContextTerm
 		}
 		if e.ContextTranslation != "" {
 			cur.ContextTranslation = e.ContextTranslation

@@ -225,6 +225,7 @@ type app struct {
 
 	// 测试与注入回调
 	captureSelection func() selection
+	foregroundApp    func() string
 	showChip         func(x, y int, text string)
 	showPopup        func(m popupMode, text string)
 

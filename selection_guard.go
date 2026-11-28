@@ -84,7 +84,13 @@ func (a *app) shouldIgnoreSelection(owner string) (bool, string) {
 		return true, "blocked:" + owner
 	}
 	if owner == "" {
-		if fg := foregroundAppName(); appIsBlocked(fg, a.selectionBlocklist()) {
+		fg := ""
+		if a.foregroundApp != nil {
+			fg = a.foregroundApp()
+		} else {
+			fg = foregroundAppName()
+		}
+		if appIsBlocked(fg, a.selectionBlocklist()) {
 			return true, "blocked-foreground:" + fg
 		}
 	}

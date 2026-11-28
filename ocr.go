@@ -91,13 +91,17 @@ func prepareOCRImageDetailed(path string) (ocrPreprocessResult, error) {
 
 	dst := image.NewRGBA(image.Rect(0, 0, b.Dx()*snipOCRScale, b.Dy()*snipOCRScale))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, xdraw.Src, nil)
+	var prepared image.Image = dst
+	if isDarkBackgroundImage(src) {
+		prepared = colorDistanceForOCR(dst)
+	}
 
 	out, err := os.CreateTemp(filepath.Dir(path), "ocr-*.png")
 	if err != nil {
 		return ocrPreprocessResult{Path: path, Cleanup: func() {}, Degraded: true, Reason: "放大图无法写入临时目录"}, nil
 	}
 	name := out.Name()
-	if err := png.Encode(out, dst); err != nil {
+	if err := png.Encode(out, prepared); err != nil {
 		out.Close()
 		os.Remove(name)
 		return ocrPreprocessResult{Path: path, Cleanup: func() {}, Degraded: true, Reason: "放大图编码失败"}, nil

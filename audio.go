@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,19 +12,49 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
 )
 
+type mciTask struct {
+	fn   func() error
+	done chan error
+}
+
 var (
-	winmm       = syscall.NewLazyDLL("winmm.dll")
-	procMCISend = winmm.NewProc("mciSendStringW")
-	audioMu     sync.Mutex
-	curAlias    string
+	winmm         = syscall.NewLazyDLL("winmm.dll")
+	procMCISend   = winmm.NewProc("mciSendStringW")
+	curAlias      string
+	mciPlaying    atomic.Bool
+	mciWorkerOnce sync.Once
+	mciTasks      = make(chan mciTask, 8)
 )
+
+func runOnMCIThread(fn func() error) error {
+	mciWorkerOnce.Do(func() {
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			for task := range mciTasks {
+				var err error
+				func() {
+					defer recoverLog("audio.go:mciWorker")
+					err = task.fn()
+				}()
+				task.done <- err
+			}
+		}()
+	})
+	done := make(chan error, 1)
+	mciTasks <- mciTask{fn: fn, done: done}
+	return <-done
+}
 
 func mciCall(cmd string) error {
 	cmdPtr, err := syscall.UTF16PtrFromString(cmd)
@@ -49,20 +80,43 @@ func playbackVolume() int {
 }
 
 func playMP3(path string) error {
-	audioMu.Lock()
-	defer audioMu.Unlock()
-	if curAlias != "" {
-		mciCall("stop " + curAlias)
-		mciCall("close " + curAlias)
-		curAlias = ""
+	return runOnMCIThread(func() error {
+		if curAlias != "" {
+			mciCall("stop " + curAlias)
+			mciCall("close " + curAlias)
+			curAlias = ""
+			mciPlaying.Store(false)
+		}
+		const alias = "fastDictionary_snd"
+		if err := mciCall(fmt.Sprintf("open \"%s\" alias %s type mpegvideo", path, alias)); err != nil {
+			return err
+		}
+		curAlias = alias
+		mciPlaying.Store(true)
+		mciCall(fmt.Sprintf("setaudio %s volume to %d", alias, playbackVolume()))
+		if err := mciCall("play " + alias); err != nil {
+			mciCall("close " + alias)
+			curAlias = ""
+			mciPlaying.Store(false)
+			return err
+		}
+		return nil
+	})
+}
+
+func stopMP3Playback() {
+	if !mciPlaying.Load() {
+		return
 	}
-	const alias = "fastDictionary_snd"
-	if err := mciCall(fmt.Sprintf("open \"%s\" alias %s type mpegvideo", path, alias)); err != nil {
-		return err
-	}
-	curAlias = alias
-	mciCall(fmt.Sprintf("setaudio %s volume to %d", alias, playbackVolume()))
-	return mciCall("play " + alias)
+	_ = runOnMCIThread(func() error {
+		if curAlias != "" {
+			mciCall("stop " + curAlias)
+			mciCall("close " + curAlias)
+			curAlias = ""
+		}
+		mciPlaying.Store(false)
+		return nil
+	})
 }
 
 func stopAudio() {
@@ -70,18 +124,16 @@ func stopAudio() {
 	speakGeneration++
 	cmd := speakCmd
 	speakCmd = nil
+	prevCancel := speakCancel
+	speakCancel = nil
 	speakMu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}
-
-	audioMu.Lock()
-	defer audioMu.Unlock()
-	if curAlias != "" {
-		mciCall("stop " + curAlias)
-		mciCall("close " + curAlias)
-		curAlias = ""
-	}
+	stopMP3Playback()
 }
 
 var errSpeechSuperseded = errors.New("speech request superseded")
@@ -101,6 +153,7 @@ var (
 	speakMu         sync.Mutex
 	speakGeneration int
 	speakCmd        *exec.Cmd
+	speakCancel     context.CancelFunc
 )
 
 func PlaySpeech(text string, us bool) {
@@ -112,22 +165,46 @@ func PlaySpeechLang(text, lang string, us bool) {
 	if text == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+
 	speakMu.Lock()
 	speakGeneration++
 	gen := speakGeneration
 	prev := speakCmd
 	speakCmd = nil
+	prevCancel := speakCancel
+	speakCancel = cancel
 	speakMu.Unlock()
+
+	if prevCancel != nil {
+		prevCancel()
+	}
 	if prev != nil && prev.Process != nil {
 		_ = prev.Process.Kill()
+	}
+	stopMP3Playback()
+	if playbackVolume() <= 0 {
+		cancel()
+		speakMu.Lock()
+		if gen == speakGeneration {
+			speakCancel = nil
+		}
+		speakMu.Unlock()
+		return
 	}
 
 	go func() {
 		defer recoverLog("audio.go:PlaySpeechLang")
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
+		defer func() {
+			cancel()
+			speakMu.Lock()
+			if gen == speakGeneration {
+				speakCancel = nil
+			}
+			speakMu.Unlock()
+		}()
 
-		if isWord(text) {
+		if shouldUseYoudaoAudio(text, lang) {
 			shortCtx, shortCancel := context.WithTimeout(ctx, 5*time.Second)
 			path, err := FetchYoudaoAudio(shortCtx, text, us)
 			shortCancel()
@@ -139,7 +216,13 @@ func PlaySpeechLang(text, lang string, us bool) {
 			}
 		}
 
+		if ctx.Err() != nil {
+			return
+		}
 		speechLang := resolveSpeechLang(ctx, text, lang)
+		if ctx.Err() != nil {
+			return
+		}
 		voice := edgeTTSVoice(speechLang, us, "")
 		path, err := FetchEdgeTTS(ctx, text, voice)
 		if err == nil && path != "" {
@@ -149,6 +232,9 @@ func PlaySpeechLang(text, lang string, us bool) {
 			}
 		}
 
+		if ctx.Err() != nil {
+			return
+		}
 		speakMu.Lock()
 		current := gen == speakGeneration
 		speakMu.Unlock()
@@ -176,24 +262,56 @@ func resolveSpeechLang(ctx context.Context, text, lang string) string {
 	return "en"
 }
 
-func speakWithSAPI(text, lang string, gen int) {
-	defer recoverLog("audio.go:speakWithSAPI")
-	escaped := strings.ReplaceAll(text, "'", "''")
-	escaped = strings.ReplaceAll(escaped, "\n", " ")
-	escaped = strings.ReplaceAll(escaped, "\r", " ")
-	script := fmt.Sprintf(`$s = New-Object -ComObject SAPI.SpVoice
-$want = '%s'
+const (
+	maxAudioDownloadBytes = 8 << 20
+	sapiPowerShellScript  = `$raw = ([Console]::In.ReadToEnd()).Trim()
+if (-not $raw) { exit 0 }
+$text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($raw))
+$s = New-Object -ComObject SAPI.SpVoice
+$vol = 80
+if ([int]::TryParse($env:FD_SAPI_VOLUME, [ref]$vol)) {
+  if ($vol -lt 0) { $vol = 0 }
+  if ($vol -gt 100) { $vol = 100 }
+  $s.Volume = $vol
+}
+$want = $env:FD_SAPI_LANG
 $hit = $null
 if ($want) {
-  $hit = $s.GetVoices() | Where-Object { $_.Id -match "(?i)(^|[_\-])$want([_\-]|$)" } | Select-Object -First 1
+  $pat = '(?i)(^|[_\-])' + [regex]::Escape($want) + '([_\-]|$)'
+  $hit = $s.GetVoices() | Where-Object { $_.Id -match $pat } | Select-Object -First 1
 } else {
   $hit = $s.GetVoices() | Select-Object -First 1
 }
 if (-not $hit) { exit 3 }
 $s.Voice = $hit
-$s.Speak('%s')`, escapePowerShell(langPrefix(lang)), escaped)
-	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+$s.Speak($text)`
+)
+
+func buildSAPICommand(text, lang string, volumePct int) *exec.Cmd {
+	clean := strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
+	if volumePct < 0 {
+		volumePct = 0
+	}
+	if volumePct > 100 {
+		volumePct = 100
+	}
+	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", sapiPowerShellScript)
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	c.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(clean)))
+	c.Env = append(os.Environ(),
+		"FD_SAPI_LANG="+langPrefix(lang),
+		"FD_SAPI_VOLUME="+strconv.Itoa(volumePct),
+	)
+	return c
+}
+
+func speakWithSAPI(text, lang string, gen int) {
+	defer recoverLog("audio.go:speakWithSAPI")
+	volPct := playbackVolume() / 10
+	if volPct <= 0 {
+		return
+	}
+	c := buildSAPICommand(text, lang, volPct)
 	if err := c.Start(); err != nil {
 		return
 	}
@@ -215,8 +333,12 @@ $s.Speak('%s')`, escapePowerShell(langPrefix(lang)), escaped)
 	}()
 }
 
-func escapePowerShell(s string) string {
-	return strings.ReplaceAll(s, "'", "''")
+func shouldUseYoudaoAudio(text, lang string) bool {
+	if !isWord(text) {
+		return false
+	}
+	tag := strings.TrimSpace(lang)
+	return tag == "" || langPrefix(tag) == "en"
 }
 
 type YoudaoDict struct {
@@ -311,7 +433,7 @@ func FetchYoudaoAudio(ctx context.Context, word string, us bool) (string, error)
 		t, suffix = "2", "us"
 	}
 	path := filepath.Join(dir, sanitizeFileName(word)+"_"+suffix+".mp3")
-	if fi, err := os.Stat(path); err == nil && fi.Size() > 1024 {
+	if fi, err := os.Stat(path); err == nil && fi.Size() >= 1024 {
 		return path, nil
 	}
 	endpoint := "https://dict.youdao.com/dictvoice?audio=" + url.QueryEscape(word) + "&type=" + t
@@ -326,24 +448,34 @@ func FetchYoudaoAudio(ctx context.Context, word string, us bool) (string, error)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return "", fmt.Errorf("youdao audio: http %d", resp.StatusCode)
 	}
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.part")
 	if err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		f.Close()
+	tmp := f.Name()
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxAudioDownloadBytes+1))
+	closeErr := f.Close()
+	if copyErr != nil || closeErr != nil || n < 1024 || n > maxAudioDownloadBytes {
 		os.Remove(tmp)
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(tmp)
-		return "", err
+		if copyErr != nil {
+			return "", copyErr
+		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+		if n > maxAudioDownloadBytes {
+			return "", fmt.Errorf("youdao audio: too large (%d bytes)", n)
+		}
+		return "", fmt.Errorf("youdao audio: short audio (%d bytes)", n)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		os.Remove(tmp)
+		if fi, statErr := os.Stat(path); statErr == nil && fi.Size() >= 1024 {
+			return path, nil
+		}
 		return "", err
 	}
 	return path, nil

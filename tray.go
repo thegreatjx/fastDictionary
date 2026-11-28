@@ -17,12 +17,17 @@ func trayIcon() []byte {
 }
 
 func (a *app) toggleTrayFlyout() {
-	if a.trayFlyout != nil && !a.trayFlyout.IsDestroyed() {
-		a.trayFlyout.Close()
+	a.mu.Lock()
+	existing := a.trayFlyout
+	if existing != nil && !existing.IsDestroyed() {
 		a.trayFlyout = nil
+		a.mu.Unlock()
+		existing.Close()
 		return
 	}
-	a.trayFlyout = mygo.NewFlyout(mygo.FlyoutOptions{
+	a.mu.Unlock()
+
+	flyout := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray:      a.tray,
 		Placement: mygo.PlacementBottom,
 		Width:     TrayWidth,
@@ -31,8 +36,15 @@ func (a *app) toggleTrayFlyout() {
 		Shadow:    true,
 		Content:   ui.View(safeView("tray", a.trayFlyoutView)),
 	})
-	a.trayFlyout.OnClosed(func() {
-		a.trayFlyout = nil
+	a.mu.Lock()
+	a.trayFlyout = flyout
+	a.mu.Unlock()
+	flyout.OnClosed(func() {
+		a.mu.Lock()
+		if a.trayFlyout == flyout {
+			a.trayFlyout = nil
+		}
+		a.mu.Unlock()
 	})
 }
 

@@ -163,6 +163,8 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	}
 
 	var sb strings.Builder
+	var rawPrefix bytes.Buffer
+	sawData := false
 	sawDone := false
 	finishReason := ""
 	limited := &io.LimitedReader{R: resp.Body, N: maxAIStreamBytes}
@@ -171,8 +173,18 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	for sc.Scan() {
 		line := sc.Text()
 		if !strings.HasPrefix(line, "data:") {
+			if !sawData && rawPrefix.Len() < 8<<10 {
+				trimmed := strings.TrimSpace(line)
+				if trimmed != "" {
+					if rawPrefix.Len() > 0 {
+						rawPrefix.WriteByte('\n')
+					}
+					rawPrefix.WriteString(trimmed)
+				}
+			}
 			continue
 		}
+		sawData = true
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if payload == "[DONE]" {
 			sawDone = true
@@ -224,6 +236,11 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	}
 	out := strings.TrimSpace(sb.String())
 	if out == "" {
+		if !sawData && rawPrefix.Len() > 0 {
+			if msg := aiErrorMessage(rawPrefix.Bytes()); msg != "" {
+				return "", &aiFailure{kind: aiFailureBadRequest, msg: redactAIKey(msg, conn.Key)}
+			}
+		}
 		return "", &aiFailure{kind: aiFailureProtocol, msg: "服务没有返回内容。确认地址是 OpenAI 兼容接口，并检查模型是否可用。"}
 	}
 	complete := sawDone || finishReason != ""
@@ -332,8 +349,13 @@ func FetchAvailableModels(ctx context.Context, conn aiConn) ([]string, error) {
 	levels := make(map[string][]string)
 	seen := make(map[string]bool)
 	var out []string
+	normalizeID := func(id string) string {
+		id = strings.TrimSpace(id)
+		id = strings.TrimPrefix(id, "models/")
+		return strings.TrimSpace(id)
+	}
 	add := func(id string) {
-		id = strings.TrimSpace(strings.TrimPrefix(id, "models/"))
+		id = normalizeID(id)
 		if id == "" || seen[id] {
 			return
 		}
@@ -343,7 +365,9 @@ func FetchAvailableModels(ctx context.Context, conn aiConn) ([]string, error) {
 	for _, m := range data.Data {
 		add(m.ID)
 		if len(m.ReasoningLevels) > 0 {
-			levels[strings.TrimPrefix(m.ID, "models/")] = m.ReasoningLevels
+			if key := normalizeID(m.ID); key != "" {
+				levels[key] = m.ReasoningLevels
+			}
 		}
 	}
 	for _, m := range data.Models {

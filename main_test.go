@@ -9,7 +9,10 @@ import (
 )
 
 func newTestApp() *app {
-	return &app{store: newMemoryStore()}
+	return &app{
+		store:         newMemoryStore(),
+		foregroundApp: func() string { return "chrome.exe" },
+	}
 }
 
 func TestPopupShowsTranslation(t *testing.T) {

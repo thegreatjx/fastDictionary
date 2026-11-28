@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -107,8 +109,8 @@ func edgeTTSFetchAuth(ctx context.Context) (edgeTTSAuth, error) {
 	if err := json.Unmarshal(body, &out); err != nil {
 		return edgeTTSAuth{}, fmt.Errorf("edge tts auth: %w", err)
 	}
-	if out.Token == "" || out.Region == "" {
-		return edgeTTSAuth{}, fmt.Errorf("edge tts auth: empty token or region")
+	if out.Token == "" || !isValidEdgeTTSRegion(out.Region) {
+		return edgeTTSAuth{}, fmt.Errorf("edge tts auth: invalid token or region")
 	}
 	ttl := 10 * time.Minute
 	if exp, ok := jwtExpiry(out.Token); ok {
@@ -302,6 +304,28 @@ func fetchEdgeTTSWithFormat(ctx context.Context, text, voice, format string) (st
 	return path, int(fi.Size()), nil
 }
 
+var edgeTTSSynthEndpoint = func(region string) string {
+	return "https://" + region + ".tts.speech.microsoft.com/cognitiveservices/v1"
+}
+
+func isValidEdgeTTSRegion(region string) bool {
+	if len(region) == 0 || len(region) > 32 {
+		return false
+	}
+	for i := 0; i < len(region); i++ {
+		c := region[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+		if isAlphaNum {
+			continue
+		}
+		if c == '-' && i > 0 && i < len(region)-1 {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func fetchEdgeTTSFormat(ctx context.Context, text, voice, format string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -313,51 +337,82 @@ func fetchEdgeTTSFormat(ctx context.Context, text, voice, format string) (string
 	}
 	sum := sha256.Sum256([]byte(voice + "\x00" + format + "\x00" + text))
 	path := filepath.Join(dir, hex.EncodeToString(sum[:16])+".mp3")
-	if fi, err := os.Stat(path); err == nil && fi.Size() > 1024 {
+	if fi, err := os.Stat(path); err == nil && fi.Size() >= 1024 {
 		return path, nil
 	}
 
-	auth, authGen, err := edgeTTSGetAuth(ctx)
-	if err != nil {
-		return "", err
-	}
-	endpoint := "https://" + auth.region + ".tts.speech.microsoft.com/cognitiveservices/v1"
-	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader([]byte(edgeTTSSSML(text, voice))))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", auth.token)
-	req.Header.Set("Content-Type", "application/ssml+xml")
-	req.Header.Set("X-Microsoft-OutputFormat", format)
-	req.Header.Set("User-Agent", edgeTTSUserAgent)
+	ssml := []byte(edgeTTSSSML(text, voice))
+	var resp *http.Response
+	for attempt := 0; attempt < 2; attempt++ {
+		auth, authGen, err := edgeTTSGetAuth(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !isValidEdgeTTSRegion(auth.region) {
+			invalidateEdgeTTSAuth(authGen)
+			return "", fmt.Errorf("edge tts: invalid region %q", auth.region)
+		}
+		endpoint := edgeTTSSynthEndpoint(auth.region)
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(ssml))
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Authorization", auth.token)
+		req.Header.Set("Content-Type", "application/ssml+xml")
+		req.Header.Set("X-Microsoft-OutputFormat", format)
+		req.Header.Set("User-Agent", edgeTTSUserAgent)
 
-	resp, err := edgeTTSHTTP.Do(req)
-	if err != nil {
-		return "", err
+		r, err := edgeTTSHTTP.Do(req)
+		if err != nil {
+			return "", err
+		}
+		if r.StatusCode == 401 || r.StatusCode == 403 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
+			r.Body.Close()
+			invalidateEdgeTTSAuth(authGen)
+			if attempt == 0 && ctx.Err() == nil {
+				continue
+			}
+			return "", fmt.Errorf("edge tts: token rejected (http %d)", r.StatusCode)
+		}
+		if r.StatusCode != 200 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
+			r.Body.Close()
+			return "", fmt.Errorf("edge tts: http %d", r.StatusCode)
+		}
+		resp = r
+		break
+	}
+	if resp == nil {
+		return "", fmt.Errorf("edge tts: no response")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		invalidateEdgeTTSAuth(authGen)
-		return "", fmt.Errorf("edge tts: token rejected (http %d)", resp.StatusCode)
-	}
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("edge tts: http %d", resp.StatusCode)
-	}
-	tmp := path + ".part"
-	f, err := os.Create(tmp)
+
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.part")
 	if err != nil {
 		return "", err
 	}
-	n, copyErr := io.Copy(f, resp.Body)
+	tmp := f.Name()
+	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxAudioDownloadBytes+1))
 	closeErr := f.Close()
-	if copyErr != nil || closeErr != nil || n < 1024 {
+	if copyErr != nil || closeErr != nil || n < 1024 || n > maxAudioDownloadBytes {
 		os.Remove(tmp)
 		if copyErr != nil {
 			return "", copyErr
 		}
+		if closeErr != nil {
+			return "", closeErr
+		}
+		if n > maxAudioDownloadBytes {
+			return "", fmt.Errorf("edge tts: audio too large (%d bytes)", n)
+		}
 		return "", fmt.Errorf("edge tts: short audio (%d bytes)", n)
 	}
 	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		if fi, statErr := os.Stat(path); statErr == nil && fi.Size() >= 1024 {
+			return path, nil
+		}
 		return "", err
 	}
 	return path, nil
@@ -365,19 +420,73 @@ func fetchEdgeTTSFormat(ctx context.Context, text, voice, format string) (string
 
 func randomHexID(n int) string {
 	buf := make([]byte, n)
-	seed := uint64(time.Now().UnixNano())
-	for i := range buf {
-		seed ^= seed << 13
-		seed ^= seed >> 7
-		seed ^= seed << 17
-		buf[i] = byte(seed)
+	if _, err := rand.Read(buf); err != nil {
+		seed := uint64(time.Now().UnixNano())
+		for i := range buf {
+			seed ^= seed << 13
+			seed ^= seed >> 7
+			seed ^= seed << 17
+			buf[i] = byte(seed)
+		}
 	}
 	return hex.EncodeToString(buf)
+}
+
+const (
+	audioCacheMaxFiles = 200
+	audioCacheMaxAge   = 7 * 24 * time.Hour
+	audioPartMaxAge    = 10 * time.Minute
+)
+
+func pruneAudioCacheDir(dir string, maxFiles int, maxAge time.Duration, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type cachedFile struct {
+		path    string
+		modTime time.Time
+	}
+	var kept []cachedFile
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		fullPath := filepath.Join(dir, entry.Name())
+		age := now.Sub(info.ModTime())
+		if strings.HasSuffix(entry.Name(), ".part") {
+			if age > audioPartMaxAge {
+				_ = os.Remove(fullPath)
+			}
+			continue
+		}
+		if maxAge > 0 && age > maxAge {
+			_ = os.Remove(fullPath)
+			continue
+		}
+		kept = append(kept, cachedFile{path: fullPath, modTime: info.ModTime()})
+	}
+	if maxFiles <= 0 || len(kept) <= maxFiles {
+		return
+	}
+	sort.Slice(kept, func(i, j int) bool {
+		return kept[i].modTime.After(kept[j].modTime)
+	})
+	for _, item := range kept[maxFiles:] {
+		_ = os.Remove(item.path)
+	}
 }
 
 func warmEdgeTTSAuth() {
 	go func() {
 		defer recoverLog("tts.go:warmEdgeTTSAuth")
+		now := time.Now()
+		pruneAudioCacheDir(filepath.Join(os.TempDir(), "fastDictionary_tts"), audioCacheMaxFiles, audioCacheMaxAge, now)
+		pruneAudioCacheDir(filepath.Join(os.TempDir(), "fastDictionary_audio"), audioCacheMaxFiles, audioCacheMaxAge, now)
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if _, _, err := edgeTTSGetAuth(ctx); err != nil {
