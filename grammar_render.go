@@ -47,23 +47,40 @@ type grammarCardState struct {
 }
 
 func (a *app) renderGrammarVisualCard(c *ui.Context, t *ui.Theme, origText string, res *SentenceAnalysisResult, saved bool, onSave func()) {
+	a.mu.Lock()
+	onlyTrunk := a.onlyTrunk
+	showSlashes := a.showSlashes
+	showTree := a.showTree
+	prefill := a.grammarResultPrefill
+	a.mu.Unlock()
 	st := grammarCardState{
-		OnlyTrunk:   a.onlyTrunk,
-		ShowSlashes: a.showSlashes,
-		ShowTree:    a.showTree,
-		Prefill:     a.grammarResultPrefill,
+		OnlyTrunk:   onlyTrunk,
+		ShowSlashes: showSlashes,
+		ShowTree:    showTree,
+		Prefill:     prefill,
 		OnToggleTrunk: func() {
+			a.mu.Lock()
 			a.onlyTrunk = !a.onlyTrunk
 			if a.onlyTrunk {
 				a.showTree = false
 			}
+			a.mu.Unlock()
+			a.fitHeight()
 		},
-		OnToggleSlash: func() { a.showSlashes = !a.showSlashes },
+		OnToggleSlash: func() {
+			a.mu.Lock()
+			a.showSlashes = !a.showSlashes
+			a.mu.Unlock()
+			a.fitHeight()
+		},
 		OnToggleTree: func() {
+			a.mu.Lock()
 			a.showTree = !a.showTree
 			if a.showTree {
 				a.onlyTrunk = false
 			}
+			a.mu.Unlock()
+			a.fitHeight()
 		},
 		OnSpeak: func() { PlaySpeechLang(origText, a.speechLang(), false) },
 		OnSave:  onSave,

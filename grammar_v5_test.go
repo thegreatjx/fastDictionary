@@ -100,14 +100,11 @@ func TestGrammarV5ClauseLessNewsSentenceAndTreeView(t *testing.T) {
 
 	a.onlyTrunk = false
 	a.showTree = true
-	for _, dark := range []bool{false, true} {
-		a.store.Update(func(c *Config) { c.ThemeMode = themeModeFor(dark) })
-		ttTree := ui.NewTester(a.popupView, 520, 820)
-		ttTree.Frame()
-		treeText := strings.Join(ttTree.Texts(), " ")
-		if !strings.Contains(treeText, "↳ 修饰 minerals") || !strings.Contains(treeText, "分词·后置定语") {
-			t.Fatalf("dark=%v tree view missing hierarchy labels: %v", dark, ttTree.Texts())
-		}
+	ttTree := ui.NewTester(a.popupView, 520, 820)
+	ttTree.Frame()
+	treeText := strings.Join(ttTree.Texts(), " ")
+	if !strings.Contains(treeText, "↳ 修饰 minerals") || !strings.Contains(treeText, "分词·后置定语") {
+		t.Fatalf("tree view missing hierarchy labels: %v", ttTree.Texts())
 	}
 }
 

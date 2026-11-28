@@ -39,7 +39,7 @@ func mciCall(cmd string) error {
 
 func playbackVolume() int {
 	v := GetConfigVolume()
-	if v <= 0 {
+	if v < 0 {
 		v = 80
 	}
 	if v > 100 {

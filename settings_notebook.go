@@ -47,9 +47,9 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 					if btnUndo.Clicked() {
 						notebookStore.Add(*a.lastDeletedNotebook)
 						if err := notebookStore.LastSaveError(); err != nil {
-							a.actionSavedMsg = "恢复失败: " + err.Error()
+							a.setActionSavedMsg("恢复失败: " + err.Error())
 						} else {
-							a.actionSavedMsg = "已恢复笔记 ✓"
+							a.setActionSavedMsg("已恢复笔记 ✓")
 							a.lastDeletedNotebook = nil
 						}
 						a.settingsRefresh()
@@ -60,14 +60,12 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 
 				if notebookStore.Count() > 0 {
 					if a.confirmClearNotebook {
-						btnYes := ui.ButtonBase(c).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space3).Center().
-							Background(at.Danger).BorderWidth(0).TextColor(at.AccentText).Tooltip("删除全部句法与写作笔记，无法恢复")
-						btnYes.Children(func() { buttonLabel(c, at, "确认清空", at.AccentText) })
+						btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部句法与写作笔记，无法恢复")
 						if btnYes.Clicked() {
 							if err := notebookStore.Clear(); err != nil {
-								a.actionSavedMsg = "清空失败: " + err.Error()
+								a.setActionSavedMsg("清空失败: " + err.Error())
 							} else {
-								a.actionSavedMsg = "句法笔记已清空"
+								a.setActionSavedMsg("句法笔记已清空")
 								a.notebookExpandedID = ""
 							}
 							a.confirmClearNotebook = false
@@ -206,16 +204,16 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 
 						if a.notebookConfirmDeleteID == entry.ID {
-							btnConfirm := ui.Button(c, "确认删除").Height(22).Padding(1, 8).Radius(4).
-								Background(at.Danger).TextColor(at.AccentText).Tooltip("确认删除此笔记")
+							btnConfirm := DangerConfirmButton(c, t, "确认删除").Height(22).Padding(0, 8).Radius(4).
+								Tooltip("确认删除此笔记")
 							if btnConfirm.Clicked() {
 								entryCopy := entry
 								if notebookStore.Delete(entry.ID) {
 									a.lastDeletedNotebook = &entryCopy
 									if err := notebookStore.LastSaveError(); err != nil {
-										a.actionSavedMsg = "删除未写入磁盘: " + err.Error()
+										a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
 									} else {
-										a.actionSavedMsg = "已删除笔记"
+										a.setActionSavedMsg("已删除笔记")
 									}
 								}
 								if a.notebookExpandedID == entry.ID {
@@ -247,7 +245,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 					}
 					if renderIconButton(c, iconCopy, "复制", 22, 12, false).Clicked() {
 						mygo.Clipboard.WriteText(entry.Source)
-						a.actionSavedMsg = "已复制原文 ✓"
+						a.setActionSavedMsg("已复制原文 ✓")
 						a.settingsRefresh()
 					}
 				})
@@ -264,7 +262,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 						if entry.Writing != nil {
 							renderImproveWritingCard(c, t, entry.Source, entry.Writing, true, func(txt string) {
 								mygo.Clipboard.WriteText(txt)
-								a.actionSavedMsg = "改后版本已复制 ✓"
+								a.setActionSavedMsg("改后版本已复制 ✓")
 								a.settingsRefresh()
 							}, nil)
 						} else if entry.Translation != "" {
@@ -307,8 +305,10 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 										FontSize(11).TextColor(at.TextMuted).Wrap().Grow(1)
 									if SecondaryButton(c, t, "在工作台拆解").Height(HeightCompact).Clicked() {
 										a.page = "home"
+										a.mu.Lock()
 										a.home.tab = "grammar"
 										a.home.input = entry.Source
+										a.mu.Unlock()
 										a.homeSubmit(entry.Source)
 										a.settingsRefresh()
 									}

@@ -52,10 +52,99 @@ func modeName(m popupMode) string {
 	return "unknown"
 }
 
+type popupGeometryState struct {
+	popupX int
+	popupY int
+	popupW int
+	popupH int
+	// 卡片从底边向上生长时，resize 必须保持底边不动。
+	popupAnchoredAbove bool
+	popupAnchorBottom  int
+	userResized        bool
+	lastAutofitWinH    int
+	autofit            autofitLoop
+}
+
+type selectionUIState struct {
+	sel             selState
+	chipTip         chipTipState
+	gestureGate     gestureGate
+	moreFlyout      *mygo.Window
+	moreFlyoutRect  ui.Rect
+	moreFlyoutShown bool
+	moreBtnRect     ui.Rect
+	pausedUntil     time.Time
+}
+
+type settingsUIState struct {
+	page                    string
+	settingsScroll          ui.ScrollState
+	navScroll               ui.ScrollState
+	settingsPageSeen        string
+	editingActionID         string
+	customizingAction       CustomActionConfig
+	actionSaveFeedback      string
+	aiProbe                 aiProbeState
+	aiModels                aiModelsState
+	aiModelsBySource        map[string]aiModelsState
+	aiShowKey               bool
+	aiHelpOpen              bool
+	hotkeyMsg               string
+	hotkeyMsgKind           hotkeyMsgKind
+	pendingHotkeySelection  string
+	pendingHotkeyInput      string
+	pendingHotkeyScreenshot string
+	hotkeyDraftsInit        bool
+	newBlockedApp           string
+	updateChecking          bool
+	updateMsg               string
+	updateURL               string
+	updateNewer             bool
+}
+
+type vocabUIState struct {
+	vocabCategoryIdx     int
+	vocabSearchQuery     string
+	vocabList            ui.ListState
+	vocabExpandedID      string
+	vocabReviewing       bool
+	vocabReviewIDs       []string
+	vocabReviewIdx       int
+	vocabReviewRevealed  bool
+	vocabReviewDone      int
+	confirmClearVocab    bool
+	vocabConfirmDeleteID string
+	lastDeletedVocab     *VocabularyEntry
+}
+
+type notebookUIState struct {
+	notebookCategoryIdx     int
+	notebookSearchQuery     string
+	notebookList            ui.ListState
+	notebookExpandedID      string
+	notebookOnlyTrunk       bool
+	notebookShowSlashes     bool
+	notebookShowTree        bool
+	notebookConfirmDeleteID string
+	confirmClearNotebook    bool
+	lastDeletedNotebook     *NotebookEntry
+}
+
 type app struct {
 	store *store
+	cache *queryCache
 
-	mu        sync.Mutex
+	mu sync.Mutex
+
+	// 窗口与进程生命周期
+	win            *mygo.Window
+	cfgWin         *mygo.Window
+	mainWinVisible bool
+	tray           *mygo.Tray
+	trayFlyout     *mygo.Window
+	isQuitting     atomic.Bool
+
+	// 悬浮窗内容与异步请求状态
 	mode      popupMode
 	source    string
 	target    string
@@ -73,138 +162,74 @@ type app struct {
 	aiBusy    bool
 	aiCancel  context.CancelFunc
 	// 代次用于丢弃旧 AI 请求的回包。
-	aiGen           requestToken
-	aiRefineGen     requestToken
-	aiRefineCancel  context.CancelFunc
-	inputText       string
-	inputTargetMode popupMode
-	trayInput       string
-	sourceExpanded  bool
-	snipExpanded    bool
-	notesExpanded   bool
-	ocrText         string
-	ocrPath         string
-	ocrCrop         winRect
-	ocrBusy         bool
-	ocrError        string
-	ocrGeneration   requestToken
-	ocrCancel       context.CancelFunc
+	aiGen                requestToken
+	aiRefineGen          requestToken
+	aiRefineCancel       context.CancelFunc
+	aiRefining           bool
+	aiRefineErr          string
+	translateGen         requestToken
+	inputText            string
+	inputTargetMode      popupMode
+	trayInput            string
+	pinned               bool
+	screenshotPinned     bool
+	sourceExpanded       bool
+	snipExpanded         bool
+	notesExpanded        bool
+	onlyTrunk            bool
+	showSlashes          bool
+	showTree             bool
+	skipTransCache       bool
+	skipNotesCache       bool
+	skipAIResultCache    bool
+	activeActionID       string
+	dictResult           *DictionaryResult
+	grammarResult        *SentenceAnalysisResult
+	grammarResultPrefill bool
+	writingResult        *ImproveWritingResult
+	notes                []NoteItem
+	notesBusy            bool
+	notesGen             requestToken
+	notesCancel          context.CancelFunc
+	notesSaved           bool
+	grammarSaved         bool
+	writingSaved         bool
+	savedDictTerm        string
+	actionSavedMsg       string
+	saveErr              string
+	copiedMsg            string
+	feedbackText         string
+	feedbackAt           time.Time
+	feedbackTimer        *time.Timer
+	tabStates            map[popupMode]*tabViewState
 
-	win                     *mygo.Window
-	cfgWin                  *mygo.Window
-	mainWinVisible          bool
-	tray                    *mygo.Tray
-	trayFlyout              *mygo.Window
-	page                    string
-	pinned                  bool
-	showNotes               bool
-	notes                   []NoteItem
-	notesBusy               bool
-	notesGen                requestToken
-	notesCancel             context.CancelFunc
-	onlyTrunk               bool
-	grammarResult           *SentenceAnalysisResult
-	grammarResultPrefill    bool
-	cache                   *queryCache
-	skipTransCache          bool
-	skipNotesCache          bool
-	skipAIResultCache       bool
-	activeActionID          string
-	dictResult              *DictionaryResult
-	writingResult           *ImproveWritingResult
-	actionSavedMsg          string
-	saveErr                 string
-	savedDictTerm           string
-	copiedMsg               string
-	feedbackText            string
-	feedbackAt              time.Time
-	feedbackTimer           *time.Timer
-	editingActionID         string
-	customizingAction       CustomActionConfig
-	vocabSearchQuery        string
-	actionSaveFeedback      string
-	selHoverTip             string
-	selHoverIdx             int
-	moreFlyout              *mygo.Window
-	moreFlyoutRect          ui.Rect
-	moreFlyoutShown         bool
-	moreBtnRect             ui.Rect
-	showSlashes             bool
-	showTree                bool
-	vocabCategoryIdx        int
-	vocabList               ui.ListState
-	vocabExpandedID         string
-	vocabReviewing          bool
-	vocabReviewIDs          []string
-	vocabReviewIdx          int
-	vocabReviewRevealed     bool
-	vocabReviewDone         int
-	updateChecking          bool
-	updateMsg               string
-	updateURL               string
-	updateNewer             bool
-	notesSaved              bool
-	grammarSaved            bool
-	writingSaved            bool
-	notebookCategoryIdx     int
-	notebookSearchQuery     string
-	notebookList            ui.ListState
-	notebookExpandedID      string
-	notebookOnlyTrunk       bool
-	notebookShowSlashes     bool
-	notebookShowTree        bool
-	notebookConfirmDeleteID string
-	confirmClearNotebook    bool
-	lastDeletedNotebook     *NotebookEntry
-	isQuitting              atomic.Bool
-	pausedUntil             time.Time
-	isScreenshotMode        bool
-	translateGen            requestToken
-	tabStates               map[popupMode]*tabViewState
-	ocrCompare              bool
-	ocrExpanded             bool
-	screenshotPinned        bool
-	snipBitmap              *ui.Bitmap
-	popupX                  int
-	popupY                  int
-	popupW                  int
-	popupH                  int
-	// 卡片从底边向上生长时，resize 必须保持底边不动。
-	popupAnchoredAbove bool
-	popupAnchorBottom  int
-	userResized        bool
-	lastAutofitWinH    int
-	autofit            autofitLoop
+	// 截图与 OCR 状态
+	isScreenshotMode bool
+	ocrText          string
+	ocrPath          string
+	ocrCrop          winRect
+	ocrBusy          bool
+	ocrError         string
+	ocrGeneration    requestToken
+	ocrCancel        context.CancelFunc
+	ocrCompare       bool
+	ocrExpanded      bool
+	snipBitmap       *ui.Bitmap
 
-	sel              selState
-	chipTip          chipTipState
-	gestureGate      gestureGate
+	// 分域嵌入式状态（保持字段提升兼容）
+	popupGeometryState
+	selectionUIState
+	settingsUIState
+	vocabUIState
+	notebookUIState
+
+	// 测试与注入回调
 	captureSelection func() selection
 	showChip         func(x, y int, text string)
 	showPopup        func(m popupMode, text string)
 
+	// 主窗口工作台状态
 	home homeState
-
-	aiProbe                 aiProbeState
-	aiModels                aiModelsState
-	aiModelsBySource        map[string]aiModelsState
-	aiShowKey               bool
-	aiHelpOpen              bool
-	aiRefining              bool
-	aiRefineErr             string
-	hotkeyMsg               string
-	hotkeyMsgKind           hotkeyMsgKind
-	pendingHotkeySelection  string
-	pendingHotkeyInput      string
-	pendingHotkeyScreenshot string
-	hotkeyDraftsInit        bool
-	newBlockedApp           string
-	confirmClearVocab       bool
-	vocabConfirmDeleteID    string
-	lastDeletedVocab        *VocabularyEntry
-	settingsScroll          ui.ScrollState
-	navScroll               ui.ScrollState
-	settingsPageSeen        string
 }
 
 type snapshot struct {
@@ -226,7 +251,6 @@ type snapshot struct {
 	inputTargetMode      popupMode
 	isWord               bool
 	pinned               bool
-	showNotes            bool
 	notes                []NoteItem
 	notesBusy            bool
 	onlyTrunk            bool
@@ -256,6 +280,7 @@ type snapshot struct {
 	ocrText              string
 	ocrCompare           bool
 	ocrExpanded          bool
+	popupW               int
 }
 
 const feedbackTTL = 2 * time.Second
@@ -310,12 +335,24 @@ func (a *app) snap() snapshot {
 		mode: a.mode, source: a.source, target: a.target, engine: a.engine,
 		detected: a.detected, errText: a.errText, echoNote: a.echoNote, notice: a.notice, busy: a.busy, elapsed: a.elapsed,
 		dict: a.dict, gdict: a.gdict, aiText: a.aiText, aiBusy: a.aiBusy,
-		inputText: a.inputText, inputTargetMode: a.inputTargetMode, isWord: isWord(a.source), pinned: a.pinned, showNotes: a.showNotes, notes: notes, notesBusy: a.notesBusy, onlyTrunk: a.onlyTrunk, grammarResult: a.grammarResult, grammarResultPrefill: a.grammarResultPrefill, aiRefining: a.aiRefining, aiRefineErr: a.aiRefineErr,
+		inputText: a.inputText, inputTargetMode: a.inputTargetMode, isWord: isWord(a.source), pinned: a.pinned, notes: notes, notesBusy: a.notesBusy, onlyTrunk: a.onlyTrunk, grammarResult: a.grammarResult, grammarResultPrefill: a.grammarResultPrefill, aiRefining: a.aiRefining, aiRefineErr: a.aiRefineErr,
 		activeActionID: a.activeActionID, dictResult: a.dictResult, writingResult: a.writingResult, actionSavedMsg: actionSavedMsg, saveErr: a.saveErr, savedDictTerm: a.savedDictTerm, copiedMsg: copiedMsg, showSlashes: a.showSlashes, showTree: a.showTree, notesSaved: a.notesSaved, grammarSaved: a.grammarSaved, writingSaved: a.writingSaved,
 		isScreenshotMode: a.isScreenshotMode, snipBitmap: a.snipBitmap, sourceExpanded: a.sourceExpanded,
 		snipExpanded: a.snipExpanded, notesExpanded: a.notesExpanded, ocrBusy: a.ocrBusy, ocrError: a.ocrError, ocrText: a.ocrText,
-		ocrCompare: a.ocrCompare, ocrExpanded: a.ocrExpanded,
+		ocrCompare: a.ocrCompare, ocrExpanded: a.ocrExpanded, popupW: a.popupW,
 	}
+}
+
+func (a *app) setActionSavedMsg(msg string) {
+	a.mu.Lock()
+	a.actionSavedMsg = msg
+	a.mu.Unlock()
+}
+
+func (a *app) setActionSaveFeedback(msg string) {
+	a.mu.Lock()
+	a.actionSaveFeedback = msg
+	a.mu.Unlock()
 }
 
 func (a *app) play(word string, us bool) {
@@ -365,7 +402,14 @@ func (a *app) openPopup(m popupMode) {
 }
 
 func (a *app) rerunCurrentMode(text string) {
-	switch a.mode {
+	cfg := a.store.Get()
+	a.mu.Lock()
+	if !isPopupModeEnabled(cfg, a.mode) {
+		a.mode = modeTranslate
+	}
+	mode := a.mode
+	a.mu.Unlock()
+	switch mode {
 	case modeDictionary:
 		a.runAction("default-dictionary", text)
 	case modeGrammar:
@@ -392,7 +436,11 @@ func (a *app) ensureCache() *queryCache {
 }
 
 func (a *app) rerunCurrentModeFresh(text string) {
+	cfg := a.store.Get()
 	a.mu.Lock()
+	if !isPopupModeEnabled(cfg, a.mode) {
+		a.mode = modeTranslate
+	}
 	switch a.mode {
 	case modeDictionary, modeGrammar, modeWriting:
 		a.skipAIResultCache = true

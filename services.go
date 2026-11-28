@@ -283,8 +283,8 @@ func GoogleDict(ctx context.Context, word, from, to string) (*DictResult, error)
 	q.Set("tl", to)
 	q.Set("ie", "UTF-8")
 	q.Set("oe", "UTF-8")
-	q.Set("dt", "bd")
-	q.Set("dt", "rm")
+	q.Add("dt", "bd")
+	q.Add("dt", "rm")
 	q.Set("q", word)
 	req, err := http.NewRequestWithContext(ctx, "GET", googleSingleURL+"?"+q.Encode(), nil)
 	if err != nil {
@@ -318,15 +318,33 @@ func GoogleDict(ctx context.Context, word, from, to string) (*DictResult, error)
 	res := &DictResult{}
 	for _, d := range dict {
 		arr, ok := d.([]any)
-		if !ok || len(arr) < 3 {
+		if !ok || len(arr) < 2 {
 			continue
 		}
 		pos, _ := arr[0].(string)
 		var terms []string
-		if expl, ok := arr[2].([]any); ok {
+		if expl, ok := arr[1].([]any); ok {
 			for _, e := range expl {
-				if t, ok := e.(string); ok {
+				if t, ok := e.(string); ok && strings.TrimSpace(t) != "" {
 					terms = append(terms, t)
+				}
+			}
+		}
+		if len(terms) == 0 && len(arr) > 2 {
+			if expl, ok := arr[2].([]any); ok {
+				for _, e := range expl {
+					switch item := e.(type) {
+					case string:
+						if strings.TrimSpace(item) != "" {
+							terms = append(terms, item)
+						}
+					case []any:
+						if len(item) > 0 {
+							if t, ok := item[0].(string); ok && strings.TrimSpace(t) != "" {
+								terms = append(terms, t)
+							}
+						}
+					}
 				}
 			}
 		}

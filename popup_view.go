@@ -38,7 +38,7 @@ func renderIconButton(c *ui.Context, icon *ui.SVG, tip string, size, iconSize fl
 
 func (a *app) popupView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	s := a.snap()
 
@@ -374,12 +374,11 @@ func splitPOSExplain(ex string) (pos, def string) {
 	return "", ex
 }
 
-func dictBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
+func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *DictResult, gap float32) {
 	at := appTheme(t)
-	ui.Divider(c).FillWidth()
-	if s.dict != nil && len(s.dict.Explains) > 0 {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			for _, ex := range s.dict.Explains {
+	if dict != nil && len(dict.Explains) > 0 {
+		ui.Column(c).FillWidth().Gap(gap).Children(func() {
+			for _, ex := range dict.Explains {
 				pos, def := splitPOSExplain(ex)
 				if pos != "" {
 					ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
@@ -393,9 +392,9 @@ func dictBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
 				}
 			}
 		})
-	} else if s.gdict != nil {
-		ui.Column(c).FillWidth().Gap(6).Children(func() {
-			for _, e := range s.gdict.Entries {
+	} else if gdict != nil {
+		ui.Column(c).FillWidth().Gap(gap).Children(func() {
+			for _, e := range gdict.Entries {
 				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
 					ui.Box(c).Width(42).Shrink(0).Children(func() {
 						ui.Text(c, e.POS).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
@@ -405,6 +404,11 @@ func dictBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
 			}
 		})
 	}
+}
+
+func dictBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
+	ui.Divider(c).FillWidth()
+	renderDictExplains(c, t, s.dict, s.gdict, 6)
 }
 
 func (a *app) renderEmptyActionStart(c *ui.Context, t *ui.Theme, s snapshot, actionID, tip string) {

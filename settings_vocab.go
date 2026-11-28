@@ -38,16 +38,8 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 								ui.Text(c, act.Name).FontSize(15).FontWeight(600).TextColor(t.Text)
 								if act.Model != "" {
 									mat := appTheme(t)
-									mBg := mat.SurfaceSubtle
-									mBorder := mat.BorderSubtle
-									mFg := mat.TextSec
-									if t.Dark {
-										mBg = withAlpha(t.Accent, 0.16)
-										mBorder = withAlpha(t.Accent, 0.30)
-										mFg = t.Accent
-									}
-									ui.Box(c).Padding(1, 6).Radius(10).Background(mBg).Border(1, mBorder).Children(func() {
-										ui.Text(c, act.Model).FontSize(11).FontWeight(600).TextColor(mFg)
+									ui.Box(c).Padding(1, 6).Radius(10).Background(mat.SurfaceSubtle).Border(1, mat.BorderSubtle).Children(func() {
+										ui.Text(c, act.Model).FontSize(11).FontWeight(600).TextColor(mat.TextSec)
 									})
 								} else {
 									ui.Box(c).Padding(1, 6).Radius(10).Background(t.SurfaceHover).Children(func() {
@@ -70,7 +62,7 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 						if btnCustom.Clicked() {
 							a.editingActionID = act.ID
 							a.customizingAction = act
-							a.actionSaveFeedback = ""
+							a.setActionSaveFeedback("")
 						}
 
 						enabled := act.Enabled
@@ -111,22 +103,21 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 					if def := updated.GetAction(a.editingActionID); def != nil {
 						a.customizingAction = *def
 					}
-					a.actionSaveFeedback = "已恢复为默认提示词设置"
+					a.setActionSaveFeedback("已恢复为默认提示词设置")
 				}
 			}
 		})
 
-		ui.Column(c).FillWidth().Gap(14).Children(func() {
-			ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-				Background(t.Surface).Border(1, t.Border).Children(func() {
-				ui.Column(c).FillWidth().Gap(12).Children(func() {
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						ui.Text(c, "指令名称").FontSize(13).FontWeight(600).TextColor(t.Text)
-						ui.TextInput(c, &a.customizingAction.Name).FillWidth()
+		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
+			SurfaceCard(c, t).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space3).Children(func() {
+					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+						ui.Text(c, "指令名称").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+						ui.TextInput(c, &a.customizingAction.Name).FillWidth().Height(HeightControl).Radius(RadiusSM)
 					})
 
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						ui.Text(c, "调用模型").FontSize(13).FontWeight(600).TextColor(t.Text)
+					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+						ui.Text(c, "调用模型").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
 						models := []string{"跟随全局 (默认)"}
 						for _, m := range a.getAIModels(a.store.Get()) {
 							if m != "" && m != "跟随全局 (默认)" {
@@ -148,72 +139,64 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 								models = append(models, curModel)
 							}
 						}
-						ui.Select(c, &curModel, models).FillWidth().OnChange(func() {
+						ui.Select(c, &curModel, models).FillWidth().Height(HeightControl).Radius(RadiusSM).OnChange(func() {
 							if curModel == "跟随全局 (默认)" {
 								a.customizingAction.Model = ""
 							} else {
 								a.customizingAction.Model = curModel
 							}
 						})
-						ui.Text(c, "从当前模型服务的可用列表中选择；也可在下方手动输入任意模型 ID。").FontSize(11).TextColor(t.TextMuted)
+						HelperText(c, t, "从当前模型服务的可用列表中选择；也可在下方手动输入任意模型 ID。")
 					})
 
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						ui.Text(c, "自定义模型 ID (可选)").FontSize(13).FontWeight(600).TextColor(t.Text)
-						ui.TextInput(c, &a.customizingAction.Model).FillWidth().Placeholder("留空则跟随全局默认模型")
+					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+						ui.Text(c, "自定义模型 ID (可选)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+						ui.TextInput(c, &a.customizingAction.Model).FillWidth().Height(HeightControl).Radius(RadiusSM).Placeholder("留空则跟随全局默认模型")
 					})
 				})
 			})
 
-			ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-				Background(t.Surface).Border(1, t.Border).Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
+			SurfaceCard(c, t).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "系统提示词 (System Prompt)").FontSize(13).FontWeight(600).TextColor(t.Text)
+						ui.Text(c, "系统提示词 (System Prompt)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
 						ui.Spacer(c).Grow(1)
-						ui.Text(c, "指导 AI 的角色设定、专业规则与输出规范约定").FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, "指导 AI 的角色设定、专业规则与输出规范约定").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
 					})
 					ui.TextArea(c, &a.customizingAction.SystemPrompt).Height(160).FillWidth()
 				})
 			})
 
-			ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-				Background(t.Surface).Border(1, t.Border).Children(func() {
-				ui.Column(c).FillWidth().Gap(6).Children(func() {
+			SurfaceCard(c, t).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "用户提示词 (User Prompt)").FontSize(13).FontWeight(600).TextColor(t.Text)
+						ui.Text(c, "用户提示词 (User Prompt)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
 						ui.Spacer(c).Grow(1)
-						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "快捷插入变量：").FontSize(11).TextColor(t.TextMuted)
-							btn1 := ui.Button(c, "{{selection}}").Height(22).Padding(1, 6).Radius(4)
-							if btn1.Clicked() {
-								a.customizingAction.Prompt += "{{selection}}"
-							}
-							btn2 := ui.Button(c, "{{paragraphs}}").Height(22).Padding(1, 6).Radius(4)
-							if btn2.Clicked() {
-								a.customizingAction.Prompt += "{{paragraphs}}"
-							}
-							btn3 := ui.Button(c, "{{targetLanguage}}").Height(22).Padding(1, 6).Radius(4)
-							if btn3.Clicked() {
-								a.customizingAction.Prompt += "{{targetLanguage}}"
+						ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "快捷插入变量：").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
+							for _, tok := range []string{"{{selection}}", "{{paragraphs}}", "{{targetLanguage}}"} {
+								ph := tok
+								if SecondaryButton(c, t, ph).Height(HeightIconSm).Padding(0, Space2).Radius(RadiusXS).Clicked() {
+									a.customizingAction.Prompt += ph
+								}
 							}
 						})
 					})
 					ui.TextArea(c, &a.customizingAction.Prompt).Height(90).FillWidth()
-					ui.Text(c, "用户请求模板，支持 {{selection}} (选中文本)、{{paragraphs}} (周围段落)、{{targetLanguage}} (目标语言) 占位符。").FontSize(11).TextColor(t.TextMuted)
+					HelperText(c, t, "用户请求模板，支持 {{selection}} (选中文本)、{{paragraphs}} (周围段落)、{{targetLanguage}} (目标语言) 占位符。")
 				})
 			})
 
-			ui.Box(c).FillWidth().Padding(10, 14).Radius(8).
-				Background(t.SurfaceHover).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-					ui.Text(c, "输出字段约定 (Schema)：").FontSize(12).FontWeight(600).TextColor(t.Text)
-					ui.Text(c, strings.Join(a.customizingAction.OutputSchema, " · ")).FontSize(12).TextColor(t.Accent).Grow(1).Wrap()
+			ui.Box(c).FillWidth().Padding(Space2, Space3).Radius(RadiusTrack).
+				Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+					ui.Text(c, "输出字段约定 (Schema)：").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, strings.Join(a.customizingAction.OutputSchema, " · ")).Font(fontMono).FontSize(FontHelper).TextColor(at.Accent).Grow(1).Wrap()
 				})
 			})
 
-			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Padding(4, 0).Children(func() {
-				if ui.PrimaryButton(c, "保存修改").Width(140).Height(32).Clicked() {
+			ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Padding(Space1, 0).Children(func() {
+				if PrimaryButton(c, t, "保存修改").Width(140).Clicked() {
 					a.store.Update(func(c *Config) {
 						for i := range c.CustomActions {
 							if c.CustomActions[i].ID == a.editingActionID {
@@ -221,10 +204,10 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 							}
 						}
 					})
-					a.actionSaveFeedback = "已成功保存指令「" + a.customizingAction.Name + "」的定制修改"
+					a.setActionSaveFeedback("已成功保存指令「" + a.customizingAction.Name + "」的定制修改")
 					a.editingActionID = ""
 				}
-				if ui.Button(c, "取消").Width(90).Height(32).Clicked() {
+				if SecondaryButton(c, t, "取消").Width(90).Clicked() {
 					a.editingActionID = ""
 				}
 			})
@@ -299,9 +282,9 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 					if btnUndo.Clicked() {
 						vocabStore.Add(*a.lastDeletedVocab)
 						if err := vocabStore.LastSaveError(); err != nil {
-							a.actionSavedMsg = "恢复失败: " + err.Error()
+							a.setActionSavedMsg("恢复失败: " + err.Error())
 						} else {
-							a.actionSavedMsg = "已恢复「" + a.lastDeletedVocab.Term + "」✓"
+							a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
 							a.lastDeletedVocab = nil
 						}
 						a.settingsRefresh()
@@ -446,14 +429,12 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 
 				if vocabStore.Count() > 0 {
 					if a.confirmClearVocab {
-						btnYes := ui.ButtonBase(c).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space3).Center().
-							Background(at.Danger).BorderWidth(0).TextColor(at.AccentText).Tooltip("删除全部生词，无法恢复")
-						btnYes.Children(func() { buttonLabel(c, at, "确认清空", at.AccentText) })
+						btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部生词，无法恢复")
 						if btnYes.Clicked() {
 							if err := vocabStore.Clear(); err != nil {
-								a.actionSavedMsg = "清空失败: " + err.Error()
+								a.setActionSavedMsg("清空失败: " + err.Error())
 							} else {
-								a.actionSavedMsg = "生词本已清空"
+								a.setActionSavedMsg("生词本已清空")
 							}
 							a.confirmClearVocab = false
 							a.settingsRefresh()
@@ -608,16 +589,16 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 
 						if a.vocabConfirmDeleteID == entry.ID {
-							btnConfirm := ui.Button(c, "确认删除").Height(22).Padding(1, 8).Radius(4).
-								Background(t.Danger).TextColor(t.AccentText).Tooltip("确认从生词本删除此条目")
+							btnConfirm := DangerConfirmButton(c, t, "确认删除").Height(22).Padding(0, 8).Radius(4).
+								Tooltip("确认从生词本删除此条目")
 							if btnConfirm.Clicked() {
 								entryCopy := entry
 								if vocabStore.Delete(entry.ID) {
 									a.lastDeletedVocab = &entryCopy
 									if err := vocabStore.LastSaveError(); err != nil {
-										a.actionSavedMsg = "删除未写入磁盘: " + err.Error()
+										a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
 									} else {
-										a.actionSavedMsg = "已删除「" + entry.Term + "」"
+										a.setActionSavedMsg("已删除「" + entry.Term + "」")
 									}
 								}
 								if a.vocabExpandedID == entry.ID {
@@ -691,16 +672,6 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 					}
 				}
 			})
-
-			if running, jobLabel := vocabJobStatus(); running {
-				if jobLabel == "" {
-					jobLabel = "正在处理词库任务…"
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space1, 0, 0, 0).Children(func() {
-					ui.Spinner(c).Size(13, 13).TextColor(at.Accent)
-					ui.Text(c, jobLabel).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec)
-				})
-			}
 		})
 	})
 	list.FillWidth()

@@ -30,19 +30,19 @@ func chipTestTones() []chipTone {
 	}
 }
 
-func chipThemeForTest(t *testing.T, dark bool) *ui.Theme {
+func chipThemeForTest(t *testing.T) *ui.Theme {
 	t.Helper()
 	var got *ui.Theme
 	tt := ui.NewTester(func(c *ui.Context) {
-		applyTheme(c, map[bool]string{true: "dark", false: "light"}[dark], dark, "")
+		applyTheme(c, "")
 		got = c.Theme()
 	}, 40, 20)
 	tt.Frame()
 	if got == nil {
 		t.Fatal("applyTheme produced no theme")
 	}
-	if got.Dark != dark {
-		t.Fatalf("applyTheme(dark=%v) gave a theme with Dark=%v", dark, got.Dark)
+	if got.Dark {
+		t.Fatal("applyTheme gave a theme with Dark=true, want daylight-only")
 	}
 	return got
 }
@@ -78,32 +78,28 @@ func rectDigest(img *image.RGBA, r ui.Rect) uint64 {
 }
 
 func TestChipTonesContrastTheSurface(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := chipThemeForTest(t, dark)
-		for _, tone := range chipTestTones() {
-			fg, _ := chipToneColors(theme, tone)
-			if got := contrastRatio(fg, chipSurface(theme)); got < 3.0 {
-				t.Errorf("dark=%v tone %d icon contrast %.2f:1 on the chip surface, want at least 3:1", dark, tone, got)
-			}
+	theme := chipThemeForTest(t)
+	for _, tone := range chipTestTones() {
+		fg, _ := chipToneColors(theme, tone)
+		if got := contrastRatio(fg, chipSurface(theme)); got < 3.0 {
+			t.Errorf("tone %d icon contrast %.2f:1 on the chip surface, want at least 3:1", tone, got)
 		}
 	}
 }
 
 func TestChipHoverUsesOneQuietWash(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := chipThemeForTest(t, dark)
-		_, inkWash := chipToneColors(theme, chipToneInk)
-		_, accentWash := chipToneColors(theme, chipTonePrimary)
-		if inkWash == accentWash {
-			t.Errorf("dark=%v: the primary action's wash is the same as every other button's, so it is no longer findable", dark)
+	theme := chipThemeForTest(t)
+	_, inkWash := chipToneColors(theme, chipToneInk)
+	_, accentWash := chipToneColors(theme, chipTonePrimary)
+	if inkWash == accentWash {
+		t.Error("the primary action's wash is the same as every other button's, so it is no longer findable")
+	}
+	for _, tone := range chipTestTones() {
+		if tone != chipToneInk {
+			continue
 		}
-		for _, tone := range chipTestTones() {
-			if tone != chipToneInk {
-				continue
-			}
-			if _, wash := chipToneColors(theme, tone); wash != inkWash {
-				t.Errorf("dark=%v: an ink button has a wash of its own (%v vs %v)", dark, wash, inkWash)
-			}
+		if _, wash := chipToneColors(theme, tone); wash != inkWash {
+			t.Errorf("an ink button has a wash of its own (%v vs %v)", wash, inkWash)
 		}
 	}
 }

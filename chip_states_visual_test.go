@@ -35,22 +35,19 @@ func TestChipStateStrip(t *testing.T) {
 		}},
 	}
 
-	frames := make([]*image.RGBA, 0, len(states)*2)
-	labels := make([]string, 0, len(states)*2)
-	for _, theme := range []string{"light", "dark"} {
-		for _, s := range states {
-			a.store.Update(func(c *Config) { c.ThemeMode = theme })
-			tt := ui.NewTester(a.selIconView, chipWindowWidth(w), chipWindowHeight())
-			tt.Frame()
-			r, ok := tt.Find(target)
-			if !ok {
-				t.Fatalf("button %q not found: %q", target, tt.Texts())
-			}
-			s.act(tt, r)
-			tt.Frame()
-			frames = append(frames, tt.Image())
-			labels = append(labels, theme+" "+s.name)
+	frames := make([]*image.RGBA, 0, len(states))
+	labels := make([]string, 0, len(states))
+	for _, s := range states {
+		tt := ui.NewTester(a.selIconView, chipWindowWidth(w), chipWindowHeight())
+		tt.Frame()
+		r, ok := tt.Find(target)
+		if !ok {
+			t.Fatalf("button %q not found: %q", target, tt.Texts())
 		}
+		s.act(tt, r)
+		tt.Frame()
+		frames = append(frames, tt.Image())
+		labels = append(labels, "light "+s.name)
 	}
 
 	const gap = 6

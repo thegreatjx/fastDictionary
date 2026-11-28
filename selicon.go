@@ -208,8 +208,24 @@ func (a *app) chipHitBoxesReady() bool {
 	return ready
 }
 
+func chipDPIForDIP(displays []geomDisplay, primary geomDisplay, x, y int) int {
+	for _, d := range displays {
+		b := d.Bounds
+		if x >= b.X && x < b.X+b.Width && y >= b.Y && y < b.Y+b.Height {
+			return int(scaleOf(d)*96 + 0.5)
+		}
+	}
+	return int(scaleOf(primary)*96 + 0.5)
+}
+
 func (a *app) placeChipWindow(hwnd uintptr, x, y int) {
-	dpi := monitorDPIAt(x, y)
+	geom := a.chipTip.geomSnapshot()
+	var dpi int
+	if len(geom.displays) > 0 {
+		dpi = chipDPIForDIP(geom.displays, geom.primary, x, y)
+	} else {
+		dpi = monitorDPIAt(x, y)
+	}
 	px := int32((x*dpi + 48) / 96)
 	py := int32((y*dpi + 48) / 96)
 	w := int32((chipWindowWidth(a.currentSelectionChipWidth())*dpi + 48) / 96)
@@ -318,24 +334,41 @@ func (a *app) logChipState() {
 	}
 }
 
-func listProcessWindows(pid uint32) []string {
-	var out []string
-	cb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		var wpid uint32
-		procGetWindowThread.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
-		if wpid != pid {
-			return 1
-		}
-		var r winRect
-		procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
-		ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
-		vis, _, _ := procIsWindowVisible.Call(hwnd)
-		out = append(out, fmt.Sprintf("hwnd=%#x rect=(%d,%d %dx%d) vis=%v tool=%v topmost=%v title=%q",
-			hwnd, r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top,
-			vis != 0, ex&wsExToolWindow != 0, ex&wsExTopmost != 0, windowTitleOf(hwnd)))
+var (
+	enumWindowsOnce sync.Once
+	enumWindowsCB   uintptr
+	enumWindowsMu   sync.Mutex
+	enumWindowsPID  uint32
+	enumWindowsOut  []string
+)
+
+func enumProcessWindowCallback(hwnd, _ uintptr) uintptr {
+	var wpid uint32
+	procGetWindowThread.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
+	if wpid != enumWindowsPID {
 		return 1
+	}
+	var r winRect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	enumWindowsOut = append(enumWindowsOut, fmt.Sprintf("hwnd=%#x rect=(%d,%d %dx%d) vis=%v tool=%v topmost=%v title=%q",
+		hwnd, r.Left, r.Top, r.Right-r.Left, r.Bottom-r.Top,
+		vis != 0, ex&wsExToolWindow != 0, ex&wsExTopmost != 0, windowTitleOf(hwnd)))
+	return 1
+}
+
+func listProcessWindows(pid uint32) []string {
+	enumWindowsOnce.Do(func() {
+		enumWindowsCB = syscall.NewCallback(enumProcessWindowCallback)
 	})
-	procEnumWindows.Call(cb, 0)
+	enumWindowsMu.Lock()
+	defer enumWindowsMu.Unlock()
+	enumWindowsPID = pid
+	enumWindowsOut = nil
+	procEnumWindows.Call(enumWindowsCB, 0)
+	out := enumWindowsOut
+	enumWindowsOut = nil
 	return out
 }
 
@@ -550,6 +583,24 @@ func (a *app) hideChipTip() {
 	}
 }
 
+func (a *app) closeChipTip() {
+	t := &a.chipTip
+	t.mu.Lock()
+	t.shown = false
+	t.key = ""
+	t.gen++
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
+	win := t.win
+	t.win = nil
+	t.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Close()
+	}
+}
+
 func chipTipWidth(label string) int {
 	w := chipTipPadH * 2
 	for _, r := range label {
@@ -564,7 +615,7 @@ func chipTipWidth(label string) int {
 
 func (a *app) chipTipView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	c.Root().Background(ui.Transparent)
 
@@ -878,7 +929,7 @@ func (a *app) actOnSelection(fn func(text string)) {
 
 func (a *app) selIconView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	c.Root().Background(ui.Transparent)
 
@@ -1037,7 +1088,7 @@ func (a *app) toggleMoreFlyout() {
 
 func (a *app) moreFlyoutView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	at := appTheme(t)
 

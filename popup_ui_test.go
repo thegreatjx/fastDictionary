@@ -164,22 +164,21 @@ func TestSelectionChipWidthFollowsEnabledActions(t *testing.T) {
 	}
 }
 
-func TestPopupSystemThemeFollowsNativeTheme(t *testing.T) {
+func TestPopupStaysDaylightWhenHostIsDark(t *testing.T) {
 	a := newTestApp()
-	a.store.Update(func(c *Config) { c.ThemeMode = "system" })
-	for _, dark := range []bool{false, true} {
+	for _, hostDark := range []bool{false, true} {
 		tt := ui.NewTester(func(c *ui.Context) {
 			base := ui.LightTheme()
-			if dark {
+			if hostDark {
 				base = ui.DarkTheme()
 			}
 			c.SetTheme(base)
-			applyTheme(c, a.store.Get().ThemeMode, c.Theme().Dark, a.store.Get().AccentTheme)
-			if c.Theme().Dark != dark {
-				t.Errorf("system theme dark=%v became %v", dark, c.Theme().Dark)
+			applyTheme(c, a.store.Get().AccentTheme)
+			if c.Theme().Dark {
+				t.Errorf("hostDark=%v produced Dark=true, want pure daylight", hostDark)
 			}
 		}, 360, 260)
-		_ = tt
+		tt.Frame()
 	}
 }
 

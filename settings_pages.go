@@ -78,16 +78,29 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 				v := cfg.AlwaysOnTop
 				ui.Switch(c, &v).OnChange(func() {
 					a.store.Update(func(c *Config) { c.AlwaysOnTop = v })
-					if a.win != nil {
-						a.win.SetAlwaysOnTop(v)
+					a.mu.Lock()
+					pinned := a.pinned
+					win := a.win
+					a.mu.Unlock()
+					if win != nil && !win.IsDestroyed() {
+						win.SetAlwaysOnTop(pinned || v)
 					}
 				})
 			})
-			w := float64(cfg.PopupWidth)
+			w := float64(popupWidth(cfg.PopupWidth))
 			sc.Slider("弹窗宽度", "超长内容自动纵向平滑滚动。",
 				fmt.Sprintf("%.0f px", w), func() {
 					ui.Slider(c, &w, 360, 680).Width(160).Step(20).OnChange(func() {
-						a.store.Update(func(cfg *Config) { cfg.PopupWidth = float32(w) })
+						width := popupWidth(float32(w))
+						a.store.Update(func(cfg *Config) { cfg.PopupWidth = width })
+						a.mu.Lock()
+						a.userResized = false
+						a.popupW = int(width)
+						win := a.win
+						a.mu.Unlock()
+						if win != nil && !win.IsDestroyed() {
+							a.fitHeight()
+						}
 					})
 				})
 		})
@@ -305,10 +318,13 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 				)
 			})
 			v := float64(cfg.AudioVolume)
-			if v <= 0 {
+			if v < 0 {
 				v = 80
 			}
-			sc.Slider("朗读音量", "发音音量，改动后下一次朗读生效。",
+			if v > 100 {
+				v = 100
+			}
+			sc.Slider("朗读音量", "发音音量，设为 0% 即静音，改动后下一次朗读生效。",
 				fmt.Sprintf("%.0f%%", v), func() {
 					ui.Slider(c, &v, 0, 100).Width(180).Step(5).OnChange(func() {
 						a.store.Update(func(c *Config) { c.AudioVolume = int(v) })
@@ -865,7 +881,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 					if newer && url != "" {
 						if SecondaryButton(c, t, "打开下载页").Clicked() {
 							if err := mygo.Shell.OpenExternal(url); err != nil {
-								a.actionSavedMsg = "打开下载页失败: " + err.Error()
+								a.setActionSavedMsg("打开下载页失败: " + err.Error())
 							}
 						}
 					}
@@ -890,7 +906,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 			sc.Row("日志目录", "启动时若日志超过 2 MB，会轮转为 .1 并保留一份。", func() {
 				if SecondaryButton(c, t, "打开目录").Clicked() {
 					if err := mygo.Shell.OpenExternal(filepath.Dir(settingsLogPath())); err != nil {
-						a.actionSavedMsg = "打开日志目录失败: " + err.Error()
+						a.setActionSavedMsg("打开日志目录失败: " + err.Error())
 					}
 				}
 			})

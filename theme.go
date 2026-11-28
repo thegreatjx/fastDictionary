@@ -58,8 +58,6 @@ const (
 )
 
 type AppTheme struct {
-	Dark bool
-
 	Canvas        ui.Color
 	Surface       ui.Color
 	SurfaceSubtle ui.Color
@@ -95,10 +93,7 @@ type AppTheme struct {
 	TintBorder  ui.Color
 }
 
-func defaultAccent(dark bool) ui.Color {
-	if dark {
-		return ui.Hex("#78A2F7")
-	}
+func defaultAccent() ui.Color {
 	return ui.Hex("#2B56B5")
 }
 
@@ -110,9 +105,6 @@ type accentChoice struct {
 	LightPress      ui.Color
 	LightSoft       ui.Color
 	LightSoftBorder ui.Color
-	Dark            ui.Color
-	DarkSoft        ui.Color
-	DarkSoftBorder  ui.Color
 }
 
 var accentChoices = []accentChoice{
@@ -120,25 +112,21 @@ var accentChoices = []accentChoice{
 		Value: "sky", Label: "霁蓝",
 		Light: ui.Hex("#2B56B5"), LightHover: ui.Hex("#224596"), LightPress: ui.Hex("#1A3678"),
 		LightSoft: ui.Hex("#EFF4FC"), LightSoftBorder: ui.Hex("#C7D8F5"),
-		Dark: ui.Hex("#78A2F7"), DarkSoft: ui.Hex("#192744"), DarkSoftBorder: ui.Hex("#314D80"),
 	},
 	{
 		Value: "mint", Label: "松青",
 		Light: ui.Hex("#1A6B63"), LightHover: ui.Hex("#14554F"), LightPress: ui.Hex("#0E403B"),
 		LightSoft: ui.Hex("#EFF8F6"), LightSoftBorder: ui.Hex("#BCE0DA"),
-		Dark: ui.Hex("#4FD1C5"), DarkSoft: ui.Hex("#14312F"), DarkSoftBorder: ui.Hex("#235550"),
 	},
 	{
 		Value: "violet", Label: "墨堇",
 		Light: ui.Hex("#5B4BA6"), LightHover: ui.Hex("#4B3C8F"), LightPress: ui.Hex("#3B2E75"),
 		LightSoft: ui.Hex("#F3F1FB"), LightSoftBorder: ui.Hex("#D6CFF2"),
-		Dark: ui.Hex("#A799EA"), DarkSoft: ui.Hex("#231F3D"), DarkSoftBorder: ui.Hex("#41386E"),
 	},
 	{
 		Value: "coral", Label: "暖陶",
 		Light: ui.Hex("#B5492B"), LightHover: ui.Hex("#993A20"), LightPress: ui.Hex("#7D2D17"),
 		LightSoft: ui.Hex("#FDF3F0"), LightSoftBorder: ui.Hex("#F2CEC2"),
-		Dark: ui.Hex("#E88B72"), DarkSoft: ui.Hex("#341F1A"), DarkSoftBorder: ui.Hex("#63372C"),
 	},
 }
 
@@ -156,100 +144,42 @@ func accentThemeChoice(value string) accentChoice {
 	return accentChoices[0]
 }
 
-func accentForTheme(value string, dark bool) ui.Color {
-	choice := accentThemeChoice(value)
-	if dark {
-		return choice.Dark
-	}
-	return choice.Light
+func accentForTheme(value string) ui.Color {
+	return accentThemeChoice(value).Light
 }
 
-func accentHoverFor(accent ui.Color, dark bool) ui.Color {
+func accentHoverFor(accent ui.Color) ui.Color {
 	for _, choice := range accentChoices {
-		if dark && choice.Dark == accent {
-			return accent.Mix(ui.Hex("#FFFFFF"), 0.16)
-		}
-		if !dark && choice.Light == accent {
+		if choice.Light == accent {
 			return choice.LightHover
 		}
-	}
-	if dark {
-		return accent.Mix(ui.Hex("#FFFFFF"), 0.16)
 	}
 	return accent.Mix(ui.Hex("#000000"), 0.14)
 }
 
-func accentPressFor(accent ui.Color, dark bool) ui.Color {
+func accentPressFor(accent ui.Color) ui.Color {
 	for _, choice := range accentChoices {
-		if dark && choice.Dark == accent {
-			return accent.Mix(ui.Hex("#FFFFFF"), 0.28)
-		}
-		if !dark && choice.Light == accent {
+		if choice.Light == accent {
 			return choice.LightPress
 		}
-	}
-	if dark {
-		return accent.Mix(ui.Hex("#FFFFFF"), 0.28)
 	}
 	return accent.Mix(ui.Hex("#000000"), 0.26)
 }
 
-func accentSoftColors(accent ui.Color, dark bool) (soft, border ui.Color) {
+func accentSoftColors(accent ui.Color) (soft, border ui.Color) {
 	for _, choice := range accentChoices {
-		if dark && choice.Dark == accent {
-			return choice.DarkSoft, choice.DarkSoftBorder
-		}
-		if !dark && choice.Light == accent {
+		if choice.Light == accent {
 			return choice.LightSoft, choice.LightSoftBorder
 		}
-	}
-	if dark {
-		return accent.Alpha(0.20), accent.Alpha(0.45)
 	}
 	return accent.Alpha(0.12), accent.Alpha(0.45)
 }
 
-func newAppTheme(dark bool, accent ui.Color) AppTheme {
+func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
-	soft, ring := accentSoftColors(accent, dark)
-	if dark {
-		danger := ui.Hex("#F97066")
-		return AppTheme{
-			Dark:          true,
-			Canvas:        ui.Hex("#111622"),
-			Surface:       ui.Hex("#192030"),
-			SurfaceSubtle: soft,
-			SurfaceElev:   ui.Hex("#232C40"),
-			SurfaceHover:  ui.Hex("#1E2738"),
-			SurfacePress:  ui.Hex("#253047"),
-			Text:          ui.Hex("#F1F5F9"),
-			TextSec:       ui.Hex("#A8B8CE"),
-			TextMuted:     ui.Hex("#8494AC"),
-			TextDisabled:  ui.RGBA(241, 245, 249, 0.34),
-			BorderSubtle:  ui.Hex("#263147"),
-			BorderCtrl:    ui.Hex("#33415C"),
-			BorderHover:   ui.Hex("#4A5C7A"),
-			BorderWindow:  ui.Hex("#2B3850"),
-			Accent:        accent,
-			AccentHover:   accentHoverFor(accent, true),
-			AccentPress:   accentPressFor(accent, true),
-			AccentSoft:    soft,
-			AccentRing:    ring,
-			AccentText:    ui.Hex("#0B1220"),
-			Danger:        danger,
-			DangerHoverBg: danger.Alpha(0.10),
-			Success:       ui.Hex("#10B981"),
-			SuccessSoft:   ui.Hex("#10B981").Alpha(0.14),
-			Warning:       ui.Hex("#FBBF24"),
-			ShadowColor:   ui.RGBA(0, 0, 0, 0.48),
-			InsetColor:    ui.RGBA(255, 255, 255, 0.10),
-			TintSurface:   soft,
-			TintBorder:    ring,
-		}
-	}
+	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
 	return AppTheme{
-		Dark:          false,
 		Canvas:        ui.Hex("#F4F6FA"),
 		Surface:       ui.Hex("#FFFFFF"),
 		SurfaceSubtle: soft,
@@ -265,8 +195,8 @@ func newAppTheme(dark bool, accent ui.Color) AppTheme {
 		BorderHover:   ui.Hex("#B8C6D9"),
 		BorderWindow:  ui.Hex("#DCE3EE"),
 		Accent:        accent,
-		AccentHover:   accentHoverFor(accent, false),
-		AccentPress:   accentPressFor(accent, false),
+		AccentHover:   accentHoverFor(accent),
+		AccentPress:   accentPressFor(accent),
 		AccentSoft:    soft,
 		AccentRing:    ring,
 		AccentText:    white,
@@ -283,21 +213,19 @@ func newAppTheme(dark bool, accent ui.Color) AppTheme {
 }
 
 func appTheme(t *ui.Theme) AppTheme {
-	return newAppTheme(t.Dark, t.Accent)
+	if t == nil {
+		return newAppTheme(defaultAccent())
+	}
+	return newAppTheme(t.Accent)
 }
 
-func applyTheme(c *ui.Context, mode string, dark bool, accentTheme string) {
+func applyTheme(c *ui.Context, accentTheme string) {
 	curr := c.Theme()
 	t := *curr
-	if mode == "light" {
-		dark = false
-	} else if mode == "dark" {
-		dark = true
-	}
-	accent := accentForTheme(accentTheme, dark)
-	at := newAppTheme(dark, accent)
+	accent := accentForTheme(accentTheme)
+	at := newAppTheme(accent)
 
-	t.Dark = at.Dark
+	t.Dark = false
 	t.Background = at.Canvas
 	t.Surface = at.Surface
 	t.SurfaceHover = at.SurfaceHover
@@ -474,6 +402,24 @@ func DangerGhostButton(c *ui.Context, t *ui.Theme, label string) ui.Element {
 	}
 	b.Background(bg).TextColor(fg)
 	b.Children(func() { buttonLabel(c, at, label, fg) })
+	return b
+}
+
+func DangerConfirmButton(c *ui.Context, t *ui.Theme, label string) ui.Element {
+	at := appTheme(t)
+	bg := dangerSoft(t)
+	border := dangerLine(t)
+	b := ui.ButtonBase(c).Height(HeightCompact).Radius(RadiusSM).
+		Padding(0, Space3).Gap(Space2).Center().TextColor(at.Danger)
+	if b.Pressed() {
+		bg = at.Danger.Alpha(0.20)
+		border = at.Danger
+	} else if b.Hovered() {
+		bg = at.Danger.Alpha(0.15)
+		border = at.Danger
+	}
+	b.Background(bg).Border(1, border)
+	b.Children(func() { buttonLabel(c, at, label, at.Danger) })
 	return b
 }
 
@@ -772,89 +718,39 @@ const (
 
 const (
 	chipSurfaceLight = "#FFFFFF"
-	chipSurfaceDark  = "#192030"
 	chipBorderLight  = "#E5EAF2"
-	chipBorderDark   = "#263147"
 	chipInkLight     = "#475569"
-	chipInkDark      = "#A8B8CE"
 	chipInkHoverL    = "#0F172A"
-	chipInkHoverD    = "#F1F5F9"
 	chipTipBgLight   = "#0F172A"
-	chipTipBgDark    = "#F1F5F9"
 	chipTipFgLight   = "#F8FAFC"
-	chipTipFgDark    = "#0F172A"
 )
 
 func chipSurface(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex(chipSurfaceDark)
-	}
 	return ui.Hex(chipSurfaceLight)
 }
 
 func chipBorderColor(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex(chipBorderDark)
-	}
 	return ui.Hex(chipBorderLight)
 }
 
 func chipToneColors(t *ui.Theme, tone chipTone) (fg, wash ui.Color) {
 	if tone == chipTonePrimary {
-		if t.Dark {
-			return t.Accent, t.Accent.Alpha(0.16)
-		}
 		return t.Accent, t.Accent.Alpha(0.10)
-	}
-	if t.Dark {
-		return ui.Hex(chipInkDark), ui.RGBA(255, 255, 255, 0.08)
 	}
 	return ui.Hex(chipInkLight), ui.RGBA(15, 23, 42, 0.06)
 }
 
 func chipIconHover(t *ui.Theme) ui.Color {
-	if t.Dark {
-		return ui.Hex(chipInkHoverD)
-	}
 	return ui.Hex(chipInkHoverL)
 }
 
 func chipTipColors(t *ui.Theme) (bg, fg ui.Color) {
-	if t.Dark {
-		return ui.Hex(chipTipBgDark), ui.Hex(chipTipFgDark)
-	}
 	return ui.Hex(chipTipBgLight), ui.Hex(chipTipFgLight)
 }
 
 func grammarInkFor(t *ui.Theme) grammarInk {
 	at := appTheme(t)
 	accentName := activeAccentValue(t)
-	if at.Dark {
-		connText := ui.Hex("#5CCB99")
-		if accentName == "mint" {
-			connText = ui.Hex("#86A6FF")
-		}
-		return grammarInk{
-			body:           at.Text,
-			predicate:      at.Accent,
-			predicateLine:  at.Accent.Alpha(0.85),
-			muted:          at.TextMuted,
-			connector:      at.TextSec,
-			clauseTint:     at.Accent.Alpha(0.15),
-			clauseText:     at.TextSec,
-			subjectLine:    ui.Hex("#94A3B8"),
-			objectLine:     ui.Hex("#94A3B8"),
-			complementLine: ui.Hex("#94A3B8"),
-			adverbialLine:  ui.Hex("#64748B"),
-			connectorText:  connText,
-			connectorRing:  connText.Alpha(0.84),
-			obstacleStar:   ui.Hex("#FF8A70"),
-			highlightFill:  ui.Hex("#FACC15").Alpha(0.24),
-			targetPillBg:   connText.Alpha(0.20),
-			targetPillRing: connText.Alpha(0.65),
-			arrowStroke:    connText,
-		}
-	}
 	connText := ui.Hex("#177A53")
 	if accentName == "mint" {
 		connText = ui.Hex("#2A57C4")
@@ -910,9 +806,6 @@ func grammarClausePalette(t *ui.Theme, tag string) grammarClauseColors {
 		wash = at.Accent.Alpha(0.17)
 	}
 	badgeText := at.AccentPress.Mix(at.Text, 0.40)
-	if at.Dark {
-		badgeText = at.AccentPress.Mix(ui.Hex("#FFFFFF"), 0.50)
-	}
 	return grammarClauseColors{
 		wash:      wash,
 		badgeBg:   at.Accent.Alpha(0.30),
@@ -932,7 +825,7 @@ type grammarPhraseColors struct {
 
 func activeAccentValue(t *ui.Theme) string {
 	for _, choice := range accentChoices {
-		if (t.Dark && choice.Dark == t.Accent) || (!t.Dark && choice.Light == t.Accent) {
+		if choice.Light == t.Accent {
 			return choice.Value
 		}
 	}
@@ -958,54 +851,22 @@ func grammarPhrasePalette(t *ui.Theme, tag string) grammarPhraseColors {
 	var base ui.Color
 	switch family {
 	case "nonfinite":
-		if at.Dark {
-			base = ui.Hex("#F59E0B")
-			if accentName == "coral" {
-				base = ui.Hex("#A3E635")
-			}
-		} else {
-			base = ui.Hex("#A14A07")
-			if accentName == "coral" {
-				base = ui.Hex("#3F6212")
-			}
+		base = ui.Hex("#A14A07")
+		if accentName == "coral" {
+			base = ui.Hex("#3F6212")
 		}
 	case "appositive":
-		if at.Dark {
-			base = ui.Hex("#C084FC")
-			if accentName == "violet" {
-				base = ui.Hex("#F472B6")
-			}
-		} else {
-			base = ui.Hex("#7E22CE")
-			if accentName == "violet" {
-				base = ui.Hex("#9F1239")
-			}
+		base = ui.Hex("#7E22CE")
+		if accentName == "violet" {
+			base = ui.Hex("#9F1239")
 		}
 	default:
-		if at.Dark {
-			base = ui.Hex("#2DD4BF")
-			if accentName == "mint" {
-				base = ui.Hex("#818CF8")
-			}
-		} else {
-			base = ui.Hex("#0F766E")
-			if accentName == "mint" {
-				base = ui.Hex("#3749B8")
-			}
+		base = ui.Hex("#0F766E")
+		if accentName == "mint" {
+			base = ui.Hex("#3749B8")
 		}
 	}
 
-	if at.Dark {
-		return grammarPhraseColors{
-			wash:      base.Alpha(0.13),
-			badgeBg:   base.Alpha(0.24),
-			badgeText: base.Mix(ui.Hex("#FFFFFF"), 0.50),
-			border:    base.Alpha(0.38),
-			bracket:   base.Alpha(0.80),
-			text:      base.Mix(ui.Hex("#FFFFFF"), 0.55),
-			underline: base.Alpha(0.75),
-		}
-	}
 	return grammarPhraseColors{
 		wash:      base.Alpha(0.09),
 		badgeBg:   base.Alpha(0.18),

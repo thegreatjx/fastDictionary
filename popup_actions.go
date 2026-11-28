@@ -412,9 +412,18 @@ func (a *app) saveDictToVocab(res *DictionaryResult) {
 	if res == nil {
 		return
 	}
+	a.mu.Lock()
+	src := a.source
 	term := res.Term
 	if term == "" {
-		term = a.source
+		term = src
+	}
+	a.savedDictTerm = term
+	a.saveErr = ""
+	win := a.win
+	a.mu.Unlock()
+	if win != nil {
+		win.Update(func() {})
 	}
 	entry := VocabularyEntry{
 		Term:               term,
@@ -429,20 +438,25 @@ func (a *app) saveDictToVocab(res *DictionaryResult) {
 		Source:             "dict",
 		CreatedAt:          time.Now(),
 	}
-	vocabStore := GetVocabularyStore()
-	vocabStore.Add(entry)
-	a.mu.Lock()
-	a.savedDictTerm = term
-	if err := vocabStore.LastSaveError(); err != nil {
-		a.savedDictTerm = ""
-		a.saveErr = "保存失败: " + err.Error()
-	} else {
-		a.saveErr = ""
-	}
-	a.mu.Unlock()
-	if a.win != nil {
-		a.win.Update(func() {})
-	}
+	go func() {
+		defer recoverLog("popup_actions.go:saveDictToVocab")
+		vocabStore := GetVocabularyStore()
+		vocabStore.Add(entry)
+		err := vocabStore.LastSaveError()
+		if err == nil {
+			return
+		}
+		a.mu.Lock()
+		if a.source == src || strings.EqualFold(strings.TrimSpace(a.savedDictTerm), strings.TrimSpace(term)) {
+			a.savedDictTerm = ""
+			a.saveErr = "保存失败: " + err.Error()
+		}
+		w := a.win
+		a.mu.Unlock()
+		if w != nil {
+			w.Update(func() {})
+		}
+	}()
 }
 
 func (a *app) saveGrammarToNotebook(res *SentenceAnalysisResult) {
@@ -451,7 +465,13 @@ func (a *app) saveGrammarToNotebook(res *SentenceAnalysisResult) {
 	}
 	a.mu.Lock()
 	src := a.source
+	a.grammarSaved = true
+	a.saveErr = ""
+	win := a.win
 	a.mu.Unlock()
+	if win != nil {
+		win.Update(func() {})
+	}
 	text := grammarAnalysisText(src)
 	if text == "" {
 		text = src
@@ -463,20 +483,25 @@ func (a *app) saveGrammarToNotebook(res *SentenceAnalysisResult) {
 		Grammar:     res,
 		CreatedAt:   time.Now(),
 	}
-	notebookStore := GetNotebookStore()
-	notebookStore.Add(entry)
-	a.mu.Lock()
-	a.grammarSaved = true
-	if err := notebookStore.LastSaveError(); err != nil {
-		a.grammarSaved = false
-		a.saveErr = "保存失败: " + err.Error()
-	} else {
-		a.saveErr = ""
-	}
-	a.mu.Unlock()
-	if a.win != nil {
-		a.win.Update(func() {})
-	}
+	go func() {
+		defer recoverLog("popup_actions.go:saveGrammarToNotebook")
+		notebookStore := GetNotebookStore()
+		notebookStore.Add(entry)
+		err := notebookStore.LastSaveError()
+		if err == nil {
+			return
+		}
+		a.mu.Lock()
+		if a.source == src {
+			a.grammarSaved = false
+			a.saveErr = "保存失败: " + err.Error()
+		}
+		w := a.win
+		a.mu.Unlock()
+		if w != nil {
+			w.Update(func() {})
+		}
+	}()
 }
 
 func (a *app) saveWritingToNotebook(res *ImproveWritingResult) {
@@ -485,7 +510,13 @@ func (a *app) saveWritingToNotebook(res *ImproveWritingResult) {
 	}
 	a.mu.Lock()
 	src := a.source
+	a.writingSaved = true
+	a.saveErr = ""
+	win := a.win
 	a.mu.Unlock()
+	if win != nil {
+		win.Update(func() {})
+	}
 	entry := NotebookEntry{
 		Kind:        "writing",
 		Source:      src,
@@ -493,20 +524,25 @@ func (a *app) saveWritingToNotebook(res *ImproveWritingResult) {
 		Writing:     res,
 		CreatedAt:   time.Now(),
 	}
-	notebookStore := GetNotebookStore()
-	notebookStore.Add(entry)
-	a.mu.Lock()
-	a.writingSaved = true
-	if err := notebookStore.LastSaveError(); err != nil {
-		a.writingSaved = false
-		a.saveErr = "保存失败: " + err.Error()
-	} else {
-		a.saveErr = ""
-	}
-	a.mu.Unlock()
-	if a.win != nil {
-		a.win.Update(func() {})
-	}
+	go func() {
+		defer recoverLog("popup_actions.go:saveWritingToNotebook")
+		notebookStore := GetNotebookStore()
+		notebookStore.Add(entry)
+		err := notebookStore.LastSaveError()
+		if err == nil {
+			return
+		}
+		a.mu.Lock()
+		if a.source == src {
+			a.writingSaved = false
+			a.saveErr = "保存失败: " + err.Error()
+		}
+		w := a.win
+		a.mu.Unlock()
+		if w != nil {
+			w.Update(func() {})
+		}
+	}()
 }
 
 func (a *app) prefillActionTranslation(gen requestToken, text, targetLang string) {
@@ -835,6 +871,7 @@ func (a *app) runAction(actionID string, text string) {
 
 func (a *app) refineWithAI() {
 	cfg := a.store.Get()
+	mode := normalizeLayoutMode(cfg.LayoutMode)
 	if problem := cfg.AISetupProblem(); problem != "" {
 		a.mu.Lock()
 		a.aiRefineErr = problem
@@ -859,7 +896,7 @@ func (a *app) refineWithAI() {
 		normalizeAIProvider(cfg.AIProvider), cfg.AIURL, cfg.AIReasoningEffortFor(cfg.AIModel))
 	if strings.TrimSpace(source) != "" && a.engine != "AI 精翻" {
 		if cached := a.cachedAIResult(refineKey); cached != "" {
-			a.target = cached
+			a.target = formatTranslationForLayout(cached, mode, isScreenshotMode)
 			a.engine = "AI 精翻"
 			a.aiRefining = false
 			a.aiRefineErr = ""
@@ -925,7 +962,7 @@ func (a *app) refineWithAI() {
 				}
 				return
 			}
-			refined := flattenTranslation(text)
+			refined := formatTranslationForLayout(text, mode, isScreenshotMode)
 			a.target = refined
 			a.engine = "AI 精翻"
 			a.aiRefineErr = ""
@@ -1020,43 +1057,86 @@ func langPromptName(tag string) string {
 	return "the target language"
 }
 
+func extractWordVocabFields(dict *YoudaoDict, gdict *DictResult, fallbackTarget string) (phone, pos, explanation string) {
+	if dict != nil {
+		if dict.UKPhone != "" {
+			phone = "/" + strings.Trim(dict.UKPhone, "/") + "/"
+		} else if dict.USPhone != "" {
+			phone = "/" + strings.Trim(dict.USPhone, "/") + "/"
+		}
+	}
+	if phone == "" && gdict != nil && strings.TrimSpace(gdict.Pron) != "" {
+		phone = "/" + strings.Trim(strings.TrimSpace(gdict.Pron), "/") + "/"
+	}
+
+	if gdict != nil && len(gdict.Entries) > 0 {
+		pos = strings.TrimSpace(gdict.Entries[0].POS)
+	}
+	if pos == "" && dict != nil && len(dict.Explains) > 0 {
+		if p, _ := splitPOSExplain(dict.Explains[0]); p != "" {
+			pos = p
+		}
+	}
+
+	if dict != nil && len(dict.Explains) > 0 {
+		explanation = strings.Join(dict.Explains, "；")
+	} else if gdict != nil && len(gdict.Entries) > 0 {
+		parts := make([]string, 0, len(gdict.Entries))
+		for _, e := range gdict.Entries {
+			line := strings.TrimSpace(strings.TrimSpace(e.POS) + " " + strings.TrimSpace(e.Explain))
+			if line != "" {
+				parts = append(parts, line)
+			}
+		}
+		if len(parts) > 0 {
+			explanation = strings.Join(parts, "；")
+		}
+	}
+	if explanation == "" {
+		explanation = fallbackTarget
+	}
+	return phone, pos, explanation
+}
+
 func (a *app) saveCurrentWordToVocab(s snapshot) {
 	if s.source == "" {
 		return
 	}
-	phone := ""
-	if s.dict != nil {
-		if s.dict.UKPhone != "" {
-			phone = "/" + s.dict.UKPhone + "/"
-		} else if s.dict.USPhone != "" {
-			phone = "/" + s.dict.USPhone + "/"
-		}
-	}
-	explanation, pos := s.target, ""
-	if s.gdict != nil && len(s.gdict.Entries) > 0 {
-		pos = s.gdict.Entries[0].POS
-	} else if s.dict != nil && len(s.dict.Explains) > 0 {
-		explanation = strings.Join(s.dict.Explains, "；")
-		parts := strings.SplitN(s.dict.Explains[0], " ", 2)
-		if len(parts) == 2 && strings.HasSuffix(parts[0], ".") {
-			pos = parts[0]
-		}
-	}
+	phone, pos, explanation := extractWordVocabFields(s.dict, s.gdict, s.target)
+	source := s.source
 	a.mu.Lock()
-	a.savedDictTerm = s.source
+	a.savedDictTerm = source
 	a.saveErr = ""
+	win := a.win
 	a.mu.Unlock()
-	if a.win != nil {
-		a.win.Update(func() {})
+	if win != nil {
+		win.Update(func() {})
 	}
 	entry := VocabularyEntry{
-		Term: s.source, Phonetic: phone, PartOfSpeech: pos,
+		Term: source, Phonetic: phone, PartOfSpeech: pos,
 		Definition: explanation, Source: "dict", CreatedAt: time.Now(),
 	}
 	go func() {
 		defer recoverLog("popup_actions.go:saveCurrentWordToVocab")
-		EnrichVocabularyEntry(&entry)
-		GetVocabularyStore().Add(entry)
+		vocabStore := GetVocabularyStore()
+		vocabStore.Add(entry)
+		err := vocabStore.LastSaveError()
+		a.mu.Lock()
+		same := strings.EqualFold(strings.TrimSpace(a.source), strings.TrimSpace(source))
+		if same {
+			if err != nil {
+				a.savedDictTerm = ""
+				a.saveErr = "保存失败: " + err.Error()
+			} else {
+				a.savedDictTerm = source
+				a.saveErr = ""
+			}
+		}
+		w := a.win
+		a.mu.Unlock()
+		if w != nil {
+			w.Update(func() {})
+		}
 	}()
 }
 
@@ -1064,9 +1144,6 @@ func (a *app) saveNotesToVocab(s snapshot) {
 	if len(s.notes) == 0 {
 		return
 	}
-	a.mu.Lock()
-	a.notesSaved = true
-	a.saveErr = ""
 	pending := make([]VocabularyEntry, 0, len(s.notes))
 	for _, n := range s.notes {
 		if n.Checked {
@@ -1085,16 +1162,51 @@ func (a *app) saveNotesToVocab(s snapshot) {
 			})
 		}
 	}
+	if len(pending) == 0 {
+		a.mu.Lock()
+		a.notesSaved = false
+		a.saveErr = "请先勾选至少一个要保存的生词"
+		win := a.win
+		a.mu.Unlock()
+		if win != nil {
+			win.Update(func() {})
+		}
+		return
+	}
+	source := s.source
+	a.mu.Lock()
+	a.notesSaved = true
+	a.saveErr = ""
+	notesGen := a.notesGen
+	win := a.win
 	a.mu.Unlock()
-	if a.win != nil {
-		a.win.Update(func() {})
+	if win != nil {
+		win.Update(func() {})
 	}
 	go func() {
 		defer recoverLog("popup_actions.go:saveNotesToVocab")
 		for i := range pending {
 			EnrichVocabularyEntry(&pending[i])
 		}
-		GetVocabularyStore().AddBatch(pending)
+		vocabStore := GetVocabularyStore()
+		vocabStore.AddBatch(pending)
+		err := vocabStore.LastSaveError()
+		a.mu.Lock()
+		same := a.notesGen == notesGen && a.source == source
+		if same {
+			if err != nil {
+				a.notesSaved = false
+				a.saveErr = "保存失败: " + err.Error()
+			} else {
+				a.notesSaved = true
+				a.saveErr = ""
+			}
+		}
+		w := a.win
+		a.mu.Unlock()
+		if w != nil {
+			w.Update(func() {})
+		}
 	}()
 }
 

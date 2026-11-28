@@ -101,11 +101,29 @@ func (a *app) quitApp() {
 	a.isQuitting.Store(true)
 
 	a.mu.Lock()
-	cancels := []context.CancelFunc{a.aiCancel, a.aiRefineCancel, a.ocrCancel, a.notesCancel}
+	cancels := []context.CancelFunc{
+		a.aiCancel, a.aiRefineCancel, a.ocrCancel, a.notesCancel,
+		a.home.aiCancel, a.home.aiRefineCancel,
+	}
 	a.aiCancel = nil
 	a.aiRefineCancel = nil
 	a.ocrCancel = nil
 	a.notesCancel = nil
+	a.home.aiCancel = nil
+	a.home.aiRefineCancel = nil
+	if a.feedbackTimer != nil {
+		a.feedbackTimer.Stop()
+		a.feedbackTimer = nil
+	}
+	trayFlyout := a.trayFlyout
+	moreFlyout := a.moreFlyout
+	selWin := a.sel.win
+	popupWin := a.win
+	cfgWin := a.cfgWin
+	a.trayFlyout = nil
+	a.moreFlyout = nil
+	a.sel.shown = false
+	a.sel.gen++
 	a.mu.Unlock()
 	for _, cancel := range cancels {
 		if cancel != nil {
@@ -115,25 +133,28 @@ func (a *app) quitApp() {
 
 	stopAudio()
 	closeIndraOCR()
-	a.cache.flush()
+	if a.cache != nil {
+		a.cache.flush()
+	}
 	if err := postHookCommand(removeHooks); err != nil {
 		removeHooks()
 	}
 
-	if a.trayFlyout != nil && !a.trayFlyout.IsDestroyed() {
-		a.trayFlyout.Close()
+	a.closeChipTip()
+	if trayFlyout != nil && !trayFlyout.IsDestroyed() {
+		trayFlyout.Close()
 	}
-	if a.moreFlyout != nil && !a.moreFlyout.IsDestroyed() {
-		a.moreFlyout.Close()
+	if moreFlyout != nil && !moreFlyout.IsDestroyed() {
+		moreFlyout.Close()
 	}
-	if a.sel.win != nil && !a.sel.win.IsDestroyed() {
-		a.sel.win.Close()
+	if selWin != nil && !selWin.IsDestroyed() {
+		selWin.Close()
 	}
-	if a.win != nil && !a.win.IsDestroyed() {
-		a.win.Close()
+	if popupWin != nil && !popupWin.IsDestroyed() {
+		popupWin.Close()
 	}
-	if a.cfgWin != nil && !a.cfgWin.IsDestroyed() {
-		a.cfgWin.Destroy()
+	if cfgWin != nil && !cfgWin.IsDestroyed() {
+		cfgWin.Destroy()
 	}
 	if a.tray != nil {
 		a.tray.Destroy()
@@ -348,7 +369,6 @@ func main() {
 		reviewDemo := false
 		chipDemo := false
 		chipTipDemo := false
-		previewDark := false
 		shotDelay := 1500 * time.Millisecond
 		args := os.Args[1:]
 		for i, arg := range args {
@@ -401,9 +421,6 @@ func main() {
 				chipDemo = true
 			case "--chip-tip":
 				chipDemo, chipTipDemo = true, true
-			case "--ui-dark":
-				previewDark = true
-				a.store = &store{cfg: cfg}
 			case "--demo":
 				if i+1 < len(args) {
 					demoText = args[i+1]
@@ -435,9 +452,6 @@ func main() {
 					}
 				}
 			}
-		}
-		if previewDark {
-			a.store.Update(func(c *Config) { c.ThemeMode = "light" })
 		}
 		if chipDemo {
 			removeHooks()

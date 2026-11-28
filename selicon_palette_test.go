@@ -56,70 +56,64 @@ func TestChipPaletteIsCoolAndDesaturated(t *testing.T) {
 		maxSurfaceChroma = 0.26
 		maxInkChroma     = 0.85
 	)
-	for _, dark := range []bool{false, true} {
-		theme := chipThemeForTest(t, dark)
-		colors := map[string]ui.Color{
-			"surface": chipSurface(theme),
-			"border":  chipBorderColor(theme),
-		}
-		for _, tone := range chipTestTones() {
-			fg, wash := chipToneColors(theme, tone)
-			colors["tone"] = fg
-			colors["wash"] = wash
-		}
-		colors["icon hover"] = chipIconHover(theme)
-		tipBg, tipFg := chipTipColors(theme)
-		colors["tip fill"], colors["tip text"] = tipBg, tipFg
+	theme := chipThemeForTest(t)
+	colors := map[string]ui.Color{
+		"surface": chipSurface(theme),
+		"border":  chipBorderColor(theme),
+	}
+	for _, tone := range chipTestTones() {
+		fg, wash := chipToneColors(theme, tone)
+		colors["tone"] = fg
+		colors["wash"] = wash
+	}
+	colors["icon hover"] = chipIconHover(theme)
+	tipBg, tipFg := chipTipColors(theme)
+	colors["tip fill"], colors["tip text"] = tipBg, tipFg
 
-		for name, c := range colors {
-			if c.A == 0 {
-				continue
-			}
-			limit := maxInkChroma
-			switch name {
-			case "surface", "border", "tip fill", "tip text":
-				limit = maxSurfaceChroma
-			}
-			if got := chroma(c); got > limit {
-				t.Errorf("dark=%v %s %v has chroma %.2f, want at most %.2f",
-					dark, name, c, got, limit)
-			}
-			if chroma(c) < 0.03 {
-				continue
-			}
-			if h := hue(c); h < minHue || h > maxHue {
-				t.Errorf("dark=%v %s %v has hue %.0f°, want %.0f°–%.0f° (a cool blue)",
-					dark, name, c, h, minHue, maxHue)
-			}
+	for name, c := range colors {
+		if c.A == 0 {
+			continue
+		}
+		limit := maxInkChroma
+		switch name {
+		case "surface", "border", "tip fill", "tip text":
+			limit = maxSurfaceChroma
+		}
+		if got := chroma(c); got > limit {
+			t.Errorf("%s %v has chroma %.2f, want at most %.2f",
+				name, c, got, limit)
+		}
+		if chroma(c) < 0.03 {
+			continue
+		}
+		if h := hue(c); h < minHue || h > maxHue {
+			t.Errorf("%s %v has hue %.0f°, want %.0f°–%.0f° (a cool blue)",
+				name, c, h, minHue, maxHue)
 		}
 	}
 }
 
 func TestChipSpendsColourOnlyOnThePrimaryAction(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := chipThemeForTest(t, dark)
-		primary, _ := chipToneColors(theme, chipTonePrimary)
-		ink, _ := chipToneColors(theme, chipToneInk)
-		if primary == ink {
-			t.Fatalf("dark=%v: the primary action has the same ink as the others", dark)
-		}
-		if saturation(primary) <= saturation(ink) {
-			t.Errorf("dark=%v: the primary action (%v, %.0f%% sat) is no more colourful than the ink (%v, %.0f%% sat)",
-				dark, primary, saturation(primary)*100, ink, saturation(ink)*100)
-		}
+	theme := chipThemeForTest(t)
+	primary, _ := chipToneColors(theme, chipTonePrimary)
+	ink, _ := chipToneColors(theme, chipToneInk)
+	if primary == ink {
+		t.Fatal("the primary action has the same ink as the others")
+	}
+	if saturation(primary) <= saturation(ink) {
+		t.Errorf("the primary action (%v, %.0f%% sat) is no more colourful than the ink (%v, %.0f%% sat)",
+			primary, saturation(primary)*100, ink, saturation(ink)*100)
 	}
 }
 
 func TestChipTipInvertsTheChip(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		theme := chipThemeForTest(t, dark)
-		bg, fg := chipTipColors(theme)
-		if got := contrastRatio(fg, bg); got < 4.5 {
-			t.Errorf("dark=%v label text contrast %.2f:1 on its plate, want at least 4.5:1", dark, got)
-		}
-		if got := contrastRatio(bg, chipSurface(theme)); got < 3.0 {
-			t.Errorf("dark=%v label plate contrast %.2f:1 against the chip, want at least 3:1", dark, got)
-		}
+	theme := chipThemeForTest(t)
+	bg, fg := chipTipColors(theme)
+	if got := contrastRatio(fg, bg); got < 4.5 {
+		t.Errorf("label text contrast %.2f:1 on its plate, want at least 4.5:1", got)
+	}
+	if got := contrastRatio(bg, chipSurface(theme)); got < 3.0 {
+		t.Errorf("label plate contrast %.2f:1 against the chip, want at least 3:1", got)
 	}
 }
 
@@ -141,7 +135,7 @@ func TestChipTipNamesEveryButton(t *testing.T) {
 func TestChipTipAppearsWithoutAWindow(t *testing.T) {
 	var asked []time.Duration
 	tt := ui.NewTester(func(c *ui.Context) {
-		applyTheme(c, "light", false, "")
+		applyTheme(c, "")
 		ui.Row(c).Fill().Children(func() {
 			b := ui.Button(c, "").Label("词典").Size(28, 28)
 			if b.Hovered() {
@@ -252,25 +246,22 @@ func TestChipPaletteStrip(t *testing.T) {
 
 	var frames []*image.RGBA
 	var labels []string
-	for _, theme := range []string{"light", "dark"} {
-		for _, hover := range []string{"", "朗读选中文字", "长难句分析"} {
-			a.store.Update(func(c *Config) { c.ThemeMode = theme })
-			tt := ui.NewTester(a.selIconView, chipWindowWidth(w), chipWindowHeight())
-			tt.Frame()
-			name := "rest"
-			if hover != "" {
-				r, ok := tt.Find(hover)
-				if !ok {
-					t.Fatalf("button %q not found: %q", hover, tt.Texts())
-				}
-				tt.Move(r.X+r.W/2, r.Y+r.H/2)
-				tt.Advance(2 * chipHoverMotion.Duration)
-				tt.Frame()
-				name = "hover " + hover
+	for _, hover := range []string{"", "朗读选中文字", "长难句分析"} {
+		tt := ui.NewTester(a.selIconView, chipWindowWidth(w), chipWindowHeight())
+		tt.Frame()
+		name := "rest"
+		if hover != "" {
+			r, ok := tt.Find(hover)
+			if !ok {
+				t.Fatalf("button %q not found: %q", hover, tt.Texts())
 			}
-			frames = append(frames, tt.Image())
-			labels = append(labels, theme+" "+name)
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.Advance(2 * chipHoverMotion.Duration)
+			tt.Frame()
+			name = "hover " + hover
 		}
+		frames = append(frames, tt.Image())
+		labels = append(labels, "light "+name)
 	}
 
 	const gap = 6

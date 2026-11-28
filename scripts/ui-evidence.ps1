@@ -6,7 +6,7 @@
 # 主题/强调色、截图和控件树绑在同一个目录里，身份对不上就不算证据。
 #
 #   .\scripts\ui-evidence.ps1 -View grammar -Theme light -Accent sky
-#   .\scripts\ui-evidence.ps1 -View home -Theme dark -Accent mint
+#   .\scripts\ui-evidence.ps1 -View home -Theme light -Accent mint
 #   .\scripts\ui-evidence.ps1 -View settings -Theme light -Accent sky -Page general
 #   .\scripts\ui-evidence.ps1 -View writing -Theme light -Accent coral -Keep
 #   .\scripts\ui-evidence.ps1 -View chip    -Theme light -Accent sky
@@ -25,7 +25,7 @@ param(
     [ValidateSet("home", "settings", "word", "grammar", "grammar-news", "grammar-tree", "grammar-loading", "writing", "chip")]
     [string]$View = "home",
 
-    [ValidateSet("light", "dark")]
+    [ValidateSet("light")]
     [string]$Theme = "light",
 
     [ValidateSet("sky", "mint", "violet", "coral")]
@@ -231,8 +231,8 @@ try {
 
     # 4. 读回配置：应用可能重写文件；以磁盘上的值为准，而不是命令行参数。
     $cfgLoaded = Get-Content -Raw -Encoding UTF8 -LiteralPath $cfgPath | ConvertFrom-Json
-    if ($cfgLoaded.theme_mode -ne $Theme -or $cfgLoaded.accent_theme -ne $Accent) {
-        throw "配置身份不符：要求 $Theme/$Accent，实际 $($cfgLoaded.theme_mode)/$($cfgLoaded.accent_theme)"
+    if ($cfgLoaded.accent_theme -ne $Accent) {
+        throw "配置身份不符：要求 $Accent，实际 $($cfgLoaded.accent_theme)"
     }
     # 证据目录可能被分享；fixture 里没有密钥，但不要依赖这个前提。
     foreach ($secret in @("ai_key", "ai_key_enc", "ai_key_enc_by_provider")) {
@@ -256,7 +256,7 @@ try {
         go_version         = $goVersion
         config_path        = $cfgPath
         config             = $cfgLoaded
-        theme              = $cfgLoaded.theme_mode
+        theme              = "light"
         accent             = $cfgLoaded.accent_theme
         window             = $winId
         windows            = @($windows)
@@ -272,7 +272,7 @@ try {
     Write-Host "  manifest：$manifestPath"
     Write-Host "  commit：  $commit$(if ($dirty) { '（工作区有未提交改动）' } else { '' })"
     Write-Host "  exe：     $($manifest.exe_sha256.Substring(0, 16))…"
-    Write-Host "  主题：    $($cfgLoaded.theme_mode) / $($cfgLoaded.accent_theme)"
+    Write-Host "  主题：    light / $($cfgLoaded.accent_theme)"
     Write-Host "  窗口：    $winId"
 }
 catch {

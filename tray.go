@@ -46,7 +46,7 @@ func trayStatusText(cfg Config) string {
 
 func (a *app) trayFlyoutView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	at := appTheme(t)
 

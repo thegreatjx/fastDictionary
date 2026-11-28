@@ -26,8 +26,8 @@ var (
 	hookRejectedDragWhy atomic.Pointer[string]
 	hookRejectedTitle   atomic.Pointer[string]
 	hookRejectedClass   atomic.Pointer[string]
-	liveMouseHook       uintptr
-	liveKeyHook         uintptr
+	liveMouseHookPtr    atomic.Uintptr
+	liveKeyHookPtr      atomic.Uintptr
 	hookOnce            sync.Once
 	mouseHook           uintptr
 	keyHook             uintptr
@@ -96,6 +96,7 @@ type kbdllHookStruct struct {
 
 func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	if nCode < 0 {
+		liveMouseHook := liveMouseHookPtr.Load()
 		r, _, _ := procCallNextHookEx.Call(liveMouseHook, uintptr(nCode), wParam, lParam)
 		return r
 	}
@@ -107,7 +108,7 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	hookMu.Lock()
 	var fire, press, clickFire, moved, wheel bool
 	var fx, fy, cx, cy, moveX, moveY, wx, wy int32
-	var target uintptr
+	var target, ownRejectHwnd uintptr
 	var kind gestureKind
 	var lastKey, pressedAt time.Time
 	switch uint32(wParam) {
@@ -178,9 +179,7 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 					target = hwnd
 				} else {
 					atomic.AddUint64(&hookDragsOwn, 1)
-					title, class := windowTitleOf(hwnd), windowClassName(hwnd)
-					hookRejectedTitle.Store(&title)
-					hookRejectedClass.Store(&class)
+					ownRejectHwnd = hwnd
 				}
 			}
 		}
@@ -190,6 +189,10 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		resetClickTrackingLocked()
 	}
 	hookMu.Unlock()
+
+	if ownRejectHwnd != 0 {
+		dispatchOwnReject(ownRejectHwnd)
+	}
 
 	if press && OnMouseDown != nil {
 		x, y := pt.X, pt.Y
@@ -226,6 +229,7 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			OnSelectionGesture(g)
 		}()
 	}
+	liveMouseHook := liveMouseHookPtr.Load()
 	r, _, _ := procCallNextHookEx.Call(liveMouseHook, uintptr(nCode), wParam, lParam)
 	return r
 }
@@ -274,6 +278,7 @@ func lowLevelKeyProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			}
 		}
 	}
+	liveKeyHook := liveKeyHookPtr.Load()
 	r, _, _ := procCallNextHookEx.Call(liveKeyHook, uintptr(nCode), wParam, lParam)
 	return r
 }
@@ -332,7 +337,8 @@ func installHooks() error {
 	}
 	hookMu.Lock()
 	mouseHook, keyHook = h, k
-	liveMouseHook, liveKeyHook = h, k
+	liveMouseHookPtr.Store(h)
+	liveKeyHookPtr.Store(k)
 	hookMu.Unlock()
 	log.Printf("fastDictionary: selection hooks installed on thread %d (mouse=%d key=%d)",
 		currentThreadID(), h, k)
@@ -371,6 +377,12 @@ func dispatchMouseMove(x, y int32) {
 }
 
 var (
+	downCh     = make(chan [2]int32, 16)
+	downWorker sync.Once
+
+	ownRejectCh     = make(chan uintptr, 4)
+	ownRejectWorker sync.Once
+
 	wheelWake   = make(chan struct{}, 1)
 	wheelWorker sync.Once
 	latestWheel atomic.Uint64
@@ -380,15 +392,45 @@ var (
 	latestKey atomic.Uint32
 )
 
+func dispatchOwnReject(hwnd uintptr) {
+	ownRejectWorker.Do(func() {
+		go func() {
+			for h := range ownRejectCh {
+				func() {
+					defer recoverLog("hook.go:ownRejectWorker")
+					title, class := windowTitleOf(h), windowClassName(h)
+					hookRejectedTitle.Store(&title)
+					hookRejectedClass.Store(&class)
+				}()
+			}
+		}()
+	})
+	select {
+	case ownRejectCh <- hwnd:
+	default:
+	}
+}
+
 func dispatchMouseDown(x, y int32) {
-	fn := OnMouseDown
-	if fn == nil {
+	if OnMouseDown == nil {
 		return
 	}
-	go func() {
-		defer recoverLog("hook.go:mouseDown")
-		fn(x, y)
-	}()
+	downWorker.Do(func() {
+		go func() {
+			for pt := range downCh {
+				func() {
+					defer recoverLog("hook.go:mouseDown")
+					if fn := OnMouseDown; fn != nil {
+						fn(pt[0], pt[1])
+					}
+				}()
+			}
+		}()
+	})
+	select {
+	case downCh <- [2]int32{x, y}:
+	default:
+	}
 }
 
 func dispatchMouseWheel(x, y int32) {
@@ -448,7 +490,8 @@ func removeHooks() {
 	hookMu.Lock()
 	mh, kh := mouseHook, keyHook
 	mouseHook, keyHook = 0, 0
-	liveMouseHook, liveKeyHook = 0, 0
+	liveMouseHookPtr.Store(0)
+	liveKeyHookPtr.Store(0)
 	resetClickTrackingLocked()
 	hookMu.Unlock()
 	if mh == 0 && kh == 0 {

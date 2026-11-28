@@ -65,7 +65,6 @@ type Config struct {
 	CloseOnBlur        bool                 `json:"close_on_blur"`
 	AlwaysOnTop        bool                 `json:"always_on_top"`
 	PopupWidth         float32              `json:"popup_width"`
-	ThemeMode          string               `json:"theme_mode"`
 	AccentTheme        string               `json:"accent_theme"`
 	LogSelectionText   bool                 `json:"log_selection_text"`
 	ShowNotes          bool                 `json:"show_notes"`
@@ -299,7 +298,6 @@ func DefaultConfig() Config {
 		CloseOnBlur:          true,
 		AlwaysOnTop:          true,
 		PopupWidth:           500,
-		ThemeMode:            "system",
 		AccentTheme:          "sky",
 		ShowNotes:            true,
 		NotesMigrated:        1,

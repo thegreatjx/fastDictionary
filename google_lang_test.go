@@ -57,8 +57,10 @@ func TestGoogleTranslateKeepsDetectedSource(t *testing.T) {
 
 func TestGoogleDictSendsAutoForUndetectedWord(t *testing.T) {
 	var gotSl string
+	var gotDT []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotSl = r.URL.Query().Get("sl")
+		gotDT = append([]string(nil), r.URL.Query()["dt"]...)
 		w.Write([]byte(`[[[null,null,null,"sēz"]],[["verb",["抢占","夺取"],[["抢占",["seize"],null,0.1]]]]]`))
 	}))
 	defer srv.Close()
@@ -67,8 +69,29 @@ func TestGoogleDictSendsAutoForUndetectedWord(t *testing.T) {
 	googleSingleURL = srv.URL + "/translate_a/single"
 	defer func() { googleSingleURL = old }()
 
-	GoogleDict(context.Background(), "seize", "", "zh-Hans")
+	res, err := GoogleDict(context.Background(), "seize", "", "zh-Hans")
+	if err != nil {
+		t.Fatalf("GoogleDict failed: %v", err)
+	}
 	if gotSl != "auto" {
 		t.Errorf("sl sent = %q, want auto; Google answers 400 when it is empty", gotSl)
+	}
+	hasBD, hasRM := false, false
+	for _, v := range gotDT {
+		if v == "bd" {
+			hasBD = true
+		}
+		if v == "rm" {
+			hasRM = true
+		}
+	}
+	if !hasBD || !hasRM {
+		t.Errorf("dt params = %v, want both bd and rm", gotDT)
+	}
+	if res.Pron != "sēz" {
+		t.Errorf("Pron = %q, want sēz", res.Pron)
+	}
+	if len(res.Entries) != 1 || res.Entries[0].POS != "verb" || res.Entries[0].Explain != "抢占；夺取" {
+		t.Errorf("Entries = %+v, want [{POS:verb Explain:抢占；夺取}]", res.Entries)
 	}
 }

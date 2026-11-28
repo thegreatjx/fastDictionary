@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var appVersion = "1.6.3"
+var appVersion = "1.6.4"
 
 const (
 	releasesAPI    = "https://api.github.com/repos/thegreatjx/fastDictionary/releases/latest"

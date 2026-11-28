@@ -25,67 +25,49 @@ func TestDesignSystemScale(t *testing.T) {
 	}
 }
 
-func TestAppThemeDerivesBothPalettes(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		at := newAppTheme(dark, defaultAccent(dark))
-		if at.Dark != dark {
-			t.Errorf("dark=%v 得到 Dark=%v", dark, at.Dark)
+func TestAppThemeDerivesDaylightPalette(t *testing.T) {
+	at := newAppTheme(defaultAccent())
+	if at.AccentSoft == at.Accent {
+		t.Error("AccentSoft 没有独立微底")
+	}
+	if at.AccentRing == at.AccentSoft {
+		t.Error("AccentRing 没有独立描边")
+	}
+	if at.DangerHoverBg.A >= at.Danger.A {
+		t.Error("DangerHoverBg 没有变浅")
+	}
+	if at.TextDisabled.A >= at.Text.A {
+		t.Error("TextDisabled 没有给出灰阶")
+	}
+	if at.BorderSubtle == at.BorderCtrl {
+		t.Error("细边框与控件边框同色")
+	}
+}
+
+func TestTrayPanelRendersInDaylightTheme(t *testing.T) {
+	a := newTestApp()
+	tt := ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248)
+	tt.Frame()
+	for _, want := range []string{"fast词典", "生词本", "截图翻译", "退出应用", "Enter"} {
+		if !tt.HasText(want) {
+			t.Errorf("托盘缺少 %q：%v", want, tt.Texts())
 		}
-		if at.AccentSoft == at.Accent {
-			t.Errorf("dark=%v AccentSoft 没有独立微底", dark)
-		}
-		if at.AccentRing == at.AccentSoft {
-			t.Errorf("dark=%v AccentRing 没有独立描边", dark)
-		}
-		if at.DangerHoverBg.A >= at.Danger.A {
-			t.Errorf("dark=%v DangerHoverBg 没有变浅", dark)
-		}
-		if at.TextDisabled.A >= at.Text.A {
-			t.Errorf("dark=%v TextDisabled 没有给出灰阶", dark)
-		}
-		if at.BorderSubtle == at.BorderCtrl {
-			t.Errorf("dark=%v 细边框与控件边框同色", dark)
+	}
+	for _, bad := range []string{"⚙️", "⚡", "🛡️", "🔄", "🔖", "📘"} {
+		if tt.HasText(bad) {
+			t.Errorf("托盘仍用 emoji %q", bad)
 		}
 	}
 }
 
-func themeModeFor(dark bool) string {
-	if dark {
-		return "dark"
-	}
-	return "light"
-}
-
-func TestTrayPanelRendersInBothThemes(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		a := newTestApp()
-		a.store.Update(func(c *Config) { c.ThemeMode = themeModeFor(dark) })
-		tt := ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248)
-		tt.Frame()
-		for _, want := range []string{"fast词典", "生词本", "截图翻译", "退出应用", "Enter"} {
-			if !tt.HasText(want) {
-				t.Errorf("dark=%v 托盘缺少 %q：%v", dark, want, tt.Texts())
-			}
-		}
-		for _, bad := range []string{"⚙️", "⚡", "🛡️", "🔄", "🔖", "📘"} {
-			if tt.HasText(bad) {
-				t.Errorf("dark=%v 托盘仍用 emoji %q", dark, bad)
-			}
-		}
-	}
-}
-
-func TestAIPageRendersGroupedCardsInBothThemes(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		a := newTestApp()
-		a.page = "ai"
-		a.store.Update(func(c *Config) { c.ThemeMode = themeModeFor(dark) })
-		tt := ui.NewTester(a.settingsView, 880, 640)
-		tt.Frame()
-		for _, want := range []string{"服务", "模型", "偏好", "维护", "状态", "模型服务", "推理强度", "测试连接", "默认模式"} {
-			if !tt.HasText(want) {
-				t.Errorf("dark=%v AI 页缺少 %q：%v", dark, want, tt.Texts())
-			}
+func TestAIPageRendersGroupedCards(t *testing.T) {
+	a := newTestApp()
+	a.page = "ai"
+	tt := ui.NewTester(a.settingsView, 880, 640)
+	tt.Frame()
+	for _, want := range []string{"服务", "模型", "偏好", "维护", "状态", "模型服务", "推理强度", "测试连接", "默认模式"} {
+		if !tt.HasText(want) {
+			t.Errorf("AI 页缺少 %q：%v", want, tt.Texts())
 		}
 	}
 }
@@ -114,80 +96,74 @@ func TestTraySourceHasNoHardcodedColor(t *testing.T) {
 }
 
 func TestSegmentedControlGeometry(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			tt := ui.NewTester(func(c *ui.Context) {
-				applyTheme(c, themeModeFor(dark), dark, "")
-				idx := 1
-				ui.Column(c).FillWidth().Padding(Space4).Gap(Space3).Children(func() {
-					SegmentedControl(c, &idx, "显示图标", "直接翻译", "仅快捷键").Label("std-track")
-					SegmentedControlCompact(c, &idx, "显示图标", "直接翻译", "仅快捷键").Label("cmp-track")
-				})
-			}, 880, 240)
-			tt.Frame()
-
-			std, ok := tt.Find("std-track")
-			if !ok {
-				t.Fatal("找不到标准分段轨道")
-			}
-			compact, ok := tt.Find("cmp-track")
-			if !ok {
-				t.Fatal("找不到紧凑分段轨道")
-			}
-			if std.H != HeightControl {
-				t.Fatalf("标准分段高度 = %v，want %v", std.H, HeightControl)
-			}
-			if compact.H != HeightCompact {
-				t.Fatalf("紧凑分段高度 = %v，want %v", compact.H, HeightCompact)
-			}
-			if std.W >= 500 || compact.W >= 500 {
-				t.Fatalf("分段控件被 880px 父列拉宽：std=%v cmp=%v", std.W, compact.W)
-			}
-
-			label, ok := tt.Find("直接翻译")
-			if !ok {
-				t.Fatal("找不到选中分段文本")
-			}
-			topGap := label.Y - std.Y
-			bottomGap := (std.Y + std.H) - (label.Y + label.H)
-			if diff := topGap - bottomGap; diff < -1.5 || diff > 1.5 {
-				t.Fatalf("分段文本未垂直居中：topGap=%v bottomGap=%v", topGap, bottomGap)
-			}
+	tt := ui.NewTester(func(c *ui.Context) {
+		applyTheme(c, "")
+		idx := 1
+		ui.Column(c).FillWidth().Padding(Space4).Gap(Space3).Children(func() {
+			SegmentedControl(c, &idx, "显示图标", "直接翻译", "仅快捷键").Label("std-track")
+			SegmentedControlCompact(c, &idx, "显示图标", "直接翻译", "仅快捷键").Label("cmp-track")
 		})
+	}, 880, 240)
+	tt.Frame()
+
+	std, ok := tt.Find("std-track")
+	if !ok {
+		t.Fatal("找不到标准分段轨道")
+	}
+	compact, ok := tt.Find("cmp-track")
+	if !ok {
+		t.Fatal("找不到紧凑分段轨道")
+	}
+	if std.H != HeightControl {
+		t.Fatalf("标准分段高度 = %v，want %v", std.H, HeightControl)
+	}
+	if compact.H != HeightCompact {
+		t.Fatalf("紧凑分段高度 = %v，want %v", compact.H, HeightCompact)
+	}
+	if std.W >= 500 || compact.W >= 500 {
+		t.Fatalf("分段控件被 880px 父列拉宽：std=%v cmp=%v", std.W, compact.W)
+	}
+
+	label, ok := tt.Find("直接翻译")
+	if !ok {
+		t.Fatal("找不到选中分段文本")
+	}
+	topGap := label.Y - std.Y
+	bottomGap := (std.Y + std.H) - (label.Y + label.H)
+	if diff := topGap - bottomGap; diff < -1.5 || diff > 1.5 {
+		t.Fatalf("分段文本未垂直居中：topGap=%v bottomGap=%v", topGap, bottomGap)
 	}
 }
 
 func TestChipPaletteCoolSurface(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		th := ui.Theme{Dark: dark, Accent: defaultAccent(dark)}
-		surf := chipSurface(&th)
-		border := chipBorderColor(&th)
-		primFg, primWash := chipToneColors(&th, chipTonePrimary)
-		inkFg, _ := chipToneColors(&th, chipToneInk)
-		if surf == border || primFg == inkFg {
-			t.Fatalf("dark=%v: 悬浮条颜色塌缩", dark)
+	th := ui.Theme{Dark: false, Accent: defaultAccent()}
+	surf := chipSurface(&th)
+	border := chipBorderColor(&th)
+	primFg, primWash := chipToneColors(&th, chipTonePrimary)
+	inkFg, _ := chipToneColors(&th, chipToneInk)
+	if surf == border || primFg == inkFg {
+		t.Fatal("悬浮条颜色塌缩")
+	}
+	if primFg.B <= primFg.R {
+		t.Fatalf("主图标应偏冷色，得到 %+v", primFg)
+	}
+	if primWash.A <= 0 {
+		t.Fatal("主图标 hover 微底不可见")
+	}
+	if surf.R > surf.B {
+		t.Fatalf("悬浮条底色带暖色，得到 %+v", surf)
+	}
+	maxc, minc := surf.R, surf.R
+	for _, v := range []uint8{surf.G, surf.B} {
+		if v > maxc {
+			maxc = v
 		}
-		if primFg.B <= primFg.R {
-			t.Fatalf("dark=%v: 主图标应偏冷色，得到 %+v", dark, primFg)
+		if v < minc {
+			minc = v
 		}
-		if primWash.A <= 0 {
-			t.Fatalf("dark=%v: 主图标 hover 微底不可见", dark)
-		}
-		if surf.R > surf.B {
-			t.Fatalf("dark=%v: 悬浮条底色带暖色，得到 %+v", dark, surf)
-		}
-		maxc, minc := surf.R, surf.R
-		for _, v := range []uint8{surf.G, surf.B} {
-			if v > maxc {
-				maxc = v
-			}
-			if v < minc {
-				minc = v
-			}
-		}
-		if maxc-minc > 48 {
-			t.Fatalf("dark=%v: 悬浮条底色过于饱和，得到 %+v", dark, surf)
-		}
+	}
+	if maxc-minc > 48 {
+		t.Fatalf("悬浮条底色过于饱和，得到 %+v", surf)
 	}
 }
 
@@ -303,27 +279,23 @@ func TestNotesViewPhaseIsExplicit(t *testing.T) {
 	}
 }
 
-func TestAllSettingsPagesRenderInBothThemes(t *testing.T) {
+func TestAllSettingsPagesRenderInDaylightTheme(t *testing.T) {
 	pages := []string{"general", "selection", "actions", "vocabulary", "notebook", "translate", "dict", "ai", "hotkey", "about"}
-	for _, dark := range []bool{false, true} {
-		for _, page := range pages {
-			a := newTestApp()
-			a.page = page
-			a.store.Update(func(c *Config) { c.ThemeMode = themeModeFor(dark) })
-			tt := ui.NewTester(a.settingsView, 880, 640)
-			tt.Frame()
-			if len(tt.Texts()) == 0 {
-				t.Errorf("dark=%v page=%s rendered no text", dark, page)
-			}
-			for _, bad := range []string{"⚙️", "🔍", "✏️", "📘"} {
-				if tt.HasText(bad) {
-					t.Errorf("dark=%v page=%s still shows emoji %q", dark, page, bad)
-				}
+	for _, page := range pages {
+		a := newTestApp()
+		a.page = page
+		tt := ui.NewTester(a.settingsView, 880, 640)
+		tt.Frame()
+		if len(tt.Texts()) == 0 {
+			t.Errorf("page=%s rendered no text", page)
+		}
+		for _, bad := range []string{"⚙️", "🔍", "✏️", "📘"} {
+			if tt.HasText(bad) {
+				t.Errorf("page=%s still shows emoji %q", page, bad)
 			}
 		}
-		a := newTestApp()
-		a.store.Update(func(c *Config) { c.ThemeMode = themeModeFor(dark) })
-		ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248).Frame()
-		ui.NewTester(a.popupView, 420, 300).Frame()
 	}
+	a := newTestApp()
+	ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248).Frame()
+	ui.NewTester(a.popupView, 420, 300).Frame()
 }

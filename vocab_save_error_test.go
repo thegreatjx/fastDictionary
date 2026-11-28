@@ -49,14 +49,14 @@ func TestVocabularyStoreLastSaveErrorClearsOnSuccess(t *testing.T) {
 
 func TestQuickSaveSurfacesPersistenceFailure(t *testing.T) {
 	actions := readSourceFile(t, "popup_actions.go")
-	if got := countOccurrences(actions, "vocabStore.LastSaveError()"); got != 1 {
-		t.Fatalf("词卡快速保存检查 vocabStore.LastSaveError 的次数 = %d，期望 1", got)
+	if got := countOccurrences(actions, "vocabStore.LastSaveError()"); got != 3 {
+		t.Fatalf("词卡/单词/推荐生词快速保存检查 vocabStore.LastSaveError 的次数 = %d，期望 3", got)
 	}
 	if got := countOccurrences(actions, "notebookStore.LastSaveError()"); got != 2 {
 		t.Fatalf("句法/写作卡片快速保存检查 notebookStore.LastSaveError 的次数 = %d，期望 2", got)
 	}
-	if got := countOccurrences(actions, `a.saveErr = "保存失败: "`); got != 3 {
-		t.Fatalf("快速保存失败提示次数 = %d，期望 3", got)
+	if got := countOccurrences(actions, `a.saveErr = "保存失败: "`); got != 5 {
+		t.Fatalf("快速保存失败提示次数 = %d，期望 5", got)
 	}
 
 	vocabPage := readSourceFile(t, "settings_vocab.go")

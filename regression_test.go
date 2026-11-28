@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestAddBatchWritesOnceAndMerges(t *testing.T) {
@@ -52,10 +54,10 @@ func TestSaveKeepsBackupCopy(t *testing.T) {
 	}
 }
 
-func TestThemeFollowsSystem(t *testing.T) {
-	cfg := DefaultConfig()
-	if cfg.ThemeMode != "system" {
-		t.Fatalf("default theme mode = %q, want system", cfg.ThemeMode)
+func TestThemeIsDaylightOnly(t *testing.T) {
+	at := newAppTheme(defaultAccent())
+	if at.Canvas != ui.Hex("#F4F6FA") || at.Surface != ui.Hex("#FFFFFF") {
+		t.Fatalf("expected daylight paper canvas/surface, got %+v / %+v", at.Canvas, at.Surface)
 	}
 }
 

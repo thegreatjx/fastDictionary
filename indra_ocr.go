@@ -27,6 +27,8 @@ const (
 )
 
 type indraEngine struct {
+	mu       sync.RWMutex
+	closed   bool
 	eng      *ort.Engine
 	opts     *ort.SessionOptions
 	det      *ort.Session
@@ -233,7 +235,28 @@ func (e *indraEngine) loadVocab(modelDir string) error {
 	return nil
 }
 
+func (e *indraEngine) acquire() bool {
+	if e == nil {
+		return false
+	}
+	e.mu.RLock()
+	if e.closed {
+		e.mu.RUnlock()
+		return false
+	}
+	return true
+}
+
+func (e *indraEngine) release() {
+	e.mu.RUnlock()
+}
+
 func (e *indraEngine) Destroy() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	e.closed = true
 	e.closeOnce.Do(func() {
 		for _, s := range []*ort.Session{e.det, e.recCJK, e.recLatin, e.script} {
 			if s != nil {
@@ -247,6 +270,7 @@ func (e *indraEngine) Destroy() {
 			e.eng.Destroy()
 		}
 	})
+	e.mu.Unlock()
 }
 
 func destroyOrtOutputs(out map[string]*ort.Value) {
@@ -275,6 +299,10 @@ func indraRecognize(ctx context.Context, img image.Image) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if !e.acquire() {
+		return "", context.Canceled
+	}
+	defer e.release()
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -495,6 +523,10 @@ func indraStatus() string {
 	if err != nil {
 		return "未启用：" + err.Error()
 	}
+	if !e.acquire() {
+		return "未启用：引擎正在关闭"
+	}
+	defer e.release()
 	parts := []string{"已就绪"}
 	if e.recLatin == nil || e.script == nil || len(e.vocabLatin) == 0 {
 		parts = append(parts, "（仅中文识别器）")

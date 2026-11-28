@@ -196,7 +196,7 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 
 func (a *app) settingsView(c *ui.Context) {
 	cfg := a.store.Get()
-	applyTheme(c, "light", false, cfg.AccentTheme)
+	applyTheme(c, cfg.AccentTheme)
 	t := c.Theme()
 	at := appTheme(t)
 
@@ -289,9 +289,8 @@ func (a *app) settingsView(c *ui.Context) {
 							}
 							if SecondaryButton(c, t, "查看日志").Clicked() {
 								a.copyToClipboard(settingsLogPath())
-								a.mu.Lock()
-								a.actionSavedMsg = "日志路径已复制到剪贴板"
-								a.mu.Unlock()
+								a.setActionSavedMsg("日志路径已复制到剪贴板")
+								a.settingsRefresh()
 							}
 						})
 					})

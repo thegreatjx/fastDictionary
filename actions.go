@@ -487,7 +487,7 @@ func isWarmAccent(c ui.Color) bool {
 }
 
 func writingThemeFor(t *ui.Theme) writingTheme {
-	at := newAppTheme(false, defaultAccent(false))
+	at := newAppTheme(defaultAccent())
 	if t != nil {
 		at = appTheme(t)
 	}
@@ -495,10 +495,6 @@ func writingThemeFor(t *ui.Theme) writingTheme {
 	saveText := saveButtonTextColor(t)
 	removed := at.Danger.Mix(at.TextSec, 0.28)
 	added := at.AccentPress
-	if at.Dark {
-		removed = at.Danger.Mix(at.TextSec, 0.18)
-		added = at.Accent
-	}
 	if isWarmAccent(at.Accent) {
 		removed = at.TextSec
 	}
@@ -670,30 +666,99 @@ func renderImproveWritingCard(c *ui.Context, t *ui.Theme, origText string, res *
 	})
 }
 
-func renderHighlightedContext(c *ui.Context, t *ui.Theme, sentence, targetWord string) {
-	if targetWord == "" {
-		ui.Text(c, sentence).FontSize(13).TextColor(t.Text).Wrap().Grow(1)
-		return
+func contextWordMatched(word string, targets []string) bool {
+	clean := strings.ToLower(strings.Trim(word, ",.?!;:()\"'“”‘’[]"))
+	if clean == "" {
+		return false
 	}
-	words := strings.Fields(sentence)
-	targets := strings.Fields(strings.ToLower(targetWord))
-	ui.Row(c).FillWidth().Wrap().Gap(3).AlignItems(ui.Center).Grow(1).Children(func() {
-		for _, w := range words {
-			clean := strings.ToLower(strings.Trim(w, ",.?!;:()\"'"))
-			matched := false
-			for _, tw := range targets {
-				twClean := strings.Trim(tw, ",.?!;:()\"'")
-				if clean == twClean || strings.Contains(clean, twClean) {
-					matched = true
-					break
-				}
-			}
-			if matched {
-				ui.Text(c, w).FontSize(13).FontWeight(700).Underline().
-					DecorationColor(t.Accent).TextColor(t.Accent)
-			} else {
-				ui.Text(c, w).FontSize(13).TextColor(t.Text)
+	baseClean := strings.TrimSuffix(clean, "'s")
+	for _, tw := range targets {
+		if tw == "" {
+			continue
+		}
+		if clean == tw || baseClean == tw {
+			return true
+		}
+		if len(tw) >= 4 && strings.HasPrefix(clean, tw) {
+			suffix := clean[len(tw):]
+			switch suffix {
+			case "s", "es", "ed", "d", "ing", "er", "est", "ly":
+				return true
 			}
 		}
-	})
+	}
+	return false
+}
+
+func buildHighlightedContextSpans(sentence, targetWord string, normalCol, accentCol ui.Color) []ui.Span {
+	if strings.TrimSpace(targetWord) == "" {
+		return []ui.Span{{Text: sentence, Color: normalCol}}
+	}
+	if !strings.Contains(sentence, " ") {
+		needle := strings.TrimSpace(targetWord)
+		lowerSent := strings.ToLower(sentence)
+		lowerNeedle := strings.ToLower(needle)
+		if needle != "" && len(lowerSent) == len(sentence) && len(lowerNeedle) == len(needle) {
+			var spans []ui.Span
+			pos := 0
+			for pos < len(sentence) {
+				idx := strings.Index(lowerSent[pos:], lowerNeedle)
+				if idx < 0 {
+					spans = append(spans, ui.Span{Text: sentence[pos:], Color: normalCol})
+					break
+				}
+				if idx > 0 {
+					spans = append(spans, ui.Span{Text: sentence[pos : pos+idx], Color: normalCol})
+				}
+				spans = append(spans, ui.Span{
+					Text:            sentence[pos+idx : pos+idx+len(needle)],
+					Weight:          700,
+					Color:           accentCol,
+					Underline:       true,
+					DecorationColor: accentCol,
+				})
+				pos += idx + len(needle)
+			}
+			if len(spans) > 0 {
+				return spans
+			}
+		}
+		return []ui.Span{{Text: sentence, Color: normalCol}}
+	}
+
+	rawTargets := strings.Fields(strings.ToLower(targetWord))
+	targets := make([]string, 0, len(rawTargets))
+	for _, tw := range rawTargets {
+		if twClean := strings.Trim(tw, ",.?!;:()\"'“”‘’[]"); twClean != "" {
+			targets = append(targets, twClean)
+		}
+	}
+	if len(targets) == 0 {
+		return []ui.Span{{Text: sentence, Color: normalCol}}
+	}
+
+	words := strings.Fields(sentence)
+	spans := make([]ui.Span, 0, len(words)*2)
+	for i, w := range words {
+		if i > 0 {
+			spans = append(spans, ui.Span{Text: " ", Color: normalCol})
+		}
+		if contextWordMatched(w, targets) {
+			spans = append(spans, ui.Span{
+				Text:            w,
+				Weight:          700,
+				Color:           accentCol,
+				Underline:       true,
+				DecorationColor: accentCol,
+			})
+		} else {
+			spans = append(spans, ui.Span{Text: w, Color: normalCol})
+		}
+	}
+	return spans
+}
+
+func renderHighlightedContext(c *ui.Context, t *ui.Theme, sentence, targetWord string) {
+	spans := buildHighlightedContextSpans(sentence, targetWord, t.Text, t.Accent)
+	ui.RichText(c, spans...).Font(fontUI).FontSize(13).LineHeight(1.5).Wrap().Grow(1)
 }

@@ -51,7 +51,7 @@ func TestWritingCardSaveStateFeedback(t *testing.T) {
 	}
 }
 
-func TestGrammarObstaclesDarkThemeAdaptive(t *testing.T) {
+func TestGrammarObstaclesDaylightTheme(t *testing.T) {
 	a := newTestApp()
 	a.mode = modeGrammar
 	res := &SentenceAnalysisResult{
@@ -65,17 +65,17 @@ func TestGrammarObstaclesDarkThemeAdaptive(t *testing.T) {
 		Translation: "直到那时她才意识到。",
 	}
 
-	ttDark := ui.NewTester(func(c *ui.Context) {
-		applyTheme(c, "dark", true, "")
+	ttLight := ui.NewTester(func(c *ui.Context) {
+		applyTheme(c, "")
 		a.renderGrammarVisualCard(c, c.Theme(), "Only then did she realize", res, false, nil)
 	}, 500, 400)
-	ttDark.Frame()
+	ttLight.Frame()
 
-	texts := ttDark.Texts()
+	texts := ttLight.Texts()
 	joined := strings.Join(texts, " ")
 	for _, expected := range []string{"语法难点", "倒装", "助动词"} {
 		if !strings.Contains(joined, expected) {
-			t.Errorf("grammar card in dark mode missing text %q: %v", expected, texts)
+			t.Errorf("grammar card missing text %q: %v", expected, texts)
 		}
 	}
 }
@@ -197,10 +197,10 @@ func TestOcrParagraphRefineErrorHasRetryButtons(t *testing.T) {
 	}
 }
 
-func TestTrayQuitButtonDarkTheme(t *testing.T) {
+func TestTrayQuitButtonDaylightTheme(t *testing.T) {
 	a := newTestApp()
 	tt := ui.NewTester(func(c *ui.Context) {
-		applyTheme(c, "dark", true, "")
+		applyTheme(c, "")
 		a.trayFlyoutView(c)
 	}, 320, 240)
 	tt.Frame()
@@ -614,6 +614,10 @@ func TestQuickSaveDictionaryAndSentence(t *testing.T) {
 	a.handleQuickSave(a.snap())
 	if a.savedDictTerm != "ephemeral" {
 		t.Errorf("expected savedDictTerm to be 'ephemeral', got %q", a.savedDictTerm)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for store.Count() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
 	}
 	if store.Count() == 0 {
 		t.Errorf("expected dictionary entry to be saved to store")

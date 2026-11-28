@@ -9,7 +9,7 @@ import (
 
 func (a *app) renderPopupHeader(c *ui.Context, t *ui.Theme, cfg Config, s snapshot) {
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).DragWindow().Children(func() {
-		if a.popupW > 0 && a.popupW < 440 {
+		if s.popupW > 0 && s.popupW < 440 {
 			a.renderCompactModeMenu(c, cfg, s)
 		} else {
 			a.renderPopupModeTabs(c, cfg, s)
@@ -308,24 +308,58 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 	a.renderNotesSummary(c, t, cfg, s)
 }
 
+func containsCJK(s string) bool {
+	for _, r := range s {
+		if isCJK(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSentencePunctuation(s string) bool {
+	for _, r := range s {
+		switch r {
+		case ',', '.', ';', ':', '!', '?', '，', '。', '！', '？', '；', '：', '、':
+			return true
+		}
+	}
+	return false
+}
+
 func isWordSource(s snapshot) bool {
 	if s.isWord {
 		return true
 	}
+	if s.dict != nil || s.gdict != nil {
+		return true
+	}
 	trimmed := strings.TrimSpace(s.source)
-	return trimmed != "" && !strings.Contains(trimmed, " ") && len([]rune(trimmed)) <= 28 && !strings.Contains(trimmed, "\n")
+	if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n") || hasSentencePunctuation(trimmed) {
+		return false
+	}
+	runeCount := len([]rune(trimmed))
+	if containsCJK(trimmed) {
+		return runeCount <= 4
+	}
+	return runeCount <= 28
 }
 
 func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, s snapshot) {
 	at := appTheme(t)
 	hasPhones := (s.dict != nil && (s.dict.UKPhone != "" || s.dict.USPhone != "")) || (s.gdict != nil && s.gdict.Pron != "")
 	hasDict := s.dict != nil || s.gdict != nil
+	headText := strings.TrimSpace(s.source)
+	headFont := fontHeadword
+	if containsCJK(headText) {
+		headFont = fontUI
+	}
 
 	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
 		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
 		ui.Column(c).FillWidth().Gap(Space2 + 2).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, strings.TrimSpace(s.source)).Font(fontHeadword).FontSize(22).
+				ui.Text(c, headText).Font(headFont).FontSize(22).
 					FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
 				copyIcon, copyTip := iconCopy, "复制原文"
 				if s.copiedMsg != "" {
@@ -409,6 +443,7 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 							PlaySpeechLang(spText, spLang, false)
 						}
 					}
+					renderAIRefineControls(c, t, a, s)
 				})
 			}
 		})
@@ -541,9 +576,14 @@ const sourceCollapseThreshold = 180
 func (a *app) renderTranslationSource(c *ui.Context, t *ui.Theme, s snapshot) {
 	at := appTheme(t)
 	text := s.source
-	if s.isWord || (!strings.Contains(strings.TrimSpace(text), " ") && len([]rune(strings.TrimSpace(text))) <= 28 && !strings.Contains(text, "\n")) {
+	if isWordSource(s) {
+		headText := strings.TrimSpace(text)
+		headFont := fontHeadword
+		if containsCJK(headText) {
+			headFont = fontUI
+		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(2, 2).Children(func() {
-			ui.Text(c, strings.TrimSpace(text)).Font(fontHeadword).FontSize(FontWordHead).
+			ui.Text(c, headText).Font(headFont).FontSize(FontWordHead).
 				FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
 			if renderIconButton(c, iconCopy, "复制原文", HeightIconMd, 14, false).Clicked() {
 				a.copyToClipboard(s.source)

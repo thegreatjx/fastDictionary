@@ -27,6 +27,7 @@ type homeState struct {
 	aiGen          requestToken
 	aiCancel       context.CancelFunc
 	aiBusy         bool
+	aiBusyTab      string
 	aiText         string
 	aiRefining     bool
 	aiRefineErr    string
@@ -132,9 +133,6 @@ func (a *app) pageHome(c *ui.Context, t *ui.Theme, cfg Config) {
 	feedback := ""
 	if a.feedbackVisibleLocked() {
 		feedback = a.actionSavedMsg
-		if feedback == "" {
-			feedback = a.copiedMsg
-		}
 	}
 	a.mu.Unlock()
 	if feedback != "" {
@@ -193,7 +191,7 @@ func (a *app) pageHome(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 					}
 					ui.Spacer(c).Grow(1)
-					if strings.TrimSpace(a.home.input) != "" || a.home.source != "" {
+					if strings.TrimSpace(a.home.input) != "" || h.source != "" {
 						if GhostButton(c, t, "清空").Clicked() {
 							a.homeClear()
 						}
@@ -392,34 +390,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 
 				ui.Divider(c).FillWidth()
 
-				if h.dict != nil && len(h.dict.Explains) > 0 {
-					ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-						for _, ex := range h.dict.Explains {
-							pos, def := splitPOSExplain(ex)
-							if pos != "" {
-								ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-									ui.Box(c).Width(42).Shrink(0).Children(func() {
-										ui.Text(c, pos).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
-									})
-									ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Wrap().Grow(1).LineHeight(1.55)
-								})
-							} else {
-								ui.Text(c, def).Font(fontUI).FontSize(14).TextColor(at.Text).Wrap().LineHeight(1.55)
-							}
-						}
-					})
-				} else if h.gdict != nil {
-					ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-						for _, e := range h.gdict.Entries {
-							ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-								ui.Box(c).Width(42).Shrink(0).Children(func() {
-									ui.Text(c, e.POS).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
-								})
-								ui.Text(c, e.Explain).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Wrap().Grow(1).LineHeight(1.55)
-							})
-						}
-					})
-				}
+				renderDictExplains(c, t, h.dict, h.gdict, Space2)
 
 				if h.target != "" {
 					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).Background(at.SurfaceHover).Clip().Children(func() {
@@ -584,7 +555,7 @@ func (a *app) renderHomeGrammarTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 		renderGrammarVisualCardEx(c, t, text, h.grammarResult, h.grammarSaved, st)
 		return
 	}
-	if h.aiBusy {
+	if h.aiBusy && (h.aiBusyTab == "" || h.aiBusyTab == "grammar") {
 		SurfaceCard(c, t).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
 				ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
@@ -633,7 +604,7 @@ func (a *app) renderHomeWritingTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 		})
 		return
 	}
-	if h.aiBusy {
+	if h.aiBusy && (h.aiBusyTab == "" || h.aiBusyTab == "writing") {
 		SurfaceCard(c, t).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
 				ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
@@ -710,11 +681,14 @@ func (a *app) homeSubmit(raw string) {
 }
 
 func (a *app) homeSwitchTab(tab string) {
+	if !isHomeTabEnabled(a.store.Get(), tab) {
+		tab = "translate"
+	}
 	a.mu.Lock()
 	a.home.tab = tab
 	src := a.home.source
-	needGrammar := tab == "grammar" && a.home.grammarResult == nil && !a.home.aiBusy
-	needWriting := tab == "writing" && a.home.writingResult == nil && !a.home.aiBusy
+	needGrammar := tab == "grammar" && a.home.grammarResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "grammar")
+	needWriting := tab == "writing" && a.home.writingResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "writing")
 	needTrans := tab == "translate" && a.home.target == "" && !a.home.busy
 	a.mu.Unlock()
 	a.settingsRefresh()
@@ -727,6 +701,12 @@ func (a *app) homeSwitchTab(tab string) {
 }
 
 func (a *app) homeRunTab(tab, text string, fresh bool) {
+	if !isHomeTabEnabled(a.store.Get(), tab) {
+		tab = "translate"
+		a.mu.Lock()
+		a.home.tab = tab
+		a.mu.Unlock()
+	}
 	switch tab {
 	case "grammar":
 		a.homeRunGrammar(text, fresh)
@@ -934,6 +914,7 @@ func (a *app) homeRunGrammar(text string, fresh bool) {
 			a.home.grammarResultPrefill = false
 			a.home.grammarSaved = nb.Contains("grammar", analysis)
 			a.home.aiBusy = false
+			a.home.aiBusyTab = ""
 			a.home.aiText = ""
 			a.home.errText = ""
 			a.mu.Unlock()
@@ -944,6 +925,7 @@ func (a *app) homeRunGrammar(text string, fresh bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	a.home.aiCancel = cancel
 	a.home.aiBusy = true
+	a.home.aiBusyTab = "grammar"
 	a.home.aiText = ""
 	a.home.errText = ""
 	a.home.grammarResult = nil
@@ -966,6 +948,7 @@ func (a *app) homeRunGrammar(text string, fresh bool) {
 			return
 		}
 		a.home.aiBusy = false
+		a.home.aiBusyTab = ""
 		a.home.aiCancel = nil
 		if err != nil {
 			a.home.errText = friendlyAIError(err)
@@ -1012,6 +995,7 @@ func (a *app) homeRunWriting(text string, fresh bool) {
 			a.home.writingResult = res
 			a.home.writingSaved = nb.Contains("writing", text)
 			a.home.aiBusy = false
+			a.home.aiBusyTab = ""
 			a.home.aiText = ""
 			a.home.errText = ""
 			a.mu.Unlock()
@@ -1022,6 +1006,7 @@ func (a *app) homeRunWriting(text string, fresh bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	a.home.aiCancel = cancel
 	a.home.aiBusy = true
+	a.home.aiBusyTab = "writing"
 	a.home.aiText = ""
 	a.home.errText = ""
 	a.home.writingResult = nil
@@ -1044,6 +1029,7 @@ func (a *app) homeRunWriting(text string, fresh bool) {
 			return
 		}
 		a.home.aiBusy = false
+		a.home.aiBusyTab = ""
 		a.home.aiCancel = nil
 		if err != nil {
 			a.home.errText = friendlyAIError(err)
@@ -1074,95 +1060,163 @@ func (a *app) homeSaved(flag *bool, msg string, err error) {
 func (a *app) homeSaveWord() {
 	a.mu.Lock()
 	h := a.home
-	a.home.wordSaved = true
-	a.mu.Unlock()
 	if h.source == "" {
+		a.mu.Unlock()
 		return
 	}
-	phone := ""
-	if h.dict != nil {
-		if h.dict.UKPhone != "" {
-			phone = "/" + h.dict.UKPhone + "/"
-		} else if h.dict.USPhone != "" {
-			phone = "/" + h.dict.USPhone + "/"
-		}
-	}
-	explanation, pos := h.target, ""
-	if h.gdict != nil && len(h.gdict.Entries) > 0 {
-		pos = h.gdict.Entries[0].POS
-	} else if h.dict != nil && len(h.dict.Explains) > 0 {
-		explanation = strings.Join(h.dict.Explains, "；")
-	}
+	gen := h.gen
+	src := h.source
+	a.home.wordSaved = true
+	a.mu.Unlock()
+	phone, pos, explanation := extractWordVocabFields(h.dict, h.gdict, h.target)
 	a.settingsRefresh()
 
 	entry := VocabularyEntry{
-		Term: h.source, Phonetic: phone, PartOfSpeech: pos,
+		Term: src, Phonetic: phone, PartOfSpeech: pos,
 		Definition: explanation, Source: "dict", CreatedAt: time.Now(),
 	}
 	go func() {
 		defer recoverLog("home.go:homeSaveWord")
-		EnrichVocabularyEntry(&entry)
-		GetVocabularyStore().Add(entry)
-		a.homeSaved(&a.home.wordSaved, "已保存「"+h.source+"」到生词本 ✓",
-			GetVocabularyStore().LastSaveError())
+		vocabStore := GetVocabularyStore()
+		vocabStore.Add(entry)
+		err := vocabStore.LastSaveError()
+		a.mu.Lock()
+		same := a.home.gen == gen && a.home.source == src
+		if same {
+			a.home.wordSaved = err == nil
+			if err != nil {
+				a.home.errText = "保存失败：" + err.Error()
+			} else {
+				a.actionSavedMsg = "已保存「" + src + "」到生词本 ✓"
+			}
+		} else if err != nil {
+			a.home.errText = "保存失败：" + err.Error()
+		}
+		a.mu.Unlock()
+		a.settingsRefresh()
 	}()
 }
 
 func (a *app) homeSaveTranslation() {
 	a.mu.Lock()
-	src, dst := a.home.source, a.home.target
-	a.mu.Unlock()
+	src, dst, gen := a.home.source, a.home.target, a.home.gen
 	if src == "" || dst == "" {
+		a.mu.Unlock()
 		return
 	}
-	GetVocabularyStore().Add(VocabularyEntry{
+	a.home.transSaved = true
+	a.mu.Unlock()
+	a.settingsRefresh()
+
+	entry := VocabularyEntry{
 		Term: TruncateEllipsis(src, 80), Context: src, ContextTranslation: dst, Source: "translate", CreatedAt: time.Now(),
-	})
-	a.homeSaved(&a.home.transSaved, "已保存到生词本 ✓", GetVocabularyStore().LastSaveError())
+	}
+	go func() {
+		defer recoverLog("home.go:homeSaveTranslation")
+		vocabStore := GetVocabularyStore()
+		vocabStore.Add(entry)
+		err := vocabStore.LastSaveError()
+		a.mu.Lock()
+		same := a.home.gen == gen && a.home.source == src
+		if same {
+			a.home.transSaved = err == nil
+			if err != nil {
+				a.home.errText = "保存失败：" + err.Error()
+			} else {
+				a.actionSavedMsg = "已保存到生词本 ✓"
+			}
+		} else if err != nil {
+			a.home.errText = "保存失败：" + err.Error()
+		}
+		a.mu.Unlock()
+		a.settingsRefresh()
+	}()
 }
 
 func (a *app) homeSaveGrammar() {
 	a.mu.Lock()
 	res := a.home.grammarResult
 	src := a.home.source
+	gen := a.home.gen
 	if res == nil {
 		a.mu.Unlock()
 		return
 	}
+	a.home.grammarSaved = true
+	a.mu.Unlock()
+	a.settingsRefresh()
+
 	text := grammarAnalysisText(src)
 	if text == "" {
 		text = src
 	}
-	a.mu.Unlock()
-
-	notebookStore := GetNotebookStore()
-	notebookStore.Add(NotebookEntry{
+	entry := NotebookEntry{
 		Kind:        "grammar",
 		Source:      text,
 		Translation: res.Translation,
 		Grammar:     res,
 		CreatedAt:   time.Now(),
-	})
-	a.homeSaved(&a.home.grammarSaved, "长难句已存入句法笔记 ✓", notebookStore.LastSaveError())
+	}
+	go func() {
+		defer recoverLog("home.go:homeSaveGrammar")
+		notebookStore := GetNotebookStore()
+		notebookStore.Add(entry)
+		err := notebookStore.LastSaveError()
+		a.mu.Lock()
+		same := a.home.gen == gen && a.home.source == src
+		if same {
+			a.home.grammarSaved = err == nil
+			if err != nil {
+				a.home.errText = "保存失败：" + err.Error()
+			} else {
+				a.actionSavedMsg = "长难句已存入句法笔记 ✓"
+			}
+		} else if err != nil {
+			a.home.errText = "保存失败：" + err.Error()
+		}
+		a.mu.Unlock()
+		a.settingsRefresh()
+	}()
 }
 
 func (a *app) homeSaveWriting() {
 	a.mu.Lock()
 	res := a.home.writingResult
 	src := a.home.source
+	gen := a.home.gen
 	if res == nil {
 		a.mu.Unlock()
 		return
 	}
+	a.home.writingSaved = true
 	a.mu.Unlock()
+	a.settingsRefresh()
 
-	notebookStore := GetNotebookStore()
-	notebookStore.Add(NotebookEntry{
+	entry := NotebookEntry{
 		Kind:        "writing",
 		Source:      src,
 		Translation: res.Improved,
 		Writing:     res,
 		CreatedAt:   time.Now(),
-	})
-	a.homeSaved(&a.home.writingSaved, "写作润色已存入写作笔记 ✓", notebookStore.LastSaveError())
+	}
+	go func() {
+		defer recoverLog("home.go:homeSaveWriting")
+		notebookStore := GetNotebookStore()
+		notebookStore.Add(entry)
+		err := notebookStore.LastSaveError()
+		a.mu.Lock()
+		same := a.home.gen == gen && a.home.source == src
+		if same {
+			a.home.writingSaved = err == nil
+			if err != nil {
+				a.home.errText = "保存失败：" + err.Error()
+			} else {
+				a.actionSavedMsg = "写作润色已存入写作笔记 ✓"
+			}
+		} else if err != nil {
+			a.home.errText = "保存失败：" + err.Error()
+		}
+		a.mu.Unlock()
+		a.settingsRefresh()
+	}()
 }
