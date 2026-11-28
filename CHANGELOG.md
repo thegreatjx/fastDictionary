@@ -1,5 +1,31 @@
 # 更新日志
 
+## 1.6.4 — 2026-11-29（全模块深度审计收口 · 暗底 OCR 优化 · TTS/音频/缓存/词库加固 · 截图与配置生命周期修复）
+
+### 变更
+
+- **核心 UI、状态与纯白昼收口（`0224d1d`，详列于 `docs/AUDIT_2026-11-28.md` §1–§3-B）**：
+  - 修复 `GoogleDict` 参数覆盖与解析错位、`indraEngine` 退出 UAF 与 `quitApp` 清理遗漏、`listProcessWindows` Windows 回调泄漏、生词保存错误吞没与多处无锁读写竞态。
+  - 修复中文短句误判词卡、截图/划词胶囊高 DPI 换算、0% 静音滑块回弹、工作台切 Tab 假死、禁用模式重跑越界与词典例句高亮；完成保存路径异步乐观更新、钩子离锁单 worker、暗色模式彻底移除、`app` 状态分域拆解与裸控件原语收口。
+- **划词捕获与 OCR 专项修复（`90ab4c1`，详列于 `docs/AUDIT_2026-11-28.md` §4）**：
+  - 修复 `uia.go` Win64 COM `[propget]` 输出指针 ABI 缺陷、恢复 UIA 无痕取词并合并多段选区；为 `captureByCopy` 增加互斥串行、终端拦截、修饰键检查与 `GetClipboardSequenceNumber` 防污染；修复空图越界、`indra_ocr` 空行解码与暗底检测反色及视觉行聚类排序。
+- **暗底 OCR、语音/TTS、缓存/词库、服务层、截图与配置生命周期加固（`ffb9d33`，详列于 `docs/AUDIT_2026-11-28.md` §5）**：
+  - **暗底 OCR 优化**：改用 98% 分位 `distanceMapToPaper` 柔和映射、收紧未知词重试阈值、消除深灰底补边断层，并为 Windows OCR 自动反色暗底截图。
+  - **TTS / 音频 / 缓存 / 存储**：`speakWithSAPI` 改用 Base64 Stdin + 环境变量防 PowerShell 注入并支持静音；新增单线程 `LockOSThread` MCI worker 与 `speakCancel`；并发下载改用 `os.CreateTemp` + 大小上下限校验；Edge TTS 补齐 401/403 令牌刷新重试、`crypto/rand`、region 校验、非英语拉丁词过滤、静音早退与启动自动清理超期音频缓存；`queryCache` 升级为真 LRU + 单写者串行落盘；生词本/笔记本修复并发保存竞态、导出刷盘校验、UTF-8 BOM 剥离与 HTML/CSS 注入防护。
+  - **翻译引擎 / AI / 截图 / 语法 / 配置**：单引擎模式经 `shouldRecordBreaker` 过滤取消错误；`isWord` 拦截纯符号；`streamAI` 提取非 SSE JSON 错误体并脱敏；`snip.go` 补全遮罩黑底初始化、越界钳位、`WM_CAPTURECHANGED` 复位、裁剪错误上报与原子落盘；`config.go` 修复 DPAPI 加密失败误抹密文、补全 BOM 剥离与范围钳位；`quitApp` 补齐全局热键反注册与 `trayFlyout` 锁保护。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`981` 项测试及子测试通过，`9` 项跳过，`0` 失败（总耗时 `10.832s`）。
+- 原生界面截图：`build/ui-evidence/20261129-024102-home-light-sky`、`20261129-024116-grammar-light-sky`、`20261129-024117-word-light-sky`、`20261129-024118-settings-light-sky` 共 4 个证据目录，manifest 记录 commit `ffb9d33`、e2e exe SHA256 `0E27E330CDBE750C…`、主题 `light / sky`。
+
+### 分发
+
+- 源码提交：`ffb9d33`
+- 包名：`fastDictionary-v2026.11.29-win64.zip`（`27,961,442 bytes`；内含 `fastDictionary.exe` `17,271,296 bytes`）
+- SHA256：`EC161CF7CDAD831AA74164CD7E3FE71AAACE87E1A1A5FF50ADD6458D548D7052`
+
 ## 1.6.3 — 2026-11-27（GitHub 介绍页重制 · 最新界面截图 · MyGo v0.10.0 版本复核）
 
 ### 变更
