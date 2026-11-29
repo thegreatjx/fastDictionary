@@ -70,6 +70,8 @@ const (
 	wmSysKeyDown = 0x0104
 
 	doubleClickSlack = 6
+	smCXDoubleClk    = 36
+	smCYDoubleClk    = 37
 
 	vkLeft  = 0x25
 	vkUp    = 0x26
@@ -92,6 +94,22 @@ type kbdllHookStruct struct {
 	Flags       uint32
 	Time        uint32
 	DwExtraInfo uintptr
+}
+
+var gestureSeq atomic.Uint64
+
+func doubleClickSlackXY() (int, int) {
+	sx, _, _ := procGetSystemMetrics.Call(smCXDoubleClk)
+	sy, _, _ := procGetSystemMetrics.Call(smCYDoubleClk)
+	dx := int(sx) / 2
+	dy := int(sy) / 2
+	if dx < doubleClickSlack {
+		dx = doubleClickSlack
+	}
+	if dy < doubleClickSlack {
+		dy = doubleClickSlack
+	}
+	return dx, dy
 }
 
 func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
@@ -121,9 +139,10 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		pressAt = time.Now()
 		pressLastKey = lastKeyAt
 		press = true
+		slackX, slackY := doubleClickSlackXY()
 		if info.Time-lastClickTime <= doubleClickThreshold() &&
-			absInt(int(pt.X-lastClickPos.X)) <= doubleClickSlack &&
-			absInt(int(pt.Y-lastClickPos.Y)) <= doubleClickSlack {
+			absInt(int(pt.X-lastClickPos.X)) <= slackX &&
+			absInt(int(pt.Y-lastClickPos.Y)) <= slackY {
 			clickCount++
 		} else {
 			clickCount = 1
@@ -149,8 +168,9 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		if dragging {
 			dragging = false
 			held := time.Duration(info.Time-pressTime) * time.Millisecond
-			if wasDbl && absInt(int(pt.X-dragStart.X)) <= doubleClickSlack &&
-				absInt(int(pt.Y-dragStart.Y)) <= doubleClickSlack {
+			slackX, slackY := doubleClickSlackXY()
+			if wasDbl && absInt(int(pt.X-dragStart.X)) <= slackX &&
+				absInt(int(pt.Y-dragStart.Y)) <= slackY {
 				if hwnd := windowAt(pt.X, pt.Y); !isOwnProcess(hwnd) {
 					clickFire = true
 					kind = gestureDoubleClick
@@ -211,9 +231,13 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	if clickFire && OnSelectionGesture != nil {
 		g := selectionGesture{X: cx, Y: cy, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
 		hwnd := target
+		seq := gestureSeq.Add(1)
 		go func() {
 			defer recoverLog("hook.go:lowLevelMouseProc")
 			settleAfterMouseUp()
+			if gestureSeq.Load() != seq {
+				return
+			}
 			g.Owner = processNameOf(hwnd)
 			OnSelectionGesture(g)
 		}()
@@ -222,9 +246,13 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	if fire && OnSelectionGesture != nil {
 		g := selectionGesture{X: fx, Y: fy, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
 		hwnd := target
+		seq := gestureSeq.Add(1)
 		go func() {
 			defer recoverLog("hook.go:lowLevelMouseProc")
 			settleAfterMouseUp()
+			if gestureSeq.Load() != seq {
+				return
+			}
 			g.Owner = processNameOf(hwnd)
 			OnSelectionGesture(g)
 		}()

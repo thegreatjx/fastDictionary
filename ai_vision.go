@@ -14,10 +14,12 @@ import (
 )
 
 const (
-	visionSourceMarker = "[SOURCE]"
-	visionTargetMarker = "[TARGET]"
-	visionMaxSide      = 1600
-	visionJPEGQuality  = 85
+	visionSourceMarker   = "[SOURCE]"
+	visionTargetMarker   = "[TARGET]"
+	visionMaxSide        = 1600
+	visionJPEGQuality    = 85
+	visionMaxInputSide   = 16384
+	visionMaxInputPixels = 40_000_000
 )
 
 func compressedImageFileDataURL(path string) (string, error) {
@@ -29,6 +31,16 @@ func compressedImageFileDataURL(path string) (string, error) {
 		return "", fmt.Errorf("读取截图失败: %w", err)
 	}
 	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return "", fmt.Errorf("解码截图失败: %w", err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > visionMaxInputSide || cfg.Height > visionMaxInputSide || int64(cfg.Width)*int64(cfg.Height) > visionMaxInputPixels {
+		return "", fmt.Errorf("截图尺寸过大（%dx%d），超过安全处理上限", cfg.Width, cfg.Height)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return "", fmt.Errorf("读取截图失败: %w", err)
+	}
 	img, _, err := image.Decode(f)
 	if err != nil {
 		return "", fmt.Errorf("解码截图失败: %w", err)

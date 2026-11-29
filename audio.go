@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 type mciTask struct {
@@ -28,7 +33,7 @@ type mciTask struct {
 }
 
 var (
-	winmm         = syscall.NewLazyDLL("winmm.dll")
+	winmm         = windows.NewLazySystemDLL("winmm.dll")
 	procMCISend   = winmm.NewProc("mciSendStringW")
 	curAlias      string
 	mciPlaying    atomic.Bool
@@ -329,7 +334,14 @@ func speakWithSAPI(text, lang string, gen int) {
 	speakMu.Unlock()
 	go func() {
 		defer recoverLog("audio.go:speakWithSAPI.wait")
-		_ = c.Wait()
+		if err := c.Wait(); err != nil {
+			speakMu.Lock()
+			stale := gen != speakGeneration
+			speakMu.Unlock()
+			if !stale {
+				log.Printf("fastDictionary: SAPI playback failed (lang=%q): %v", lang, err)
+			}
+		}
 	}()
 }
 
@@ -423,16 +435,32 @@ func sanitizeFileName(s string) string {
 	return sb.String()
 }
 
+func youdaoAudioCacheName(word string, us bool) string {
+	suffix := "uk"
+	if us {
+		suffix = "us"
+	}
+	base := sanitizeFileName(word)
+	if len(base) > 40 {
+		base = base[:40]
+	}
+	if base == "" {
+		base = "word"
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(word))))
+	return base + "_" + hex.EncodeToString(sum[:4]) + "_" + suffix + ".mp3"
+}
+
 func FetchYoudaoAudio(ctx context.Context, word string, us bool) (string, error) {
 	dir := filepath.Join(os.TempDir(), "fastDictionary_audio")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	t, suffix := "1", "uk"
+	t := "1"
 	if us {
-		t, suffix = "2", "us"
+		t = "2"
 	}
-	path := filepath.Join(dir, sanitizeFileName(word)+"_"+suffix+".mp3")
+	path := filepath.Join(dir, youdaoAudioCacheName(word, us))
 	if fi, err := os.Stat(path); err == nil && fi.Size() >= 1024 {
 		return path, nil
 	}

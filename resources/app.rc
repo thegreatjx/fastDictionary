@@ -1,0 +1,45 @@
+#include <winver.h>
+
+#define FD_VER_CONCAT(a, b, c) #a "." #b "." #c
+#define FD_VER_STRING(a, b, c) FD_VER_CONCAT(a, b, c)
+
+#ifndef FD_VER_MAJOR
+#define FD_VER_MAJOR 1
+#endif
+#ifndef FD_VER_MINOR
+#define FD_VER_MINOR 6
+#endif
+#ifndef FD_VER_PATCH
+#define FD_VER_PATCH 4
+#endif
+
+1 ICON "icon.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     FD_VER_MAJOR,FD_VER_MINOR,FD_VER_PATCH,0
+PRODUCTVERSION  FD_VER_MAJOR,FD_VER_MINOR,FD_VER_PATCH,0
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "fastDictionary"
+            VALUE "FileDescription",  "fastDictionary - Windows Native Selection & Screenshot Translator"
+            VALUE "FileVersion",      FD_VER_STRING(FD_VER_MAJOR, FD_VER_MINOR, FD_VER_PATCH)
+            VALUE "InternalName",     "fastDictionary"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 fastDictionary (MIT License)"
+            VALUE "OriginalFilename", "fastDictionary.exe"
+            VALUE "ProductName",      "fastDictionary"
+            VALUE "ProductVersion",   FD_VER_STRING(FD_VER_MAJOR, FD_VER_MINOR, FD_VER_PATCH)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

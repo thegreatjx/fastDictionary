@@ -6,11 +6,13 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
-	advapi32                = syscall.NewLazyDLL("advapi32.dll")
-	shell32                 = syscall.NewLazyDLL("shell32.dll")
+	advapi32                = windows.NewLazySystemDLL("advapi32.dll")
+	shell32                 = windows.NewLazySystemDLL("shell32.dll")
 	procOpenProcessToken    = advapi32.NewProc("OpenProcessToken")
 	procGetTokenInformation = advapi32.NewProc("GetTokenInformation")
 	procShellExecuteW       = shell32.NewProc("ShellExecuteW")

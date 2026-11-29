@@ -29,12 +29,21 @@ param(
     [switch]$Overwrite,
     [switch]$Startup,
     [switch]$NoShortcuts,
-    [string]$Version = "1.6.4",
+    [string]$Version = "",
     [switch]$Sign
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+
+if (-not $Version) {
+    $verMatch = Select-String -Path (Join-Path $PSScriptRoot 'update.go') -Pattern 'var\s+appVersion\s*=\s*"([^"]+)"'
+    if ($verMatch -and $verMatch.Matches.Groups.Count -gt 1) {
+        $Version = $verMatch.Matches.Groups[1].Value
+    } else {
+        $Version = "0.0.0"
+    }
+}
 
 $ldflags = '-s -w -H=windowsgui'
 $out = 'fastDictionary.exe'
@@ -85,6 +94,18 @@ if (-not $NoStop) {
         } catch {}
         Start-Sleep -Milliseconds 300
     }
+}
+
+$rcPath = Join-Path $PSScriptRoot 'resources\app.rc'
+$sysoPath = Join-Path $PSScriptRoot 'rsrc_windows_amd64.syso'
+$windres = Get-Command windres -ErrorAction SilentlyContinue
+if ($windres -and (Test-Path $rcPath)) {
+    $verNums = ($releaseVersion -replace '[^0-9.]', '').Split('.')
+    $vMaj = if ($verNums.Count -ge 1 -and $verNums[0]) { $verNums[0] } else { '0' }
+    $vMin = if ($verNums.Count -ge 2 -and $verNums[1]) { $verNums[1] } else { '0' }
+    $vPat = if ($verNums.Count -ge 3 -and $verNums[2]) { $verNums[2] } else { '0' }
+    & $windres.Source -O coff -F pe-x86-64 "-DFD_VER_MAJOR=$vMaj" "-DFD_VER_MINOR=$vMin" "-DFD_VER_PATCH=$vPat" -I (Join-Path $PSScriptRoot 'resources') -i $rcPath -o $sysoPath
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 Write-Host "go build -> $out ($stamp)" -ForegroundColor Cyan
@@ -219,7 +240,7 @@ if ($Sign) {
         exit 1
     }
     $timestamp = $env:FD_SIGN_TIMESTAMP
-    if (-not $timestamp) { $timestamp = 'http://timestamp.digicert.com' }
+    if (-not $timestamp) { $timestamp = 'https://timestamp.digicert.com' }
     $signArgs = @('sign', '/fd', 'SHA256', '/f', $certPath, '/tr', $timestamp, '/td', 'SHA256')
     if ($env:FD_SIGN_PASSWORD) { $signArgs += @('/p', $env:FD_SIGN_PASSWORD) }
     $signArgs += (Join-Path $PSScriptRoot $out)

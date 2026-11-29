@@ -12,8 +12,8 @@
 ## 验证与发布契约
 
 - **界面改动先取证。** 改 `theme.go`、`grammar.go`、`actions.go`、`settings*`、
-  `home.go`、`popup*`、`selicon.go` 时，先用 `.\scripts\ui-evidence.ps1` 抓浅色/
-  深色与受影响的强调色，核对 `manifest.json` 的 commit、exe SHA256、配置和主题。
+  `home.go`、`popup*`、`selicon.go` 时，先用 `.\scripts\ui-evidence.ps1` 抓受影响的
+  强调色，核对 `manifest.json` 的 commit、exe SHA256、配置和主题。
   没有 manifest 的截图不算验证；`ui.Tester` 不能替代真实原生窗口。
 - **协议与优先级改动先补 fixture。** 提示词、解析器、持久化配置同一次升级；
   旧格式、错序、缺字段、整段改写、双来源/回声都要有测试。

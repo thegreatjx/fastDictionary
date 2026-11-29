@@ -16,9 +16,9 @@ import (
 	"unicode"
 )
 
-var httpClient = &http.Client{Timeout: 8 * time.Second}
+var httpClient = &http.Client{Timeout: 8 * time.Second, Transport: sharedAppTransport}
 
-var httpClientPinned = &http.Client{Timeout: 4 * time.Second}
+var httpClientPinned = &http.Client{Timeout: 4 * time.Second, Transport: sharedAppTransport}
 
 const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 

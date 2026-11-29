@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -70,7 +71,7 @@ type chipHit struct {
 }
 
 var (
-	gdi32Dll         = syscall.NewLazyDLL("gdi32.dll")
+	gdi32Dll         = windows.NewLazySystemDLL("gdi32.dll")
 	procDeleteObject = gdi32Dll.NewProc("DeleteObject")
 )
 

@@ -30,9 +30,9 @@ func (a *app) renderPopupHeader(c *ui.Context, t *ui.Theme, cfg Config, s snapsh
 					})
 				}).Height(30).FontSize(12).Shrink(0)
 			}
-			pinIcon, pinTip := iconPin, "固定窗口（失焦不关闭）"
+			pinIcon, pinTip := iconPin, "固定窗口（失焦不关闭，Ctrl+P）"
 			if s.pinned {
-				pinIcon, pinTip = iconPinned, "取消固定窗口"
+				pinIcon, pinTip = iconPinned, "取消固定窗口（Ctrl+P）"
 			}
 			if renderIconButton(c, pinIcon, pinTip, 30, 15, s.pinned).Clicked() {
 				a.togglePopupPin(cfg)
@@ -739,7 +739,7 @@ func (a *app) renderPopupFooter(c *ui.Context, t *ui.Theme, cfg Config, s snapsh
 		if renderIconButton(c, iconExpand, "全屏 / 恢复窗口", 28, 13, false).Clicked() && a.win != nil {
 			a.win.ToggleFullScreen()
 		}
-		if renderIconButton(c, iconRefresh, "重新翻译", 28, 13, false).Clicked() && s.source != "" {
+		if renderIconButton(c, iconRefresh, "重新翻译（Ctrl+R / F5）", 28, 13, false).Clicked() && s.source != "" {
 			a.rerunCurrentModeFresh(s.source)
 		}
 		if renderIconButton(c, iconMore, "翻译设置", 28, 15, false).Clicked() {

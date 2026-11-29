@@ -293,6 +293,61 @@ func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
 				})
 			})
 		})
+
+		SettingCard(c, t, "网络代理", func(sc *settingCard) {
+			mode := normalizeProxyMode(cfg.ProxyMode)
+			sc.Row("代理模式", "跟随系统会自动读取 Windows 系统代理与环境变量，本机与局域网服务始终直连。", func() {
+				SegmentedControlMapped(c, false, mode, func(next string) {
+					a.store.Update(func(c *Config) { c.ProxyMode = next })
+					invalidateProxyCache()
+				},
+					SegmentedOption[string]{Value: proxyModeSystem, Label: "跟随系统"},
+					SegmentedOption[string]{Value: proxyModeDirect, Label: "直连"},
+					SegmentedOption[string]{Value: proxyModeCustom, Label: "自定义"},
+				)
+			})
+			if mode == proxyModeCustom {
+				sc.Row("代理地址", "支持 http://、https:// 或 socks5://，例如 http://127.0.0.1:7897。", func() {
+					proxyAddr := cfg.ProxyURL
+					ui.TextInput(c, &proxyAddr).Placeholder("http://127.0.0.1:7897").
+						Height(HeightControl).Radius(RadiusSM).Width(InputWidth).
+						OnChange(func() {
+							a.store.Update(func(c *Config) { c.ProxyURL = strings.TrimSpace(proxyAddr) })
+							invalidateProxyCache()
+						})
+				})
+			}
+			probe := a.engineProbeSnapshot()
+			sc.Row("连通性测速", proxyStatusSummary(cfg), func() {
+				if LoadingSecondaryButton(c, t, "测试连通性", "测速中…", probe.Running).Clicked() {
+					a.probeTranslateEnginesAsync()
+				}
+			})
+			if len(probe.Results) > 0 {
+				sc.Custom(func() {
+					at := appTheme(t)
+					ui.Box(c).FillWidth().Padding(Space2, Space4).Children(func() {
+						ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+							for _, item := range probe.Results {
+								status := fmt.Sprintf("%d ms", item.Latency.Milliseconds())
+								col := at.Success
+								if !item.OK {
+									status = "不可达"
+									col = at.Danger
+								}
+								ui.Box(c).Padding(4, 10).Radius(RadiusSM).
+									Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
+									ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+										ui.Text(c, item.Engine).FontSize(FontMicro).FontWeight(600).TextColor(at.Text)
+										ui.Text(c, status).FontSize(FontMicro).TextColor(col).SingleLine()
+									})
+								})
+							}
+						})
+					})
+				})
+			}
+		})
 	})
 }
 
@@ -903,12 +958,24 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 					a.store.Update(func(c *Config) { c.LogSelectionText = v })
 				})
 			})
-			sc.Row("日志目录", "启动时若日志超过 2 MB，会轮转为 .1 并保留一份。", func() {
-				if SecondaryButton(c, t, "打开目录").Clicked() {
-					if err := mygo.Shell.OpenExternal(filepath.Dir(settingsLogPath())); err != nil {
-						a.setActionSavedMsg("打开日志目录失败: " + err.Error())
+			sc.Row("日志与诊断", "运行中日志超过 2 MB 会自动轮转为 .1 并保留一份；导出诊断会自动剥离所有 API 密钥。", func() {
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+					if SecondaryButton(c, t, "导出脱敏诊断").Clicked() {
+						outPath, err := exportDiagnosticsReport(cfg, settingsLogPath())
+						if err != nil {
+							a.setActionSavedMsg("导出诊断失败: " + err.Error())
+						} else {
+							mygo.Clipboard.WriteText(outPath)
+							a.setActionSavedMsg("已导出脱敏诊断并复制路径")
+							_ = mygo.Shell.OpenExternal(filepath.Dir(outPath))
+						}
 					}
-				}
+					if SecondaryButton(c, t, "打开目录").Clicked() {
+						if err := mygo.Shell.OpenExternal(filepath.Dir(settingsLogPath())); err != nil {
+							a.setActionSavedMsg("打开日志目录失败: " + err.Error())
+						}
+					}
+				})
 			})
 		})
 

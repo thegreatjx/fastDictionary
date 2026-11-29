@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"golang.org/x/sys/windows"
 )
 
 const snipOCRScale = 2
@@ -56,7 +57,7 @@ var (
 	procDispatchMessageW       = user32.NewProc("DispatchMessageW")
 	procPostQuitMessage        = user32.NewProc("PostQuitMessage")
 
-	msimg32Dll     = syscall.NewLazyDLL("msimg32.dll")
+	msimg32Dll     = windows.NewLazySystemDLL("msimg32.dll")
 	procAlphaBlend = msimg32Dll.NewProc("AlphaBlend")
 )
 

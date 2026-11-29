@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-var tencentClient = &http.Client{Timeout: 10 * time.Second}
+var tencentClient = &http.Client{Timeout: 10 * time.Second, Transport: sharedAppTransport}
 
 const tencentDefaultURL = "https://transmart.qq.com/api/imt"
 

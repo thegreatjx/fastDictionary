@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 type comGUID struct {
@@ -21,8 +23,8 @@ var (
 	clsidCUIAutomation = comGUID{0xff48dba4, 0x60ef, 0x4201, [8]byte{0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e}}
 	iidIUIAutomation   = comGUID{0x30cbe57d, 0xd9d0, 0x452a, [8]byte{0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee}}
 
-	ole32                = syscall.NewLazyDLL("ole32.dll")
-	oleaut32             = syscall.NewLazyDLL("oleaut32.dll")
+	ole32                = windows.NewLazySystemDLL("ole32.dll")
+	oleaut32             = windows.NewLazySystemDLL("oleaut32.dll")
 	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
 	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 	procCoUninitialize   = ole32.NewProc("CoUninitialize")

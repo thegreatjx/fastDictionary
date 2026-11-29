@@ -108,6 +108,16 @@ func (s *VocabularyStore) load() {
 				log.Printf("fastDictionary: damaged vocabulary kept at %s; repair or delete the original file to reset", recovery)
 			}
 		}
+		if bak, bakErr := os.ReadFile(s.path + ".bak"); bakErr == nil && len(bak) > 0 {
+			bak = bytes.TrimPrefix(bak, []byte{0xEF, 0xBB, 0xBF})
+			var recovered []VocabularyEntry
+			if err := json.Unmarshal(bak, &recovered); err == nil {
+				s.mu.Lock()
+				s.entries = recovered
+				s.mu.Unlock()
+				log.Printf("fastDictionary: recovered %d vocabulary entries from %s.bak", len(recovered), s.path)
+			}
+		}
 		return
 	}
 	s.mu.Lock()
@@ -370,6 +380,17 @@ func (s *VocabularyStore) Search(query string) []VocabularyEntry {
 	return results
 }
 
+func escapeCSVFormula(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
 func (s *VocabularyStore) ExportJSON(filePath string) error {
 	s.mu.RLock()
 	entries := make([]VocabularyEntry, len(s.entries))
@@ -380,7 +401,7 @@ func (s *VocabularyStore) ExportJSON(filePath string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filePath, data, 0o644)
+	return atomicWriteFile(filePath, data, atomicWriteOptions{retries: 3})
 }
 
 func (s *VocabularyStore) ExportCSV(filePath string) error {
@@ -389,51 +410,41 @@ func (s *VocabularyStore) ExportCSV(filePath string) error {
 	copy(entries, s.entries)
 	s.mu.RUnlock()
 
-	f, err := os.Create(filePath)
-	if err != nil {
-		return err
-	}
+	var buf bytes.Buffer
+	buf.Write([]byte{0xEF, 0xBB, 0xBF})
 
-	if _, err := f.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
-		_ = f.Close()
-		return err
-	}
-
-	w := csv.NewWriter(f)
+	w := csv.NewWriter(&buf)
 
 	header := []string{
 		"单词", "音标", "词性", "释义", "难度(CEFR)",
 		"例句", "例句翻译", "记忆技巧", "分类", "添加时间",
 	}
 	if err := w.Write(header); err != nil {
-		_ = f.Close()
 		return err
 	}
 
 	for _, e := range entries {
 		record := []string{
-			e.Term,
-			e.Phonetic,
-			e.PartOfSpeech,
-			e.Definition,
-			e.Difficulty,
-			e.Context,
-			e.ContextTranslation,
-			e.MemoryTips,
-			e.Source,
+			escapeCSVFormula(e.Term),
+			escapeCSVFormula(e.Phonetic),
+			escapeCSVFormula(e.PartOfSpeech),
+			escapeCSVFormula(e.Definition),
+			escapeCSVFormula(e.Difficulty),
+			escapeCSVFormula(e.Context),
+			escapeCSVFormula(e.ContextTranslation),
+			escapeCSVFormula(e.MemoryTips),
+			escapeCSVFormula(e.Source),
 			e.CreatedAt.Format("2006-01-02 15:04:05"),
 		}
 		if err := w.Write(record); err != nil {
-			_ = f.Close()
 			return err
 		}
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
-		_ = f.Close()
 		return err
 	}
-	return f.Close()
+	return atomicWriteFile(filePath, buf.Bytes(), atomicWriteOptions{retries: 3})
 }
 
 func (s *VocabularyStore) ExportAnki(filePath string) error {
@@ -441,11 +452,6 @@ func (s *VocabularyStore) ExportAnki(filePath string) error {
 	entries := make([]VocabularyEntry, len(s.entries))
 	copy(entries, s.entries)
 	s.mu.RUnlock()
-
-	f, err := os.Create(filePath)
-	if err != nil {
-		return err
-	}
 
 	var sb strings.Builder
 	sb.WriteString("#separator:tab\n")
@@ -466,12 +472,7 @@ func (s *VocabularyStore) ExportAnki(filePath string) error {
 		sb.WriteString(row)
 	}
 
-	_, writeErr := f.WriteString(sb.String())
-	closeErr := f.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	return closeErr
+	return atomicWriteFile(filePath, []byte(sb.String()), atomicWriteOptions{retries: 3})
 }
 
 func highlightTermInContext(ctx, term string) string {

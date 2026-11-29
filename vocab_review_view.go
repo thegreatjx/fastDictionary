@@ -17,6 +17,7 @@ func (a *app) startVocabReview() {
 	a.vocabReviewIdx = 0
 	a.vocabReviewRevealed = false
 	a.vocabReviewDone = 0
+	a.vocabReviewUndo = nil
 	a.vocabReviewing = true
 	a.settingsRefresh()
 }
@@ -26,6 +27,7 @@ func (a *app) endVocabReview() {
 	a.vocabReviewIDs = nil
 	a.vocabReviewIdx = 0
 	a.vocabReviewRevealed = false
+	a.vocabReviewUndo = nil
 	a.settingsRefresh()
 }
 
@@ -40,12 +42,41 @@ func (a *app) gradeVocabReview(grade reviewGrade) {
 		return
 	}
 	id := a.vocabReviewIDs[a.vocabReviewIdx]
-	if _, ok := GetVocabularyStore().ApplyReview(id, grade, time.Now()); ok {
+	store := GetVocabularyStore()
+	if prev, ok := store.Get(id); ok {
+		a.vocabReviewUndo = &reviewSnapshot{
+			ID:           id,
+			Idx:          a.vocabReviewIdx,
+			DueAt:        prev.ReviewDueAt,
+			IntervalDays: prev.ReviewIntervalDays,
+			Count:        prev.ReviewCount,
+		}
+	}
+	if _, ok := store.ApplyReview(id, grade, time.Now()); ok {
 		a.vocabReviewDone++
 	}
 	a.vocabReviewIdx++
 	a.vocabReviewRevealed = false
 	a.settingsRefresh()
+}
+
+func (a *app) undoVocabReview() bool {
+	snap := a.vocabReviewUndo
+	if snap == nil {
+		return false
+	}
+	if !GetVocabularyStore().RestoreReview(*snap) {
+		a.vocabReviewUndo = nil
+		return false
+	}
+	a.vocabReviewUndo = nil
+	a.vocabReviewIdx = snap.Idx
+	if a.vocabReviewDone > 0 {
+		a.vocabReviewDone--
+	}
+	a.vocabReviewRevealed = true
+	a.settingsRefresh()
+	return true
 }
 
 func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
@@ -71,6 +102,9 @@ func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
 		return
 	}
 
+	if c.Shortcut(ui.Ctrl, ui.KeyZ) {
+		a.undoVocabReview()
+	}
 	if c.Shortcut(0, ui.KeyR) {
 		PlaySpeechLang(entry.Term, "", false)
 	}
@@ -164,9 +198,14 @@ func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
 		})
 	})
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 		if GhostButton(c, t, "结束本轮复习").Height(HeightCompact).Clicked() {
 			a.endVocabReview()
+		}
+		if a.vocabReviewUndo != nil {
+			if GhostButton(c, t, "撤回上一词（Ctrl+Z）").Height(HeightCompact).Clicked() {
+				a.undoVocabReview()
+			}
 		}
 	})
 }

@@ -6,13 +6,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var (
-	dpapiCrypt32           = syscall.NewLazyDLL("crypt32.dll")
-	dpapiKernel32          = syscall.NewLazyDLL("kernel32.dll")
+	dpapiCrypt32           = windows.NewLazySystemDLL("crypt32.dll")
+	dpapiKernel32          = windows.NewLazySystemDLL("kernel32.dll")
 	procCryptProtectData   = dpapiCrypt32.NewProc("CryptProtectData")
 	procCryptUnprotectData = dpapiCrypt32.NewProc("CryptUnprotectData")
 	procLocalFree          = dpapiKernel32.NewProc("LocalFree")

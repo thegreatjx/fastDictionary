@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -201,14 +200,11 @@ func (s *VocabularyStore) ExportHTML() (string, error) {
 	sb.WriteString("function filterCat(c,b){curCat=c;document.querySelectorAll('.tab-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');doSearch();}\n")
 	sb.WriteString("function doSearch(){let q=document.getElementById('search').value.toLowerCase().trim();let v=0;document.querySelectorAll('.card').forEach(x=>{let mC=(curCat==='all'||x.getAttribute('data-cat')===curCat);let mQ=(!q||x.getAttribute('data-text').includes(q));let show=(mC&&mQ);x.style.display=show?'block':'none';if(show)v++;});let nr=document.getElementById('noResult');if(nr)nr.style.display=(v===0)?'block':'none';}\n")
 	sb.WriteString("function exportJSON(){const blob=new Blob([JSON.stringify(allEntries,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='fast词典_生词库.json';a.click();URL.revokeObjectURL(url);}\n")
-	sb.WriteString("function exportCSV(){let csv='\uFEFF单词,音标,词性,释义,难度,例句,例句翻译,记忆技巧,分类,添加时间\r\n';allEntries.forEach(e=>{const esc=s=>String(s||'').replace(/,/g,'，').replace(/\n/g,' ');csv+=[esc(e.term),esc(e.phonetic),esc(e.part_of_speech),esc(e.definition),esc(e.difficulty),esc(e.context),esc(e.context_translation),esc(e.memory_tips),esc(e.source),esc(e.created_at)].join(',')+'\r\n';});const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='fast词典_生词库.csv';a.click();URL.revokeObjectURL(url);}\n")
+	sb.WriteString(`function exportCSV(){let csv='\uFEFF单词,音标,词性,释义,难度,例句,例句翻译,记忆技巧,分类,添加时间\r\n';allEntries.forEach(e=>{const esc=s=>{let v=String(s||'').replace(/\r?\n/g,' ');if(/^[=+\-@\t\r]/.test(v)){v="'"+v;}return '"'+v.replace(/"/g,'""')+'"';};csv+=[esc(e.term),esc(e.phonetic),esc(e.part_of_speech),esc(e.definition),esc(e.difficulty),esc(e.context),esc(e.context_translation),esc(e.memory_tips),esc(e.source),esc(e.created_at)].join(',')+'\r\n';});const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='fast词典_生词库.csv';a.click();URL.revokeObjectURL(url);}` + "\n")
 	sb.WriteString("function exportAnki(){let tsv='#separator:tab\\n#html:true\\n#tags column:4\\n';const clean=s=>String(s||'').replace(/\\t/g,' ').replace(/\\r?\\n/g,'<br>');const escH=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;');allEntries.forEach((e,i)=>{const isWord=(allCats[i]==='words');let f='',b='',tags='fastDictionary';if(isWord){f='<div style=\"font-size:22px;font-weight:700;\">'+escH(e.term)+'</div>'+(e.phonetic?'<div style=\"color:#64748b;margin-top:4px;\">'+escH(e.phonetic)+'</div>':'');b='<div style=\"font-size:20px;font-weight:700;\">'+escH(e.term)+'</div>'+(e.definition?'<div style=\"margin:8px 0;\">'+escH(e.definition)+'</div>':'')+(e.context?'<div style=\"background:#f8fafc;padding:8px;border-radius:6px;margin-top:8px;\">'+escH(e.context)+(e.context_translation?'<div style=\"color:#64748b;font-size:12px;\">'+escH(e.context_translation)+'</div>':'')+'</div>':'')+(e.memory_tips?'<div style=\"background:#f3f7ff;padding:6px;margin-top:8px;font-size:12px;color:#475569;\">💡 '+escH(e.memory_tips)+'</div>':'');tags+=' 生词 '+(e.difficulty?'CEFR-'+e.difficulty.toUpperCase():'');}else if(allCats[i]==='writing'){f='<div>✏️ 写作批改</div><div style=\"font-size:16px;margin-top:8px;\">'+escH(e.term)+'</div>';b='<div style=\"color:#2f6f5e;font-weight:600;\">✓ 改后版本：</div><div>'+escH(e.context)+'</div><div style=\"margin-top:6px;\">'+escH(e.definition)+'</div>';tags+=' 写作批改';}else{f='<div>🔍 长难句拆解</div><div style=\"font-size:16px;margin-top:8px;\">'+escH(e.term)+'</div>';b='<div style=\"font-size:16px;font-weight:600;\">'+escH(e.term)+'</div><div style=\"color:#475569;margin:6px 0;\">'+escH(e.context_translation)+'</div><div>'+escH(e.definition)+'</div>';tags+=' 长难句 '+(e.difficulty?'CEFR-'+e.difficulty.toUpperCase():'');}tsv+=[clean(f),clean(b),clean(e.term),clean(tags.trim())].join('\\t')+'\\n';});const blob=new Blob([tsv],{type:'text/tab-separated-values;charset=utf-8;'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='fast词典_生词库_Anki.txt';a.click();URL.revokeObjectURL(url);}\n")
 	sb.WriteString("</script>\n</body></html>")
 
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return "", err
-	}
-	if err := os.WriteFile(outPath, []byte(sb.String()), 0o644); err != nil {
+	if err := atomicWriteFile(outPath, []byte(sb.String()), atomicWriteOptions{retries: 3}); err != nil {
 		return "", err
 	}
 	return outPath, nil

@@ -1,6 +1,7 @@
 # 构建产物
 /build/
 /.mygo/
+/.agentbus/
 mygo_windows_*.syso
 
 # 可执行文件（每个 20MB，留三个备份就是 60MB 噪音）

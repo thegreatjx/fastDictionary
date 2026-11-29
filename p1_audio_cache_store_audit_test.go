@@ -130,14 +130,17 @@ func TestVocabExportCSVAndAnkiCheckFlushAndCloseErrors(t *testing.T) {
 	if strings.Contains(csvBody, "defer w.Flush()") {
 		t.Fatal("ExportCSV still uses silent defer w.Flush() instead of checking w.Error()")
 	}
-	for _, want := range []string{"w.Flush()", "w.Error()", "f.Close()"} {
+	for _, want := range []string{"w.Flush()", "w.Error()"} {
 		if !strings.Contains(csvBody, want) {
 			t.Errorf("ExportCSV missing %q", want)
 		}
 	}
+	if !strings.Contains(csvBody, "atomicWriteFile(") && !strings.Contains(csvBody, "f.Close()") {
+		t.Error("ExportCSV should write atomically or check f.Close()")
+	}
 	ankiBody := sourceFuncBody(t, src, "func (s *VocabularyStore) ExportAnki(")
-	if !strings.Contains(ankiBody, "closeErr := f.Close()") {
-		t.Error("ExportAnki should explicitly check f.Close() error")
+	if !strings.Contains(ankiBody, "atomicWriteFile(") && !strings.Contains(ankiBody, "closeErr := f.Close()") {
+		t.Error("ExportAnki should write atomically or explicitly check f.Close() error")
 	}
 }
 

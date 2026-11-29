@@ -10,13 +10,14 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
+	"golang.org/x/sys/windows"
 )
 
 var (
-	user32                 = syscall.NewLazyDLL("user32.dll")
-	shcore                 = syscall.NewLazyDLL("shcore.dll")
-	kernel32               = syscall.NewLazyDLL("kernel32.dll")
-	dwmapi                 = syscall.NewLazyDLL("dwmapi.dll")
+	user32                 = windows.NewLazySystemDLL("user32.dll")
+	shcore                 = windows.NewLazySystemDLL("shcore.dll")
+	kernel32               = windows.NewLazySystemDLL("kernel32.dll")
+	dwmapi                 = windows.NewLazySystemDLL("dwmapi.dll")
 	procKeybdEvent         = user32.NewProc("keybd_event")
 	procGetForegroundWnd   = user32.NewProc("GetForegroundWindow")
 	procSetForegroundWnd   = user32.NewProc("SetForegroundWindow")

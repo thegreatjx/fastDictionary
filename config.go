@@ -42,6 +42,8 @@ type Config struct {
 	SecondLang    string `json:"second_lang"`
 	ShowEngineTag bool   `json:"show_engine_tag"`
 	LayoutMode    string `json:"layout_mode"`
+	ProxyMode     string `json:"proxy_mode,omitempty"`
+	ProxyURL      string `json:"proxy_url,omitempty"`
 
 	SelectionTrigger   string   `json:"selection_trigger"`
 	SelectionCapture   string   `json:"selection_capture"`
@@ -282,6 +284,7 @@ func DefaultConfig() Config {
 		SecondLang:           "en",
 		ShowEngineTag:        true,
 		LayoutMode:           layoutSmart,
+		ProxyMode:            proxyModeSystem,
 		SelectionTrigger:     "icon",
 		SelectionCapture:     "auto",
 		SelectionBlocklist:   DefaultSelectionBlocklist(),

@@ -130,6 +130,37 @@ func (s *VocabularyStore) Get(id string) (VocabularyEntry, bool) {
 	return VocabularyEntry{}, false
 }
 
+type reviewSnapshot struct {
+	ID           string
+	Idx          int
+	DueAt        time.Time
+	IntervalDays int
+	Count        int
+}
+
+func (s *VocabularyStore) RestoreReview(snap reviewSnapshot) bool {
+	s.mu.Lock()
+	idx := -1
+	for i := range s.entries {
+		if s.entries[i].ID == snap.ID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		s.mu.Unlock()
+		return false
+	}
+	e := &s.entries[idx]
+	e.ReviewDueAt = snap.DueAt
+	e.ReviewIntervalDays = snap.IntervalDays
+	e.ReviewCount = snap.Count
+	s.mu.Unlock()
+
+	s.saveOrLog()
+	return true
+}
+
 func (s *VocabularyStore) ApplyReview(id string, grade reviewGrade, now time.Time) (VocabularyEntry, bool) {
 	s.mu.Lock()
 	idx := -1

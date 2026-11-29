@@ -100,6 +100,7 @@ type settingsUIState struct {
 	updateMsg               string
 	updateURL               string
 	updateNewer             bool
+	engineProbe             engineProbeState
 }
 
 type vocabUIState struct {
@@ -112,6 +113,7 @@ type vocabUIState struct {
 	vocabReviewIdx       int
 	vocabReviewRevealed  bool
 	vocabReviewDone      int
+	vocabReviewUndo      *reviewSnapshot
 	confirmClearVocab    bool
 	vocabConfirmDeleteID string
 	lastDeletedVocab     *VocabularyEntry

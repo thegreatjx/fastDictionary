@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -75,8 +76,10 @@ func (e *aiFailure) Error() string { return e.msg }
 
 var errAIModelsUnsupported = errors.New("该服务不提供模型列表")
 
+var aiStreamIdleTimeout = 45 * time.Second
+
 var aiHTTPClient = &http.Client{
-	Timeout: 120 * time.Second,
+	Transport: sharedAITransport,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 {
 			return errors.New("重定向次数过多")
@@ -143,7 +146,10 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	if err != nil {
 		return "", fmt.Errorf("无法编码 AI 请求：%w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	streamCtx, streamCancel := context.WithCancel(ctx)
+	defer streamCancel()
+
+	req, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("无效的 AI 地址：%w", err)
 	}
@@ -162,6 +168,16 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 		return "", aiHTTPFailure(resp.StatusCode, b, conn.Key)
 	}
 
+	var idleTimer *time.Timer
+	var idleTimedOut atomic.Bool
+	if aiStreamIdleTimeout > 0 {
+		idleTimer = time.AfterFunc(aiStreamIdleTimeout, func() {
+			idleTimedOut.Store(true)
+			streamCancel()
+		})
+		defer idleTimer.Stop()
+	}
+
 	var sb strings.Builder
 	var rawPrefix bytes.Buffer
 	sawData := false
@@ -171,6 +187,9 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	sc := bufio.NewScanner(limited)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
+		if idleTimer != nil {
+			idleTimer.Reset(aiStreamIdleTimeout)
+		}
 		line := sc.Text()
 		if !strings.HasPrefix(line, "data:") {
 			if !sawData && rawPrefix.Len() < 8<<10 {
@@ -226,6 +245,9 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 		if ctx.Err() != nil {
 			return sb.String(), ctx.Err()
 		}
+		if idleTimedOut.Load() {
+			return sb.String(), &aiFailure{kind: aiFailureTimeout, msg: "模型长时间未返回新内容，已中止本次流式响应。"}
+		}
 		if errors.Is(err, bufio.ErrTooLong) {
 			return sb.String(), &aiFailure{kind: aiFailureProtocol, msg: "服务返回的单行数据过大，无法解析。"}
 		}
@@ -278,6 +300,18 @@ func aiModelsEndpoint(raw string, magpie bool) (string, error) {
 	return u.String(), nil
 }
 
+func isLocalOrPrivateHost(host string) bool {
+	h := strings.TrimSpace(host)
+	if h == "" {
+		return false
+	}
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+}
+
 func aiBaseURL(raw string, magpie bool) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -289,6 +323,9 @@ func aiBaseURL(raw string, magpie bool) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Fragment != "" {
 		return nil, &aiFailure{kind: aiFailureBadRequest, msg: "API 地址必须是有效的 http:// 或 https:// 地址，且不能包含用户名或片段。"}
+	}
+	if u.Scheme == "http" && !isLocalOrPrivateHost(u.Hostname()) {
+		return nil, &aiFailure{kind: aiFailureBadRequest, msg: "远程 API 地址必须使用 https://（仅本机或局域网地址允许 http://）。"}
 	}
 	p := strings.TrimRight(u.Path, "/")
 	for _, suffix := range []string{"/chat/completions", "/models"} {

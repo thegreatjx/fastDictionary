@@ -140,7 +140,7 @@ func TestAdaptivePopupHeaderKeepsReadingToolsReachable(t *testing.T) {
 				}
 			}
 		}
-		for _, label := range []string{modeLabel, "简体中文", "固定窗口（失焦不关闭）", "翻译设置"} {
+		for _, label := range []string{modeLabel, "简体中文", "固定窗口（失焦不关闭，Ctrl+P）", "翻译设置"} {
 			r, ok := tt.Find(label)
 			if !ok {
 				t.Errorf("width %d: %q not found", w, label)

@@ -45,14 +45,54 @@ type indraEngine struct {
 }
 
 var (
-	indraMu       sync.Mutex
-	indraLoadMu   sync.Mutex
-	indraGen      uint64
-	indraInst     *indraEngine
-	indraErr      error
-	indraLoaded   bool
-	indraFailedAt time.Time
+	indraMu        sync.Mutex
+	indraLoadMu    sync.Mutex
+	indraGen       uint64
+	indraInst      *indraEngine
+	indraErr       error
+	indraLoaded    bool
+	indraFailedAt  time.Time
+	indraIdleTimer *time.Timer
+	indraIdleTTL   = 5 * time.Minute
 )
+
+func indraTouchIdleLocked(gen uint64) {
+	if indraIdleTimer != nil {
+		indraIdleTimer.Stop()
+		indraIdleTimer = nil
+	}
+	ttl := indraIdleTTL
+	if ttl <= 0 || indraInst == nil {
+		return
+	}
+	indraIdleTimer = time.AfterFunc(ttl, func() {
+		defer recoverLog("indra_ocr.go:idleUnload")
+		indraUnloadIfIdle(gen)
+	})
+}
+
+func indraUnloadIfIdle(gen uint64) {
+	indraMu.Lock()
+	if indraGen != gen || indraInst == nil {
+		indraMu.Unlock()
+		return
+	}
+	indraGen++
+	inst := indraInst
+	indraInst = nil
+	indraLoaded = false
+	indraErr = nil
+	indraFailedAt = time.Time{}
+	if indraIdleTimer != nil {
+		indraIdleTimer.Stop()
+		indraIdleTimer = nil
+	}
+	indraMu.Unlock()
+	if inst != nil {
+		inst.Destroy()
+		log.Printf("fastDictionary: Indra OCR unloaded after idle timeout")
+	}
+}
 
 const indraRetryCooldown = 30 * time.Second
 
@@ -69,10 +109,16 @@ type indraMeta struct {
 	RecWindow int             `json:"rec_window"`
 }
 
+func indraAllowEnvOverride() bool {
+	return !isShippedBuild() && !currentProcessElevated()
+}
+
 func indraLookupDirs() []string {
 	var out []string
-	if d := strings.TrimSpace(os.Getenv(indraModelDirEnv)); d != "" {
-		out = append(out, d)
+	if indraAllowEnvOverride() {
+		if d := strings.TrimSpace(os.Getenv(indraModelDirEnv)); d != "" {
+			out = append(out, d)
+		}
 	}
 	if exe, err := os.Executable(); err == nil {
 		base := filepath.Dir(exe)
@@ -88,14 +134,13 @@ func indraDevDirs() []string {
 
 func indraRuntimeCandidates() []string {
 	var out []string
-	if d := strings.TrimSpace(os.Getenv(indraRuntimeEnv)); d != "" {
-		out = append(out, d)
+	if indraAllowEnvOverride() {
+		if d := strings.TrimSpace(os.Getenv(indraRuntimeEnv)); d != "" {
+			out = append(out, d)
+		}
 	}
 	if exe, err := os.Executable(); err == nil {
 		out = append(out, filepath.Join(filepath.Dir(exe), "onnxruntime.dll"))
-	}
-	if wd, err := os.Getwd(); err == nil {
-		out = append(out, filepath.Join(wd, "onnxruntime.dll"))
 	}
 	if root := os.Getenv("SystemRoot"); root != "" {
 		out = append(out, filepath.Join(root, "System32", "onnxruntime.dll"))
@@ -118,6 +163,7 @@ func indraGet() (*indraEngine, error) {
 	indraMu.Lock()
 	if indraLoaded && indraErr == nil {
 		inst := indraInst
+		indraTouchIdleLocked(indraGen)
 		indraMu.Unlock()
 		return inst, nil
 	}
@@ -134,6 +180,7 @@ func indraGet() (*indraEngine, error) {
 	indraMu.Lock()
 	if indraLoaded && indraErr == nil {
 		inst := indraInst
+		indraTouchIdleLocked(indraGen)
 		indraMu.Unlock()
 		return inst, nil
 	}
@@ -165,6 +212,7 @@ func indraGet() (*indraEngine, error) {
 		return inst, err
 	}
 	indraFailedAt = time.Time{}
+	indraTouchIdleLocked(gen)
 	indraMu.Unlock()
 	return inst, nil
 }
@@ -342,6 +390,10 @@ func closeIndraOCR() {
 	indraLoaded = false
 	indraErr = nil
 	indraFailedAt = time.Time{}
+	if indraIdleTimer != nil {
+		indraIdleTimer.Stop()
+		indraIdleTimer = nil
+	}
 	indraMu.Unlock()
 	if inst != nil {
 		inst.Destroy()

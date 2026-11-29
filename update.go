@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var appVersion = "1.6.4"
+var appVersion = "1.6.5"
 
 const (
 	releasesAPI    = "https://api.github.com/repos/thegreatjx/fastDictionary/releases/latest"
@@ -61,6 +61,18 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (r
 	return out, nil
 }
 
+func prereleaseTag(v string) string {
+	v = strings.TrimSpace(v)
+	v = strings.TrimPrefix(v, "v")
+	if i := strings.IndexByte(v, '+'); i >= 0 {
+		v = v[:i]
+	}
+	if i := strings.IndexByte(v, '-'); i >= 0 {
+		return strings.TrimSpace(v[i+1:])
+	}
+	return ""
+}
+
 func compareVersions(a, b string) int {
 	as := numericVersion(a)
 	bs := numericVersion(b)
@@ -83,7 +95,21 @@ func compareVersions(a, b string) int {
 			return 1
 		}
 	}
-	return 0
+	pa, pb := prereleaseTag(a), prereleaseTag(b)
+	switch {
+	case pa == "" && pb == "":
+		return 0
+	case pa == "" && pb != "":
+		return 1
+	case pa != "" && pb == "":
+		return -1
+	case pa < pb:
+		return -1
+	case pa > pb:
+		return 1
+	default:
+		return 0
+	}
 }
 
 func numericVersion(v string) []int {
@@ -179,7 +205,7 @@ var checkForUpdate = func(ctx context.Context, client *http.Client) (releaseInfo
 }
 
 func updateHTTPClient() *http.Client {
-	return &http.Client{Timeout: 10 * time.Second}
+	return &http.Client{Timeout: 10 * time.Second, Transport: sharedAppTransport}
 }
 
 func (a *app) updateSnapshot() (checking bool, msg, url string, newer bool) {

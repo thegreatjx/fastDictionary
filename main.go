@@ -16,6 +16,7 @@ import (
 var buildStamp = "dev"
 
 var registerHotkeysFunc = defaultRegisterHotkeys
+var unregisterHotkeysFunc = func() { mygo.GlobalShortcut.UnregisterAll() }
 
 func defaultRegisterHotkeys(sel, inp, ocr string, a *app) string {
 	mygo.GlobalShortcut.UnregisterAll()
@@ -95,6 +96,40 @@ func (a *app) trayMenu() *mygo.Menu {
 		&mygo.MenuItem{Label: "退出 " + appTitle, Click: func(*mygo.MenuItem, *mygo.Window) { a.quitApp() }},
 	)
 	return mygo.NewMenu(items)
+}
+
+func (a *app) flushOnBeforeQuit() {
+	a.mu.Lock()
+	cancels := []context.CancelFunc{
+		a.aiCancel, a.aiRefineCancel, a.ocrCancel, a.notesCancel,
+		a.home.aiCancel, a.home.aiRefineCancel,
+	}
+	a.aiCancel = nil
+	a.aiRefineCancel = nil
+	a.ocrCancel = nil
+	a.notesCancel = nil
+	a.home.aiCancel = nil
+	a.home.aiRefineCancel = nil
+	if a.feedbackTimer != nil {
+		a.feedbackTimer.Stop()
+		a.feedbackTimer = nil
+	}
+	a.mu.Unlock()
+	for _, cancel := range cancels {
+		if cancel != nil {
+			cancel()
+		}
+	}
+
+	stopAudio()
+	closeIndraOCR()
+	if a.cache != nil {
+		a.cache.flush()
+	}
+	unregisterHotkeysFunc()
+	if err := postHookCommand(removeHooks); err != nil {
+		removeHooks()
+	}
 }
 
 func (a *app) quitApp() {
@@ -211,6 +246,29 @@ func pauseSelectionItem(a *app) *mygo.MenuItem {
 	}
 }
 
+func acquireSingleInstanceLock(takeover bool, tryLock func() bool, waitLimit, interval time.Duration) bool {
+	if !takeover {
+		return tryLock()
+	}
+	if tryLock() {
+		return true
+	}
+	if waitLimit <= 0 {
+		return false
+	}
+	if interval <= 0 {
+		interval = 50 * time.Millisecond
+	}
+	deadline := time.Now().Add(waitLimit)
+	for time.Now().Before(deadline) {
+		time.Sleep(interval)
+		if tryLock() {
+			return true
+		}
+	}
+	return tryLock()
+}
+
 func elevationMenuItem(a *app) *mygo.MenuItem {
 	if currentProcessElevated() {
 		return &mygo.MenuItem{Label: "已以管理员身份运行", Disabled: true}
@@ -222,9 +280,13 @@ func elevationMenuItem(a *app) *mygo.MenuItem {
 				defer recoverLog("main.go:elevationRestart")
 				if err := relaunchElevated(); err != nil {
 					log.Printf("fastDictionary: %v", err)
+					a.mu.Lock()
+					a.notice = err.Error()
+					a.mu.Unlock()
+					a.setActionSavedMsg(err.Error())
+					mygo.RunOnMain(func() { a.showMainWindow("home") })
 					return
 				}
-				time.Sleep(800 * time.Millisecond)
 				mygo.RunOnMain(func() { a.quitApp() })
 			}()
 		},
@@ -256,14 +318,17 @@ func setupLogging() {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	f, err := openLogFile(filepath.Join(dir, logFile), logMaxBytes)
+	logPath := filepath.Join(dir, logFile)
+	w, err := newRotatingLogWriter(logPath, logMaxBytes, func(f *os.File) {
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+	})
 	if err != nil {
 		return
 	}
-	log.SetOutput(f)
+	log.SetOutput(w)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-	log.Printf("fastDictionary: log %s (pid %d, rotates at %d KiB)", filepath.Join(dir, logFile), os.Getpid(), logMaxBytes/1024)
-	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+	log.Printf("fastDictionary: log %s (pid %d, rotates at %d KiB)", logPath, os.Getpid(), logMaxBytes/1024)
+	if err := debug.SetCrashOutput(w.File(), debug.CrashOptions{}); err != nil {
 		log.Printf("fastDictionary: crash output unavailable: %v", err)
 	}
 }
@@ -297,10 +362,15 @@ func main() {
 	}
 	cfg := a.store.Get()
 
-	if !elevatedTakeoverRequested() && !mygo.App.RequestSingleInstanceLock() {
+	takeover := elevatedTakeoverRequested()
+	locked := acquireSingleInstanceLock(takeover, mygo.App.RequestSingleInstanceLock, 5*time.Second, 100*time.Millisecond)
+	if !locked && !takeover {
 		return
 	}
 	setupLogging()
+	if takeover && !locked {
+		log.Printf("fastDictionary: elevated takeover could not acquire single-instance lock within 5s")
+	}
 	log.Printf("fastDictionary: build %s", buildStamp)
 	if migration != "" {
 		log.Print(migration)
@@ -315,6 +385,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 			a.isQuitting.Store(true)
+			a.flushOnBeforeQuit()
 		})
 
 		win := mygo.NewWindow(mygo.WindowOptions{

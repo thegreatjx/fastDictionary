@@ -16,6 +16,16 @@ func trayIcon() []byte {
 	return embeddedTrayIcon
 }
 
+func (a *app) closeTrayFlyout() {
+	a.mu.Lock()
+	flyout := a.trayFlyout
+	a.trayFlyout = nil
+	a.mu.Unlock()
+	if flyout != nil && !flyout.IsDestroyed() {
+		flyout.Close()
+	}
+}
+
 func (a *app) toggleTrayFlyout() {
 	a.mu.Lock()
 	existing := a.trayFlyout
@@ -74,9 +84,7 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 			ui.Text(c, "fast词典").Font(fontUI).FontSize(FontControl).
 				FontWeight(600).TextColor(at.Text).Grow(1)
 			if IconButton(c, t, iconGear, "设置").Clicked() {
-				if a.trayFlyout != nil {
-					a.trayFlyout.Close()
-				}
+				a.closeTrayFlyout()
 				a.showSettings()
 			}
 		})
@@ -92,9 +100,7 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 					FocusRingColor(at.AccentRing).OnSubmit(func() {
 					txt := strings.TrimSpace(a.trayInput)
 					if txt != "" {
-						if a.trayFlyout != nil {
-							a.trayFlyout.Close()
-						}
+						a.closeTrayFlyout()
 						a.openPopupAction(modeTranslate, txt)
 					}
 				})
@@ -117,18 +123,14 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 			vocab := SecondaryButton(c, t,
 				fmt.Sprintf("生词本 (%d)", GetVocabularyStore().Count()), iconBookmark).Grow(1)
 			if vocab.Clicked() {
-				if a.trayFlyout != nil {
-					a.trayFlyout.Close()
-				}
+				a.closeTrayFlyout()
 				a.showMainWindow("vocabulary")
 			}
 
 			snip := SecondaryButton(c, t, "截图翻译", iconScreenshot).Grow(1).
 				Tooltip("截屏识别并翻译 (" + cfg.HotkeyScreenshot + ")")
 			if snip.Clicked() {
-				if a.trayFlyout != nil {
-					a.trayFlyout.Close()
-				}
+				a.closeTrayFlyout()
 				a.TriggerScreenshotOCR()
 			}
 		})

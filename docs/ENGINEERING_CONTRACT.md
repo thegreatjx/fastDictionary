@@ -38,7 +38,7 @@
 go test -run 'TestGrammarPaletteContrastAcrossThemes|TestGrammarClauseWashHierarchy|TestGrammarDifficultyStaysNeutral|TestUIFilesHaveNoEmojiOrHardcodedColors' -count=1 .
 ```
 
-新增语义角色时必须同时补进 `theme_contract_test.go`，覆盖 4 套强调色 × 明暗。
+新增语义角色时必须同时补进 `theme_contract_test.go`，覆盖 4 套白昼强调色。
 
 ## C3 模型协议成对升级，宽容输入、严格输出
 
@@ -93,7 +93,7 @@ go test -run 'TestParseSentenceAnalysis|TestParseGrammar|TestEnsureDefaultAction
 
 - 任何界面改动都用 `scripts/ui-evidence.ps1`，不要手工拼 `--shot` 或复用用户配置。
 - 证据目录必须包含 `manifest.json`、`screenshot.png`、`control-tree.txt`；manifest 记录 commit、工作区是否干净、exe SHA256、配置、主题/强调色、窗口、时间。
-- 改 `theme.go` 或语义色时，至少跑浅色 + 深色；涉及强调色联动的组件跑 4 套强调色。
+- 改 `theme.go` 或语义色时，覆盖受影响的 4 套白昼强调色（v1.6.4 起已彻底移除暗色模式）。
 - 视觉判断用真实原生窗口；`ui.Tester` 只能证明结构/文本，不能证明像素、遮挡、输入区域和窗口圆角。
 - 控件状态用 `mygo-automation snapshot -i --full` 核对：`disabled`、`checked`、`selected`、`actions` 是否与预期一致。
 - 截图与 manifest 对不上（commit 不同、主题不同、exe 哈希不同）时，结论作废，不解释为“差不多”。
@@ -101,8 +101,8 @@ go test -run 'TestParseSentenceAnalysis|TestParseGrammar|TestEnsureDefaultAction
 **检查。**
 
 ```powershell
-.\scripts\ui-evidence.ps1 -View grammar -Theme light -Accent sky
-.\scripts\ui-evidence.ps1 -View grammar -Theme dark  -Accent mint
+.\scripts\ui-evidence.ps1 -View grammar -Accent sky
+.\scripts\ui-evidence.ps1 -View grammar -Accent mint
 ```
 
 详细步骤与 MyGo 限制见 `.claude/skills/fastdictionary-ui-verify/SKILL.md`。

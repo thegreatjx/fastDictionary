@@ -92,6 +92,16 @@ func (s *NotebookStore) load() {
 				log.Printf("fastDictionary: damaged notebook kept at %s", recovery)
 			}
 		}
+		if bak, bakErr := os.ReadFile(s.path + ".bak"); bakErr == nil && len(bak) > 0 {
+			bak = bytes.TrimPrefix(bak, []byte{0xEF, 0xBB, 0xBF})
+			var recovered []NotebookEntry
+			if err := json.Unmarshal(bak, &recovered); err == nil {
+				s.mu.Lock()
+				s.entries = recovered
+				s.mu.Unlock()
+				log.Printf("fastDictionary: recovered %d notebook entries from %s.bak", len(recovered), s.path)
+			}
+		}
 		return
 	}
 	s.mu.Lock()

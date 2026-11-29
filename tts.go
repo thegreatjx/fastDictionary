@@ -48,7 +48,7 @@ var (
 
 var edgeTTSFetchAuthFunc = edgeTTSFetchAuth
 
-var edgeTTSHTTP = &http.Client{Timeout: 15 * time.Second}
+var edgeTTSHTTP = &http.Client{Timeout: 15 * time.Second, Transport: sharedAppTransport}
 
 func edgeTTSSignature(now time.Time, requestID string) (string, error) {
 	key, err := base64.StdEncoding.DecodeString(edgeTTSSecretBase64)
