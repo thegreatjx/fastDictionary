@@ -1,5 +1,37 @@
 # 更新日志
 
+## 1.6.5 — 2026-11-29（安全加固 · Windows 系统代理 · ONNX 空闲回收 · 复习撤回与诊断工具）
+
+### 变更
+
+- **安全与 Windows 提权边界加固**：
+  - 将全部 13 处 `syscall.NewLazyDLL` 替换为 `golang.org/x/sys/windows.NewLazySystemDLL`，消除系统 DLL 搜索路径劫持风险。
+  - `indra_ocr.go` 移除 `os.Getwd()` 候选路径，并在正式构建或提权进程中禁用环境变量覆盖。
+  - `ai_client.go` 强制公网 AI 地址使用 `https://`（保留 `localhost` / 回环 / RFC1918 局域网 `http://` 兼容本地模型）。
+- **生命周期、PE 元数据与工程收口**：
+  - 修复提权重启绕过单实例锁与 800ms 热键竞态；提权失败在 UI 给出明确提示。
+  - `logging.go` 升级为带锁运行时日志轮转（`rotatingLogWriter`），`OnBeforeQuit` 补全 `flushOnBeforeQuit` 优雅落盘与钩子清理。
+  - 新增 `resources/app.rc` 并自动编译 `rsrc_windows_amd64.syso`，为 `fastDictionary.exe` 注入完整 `VS_VERSIONINFO`（版本号、产品名、公司名、描述）；`build.ps1` 从 `update.go` 读取单一版本号真相源并将签名时间戳改为 HTTPS；删除遗留 `builddev-preview.exe` 并同步清理文档中过时的暗色检查项。
+- **Windows 系统代理、性能与流式超时**：
+  - 新增 `proxy.go` / `proxy_windows.go` 支持「跟随系统（环境变量优先 + Windows 注册表 2 秒缓存热感知 + 兼容 `socks=` + `ProxyOverride`）/ 直连 / 自定义」，本机与局域网始终直连，全仓 6 个 HTTP 客户端统一接入 TLS 1.2+ 共享传输层。
+  - `indra_ocr.go` 新增 5 分钟空闲自动卸载 ONNX 会话释放后台常驻内存；`ai_client.go` 移除 120s 硬切改用响应头超时 + 45s 分块空闲超时。
+- **体验与稳定性细审收口**：
+  - `hook.go` 适配系统 `SM_CXDOUBLECLK`/`SM_CYDOUBLECLK` 解决高 DPI 双击容差过窄，并新增 `gestureSeq` 防连续手势并发竞态；`tray.go` 统一 `closeTrayFlyout` 锁保护。
+  - `vocabulary.go` / `notebook_store.go` 主文件损坏时自动从 `.bak` 恢复；桌面端与网页版导出全部原子写盘并补齐 RFC 4180 转义与 Excel 公式注入防护；`audio.go` 有道音频缓存加哈希去重并记录 SAPI 失败日志；`ai_vision.go` 解码前校验大图尺寸防 OOM；`update.go` 支持 SemVer 预发布比较。
+  - 生词复习新增单步撤回（`Ctrl+Z` /「撤回上一词」）；弹窗固定/刷新按钮补齐快捷键 Tooltip；翻译设置页新增「网络代理」与「一键连通性测速 + 代理出口透视」；关于页新增「导出脱敏诊断」。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build -tags mygo_nowebview ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`1000` 项测试及子测试通过，`10` 项跳过，`0` 失败（总耗时 `18.031s`）。
+- 原生界面截图：`build/ui-evidence/20261129-143104-settings-light-sky`（设置 → 翻译代理/测速）、`build/ui-evidence/20261129-143106-settings-light-sky`（设置 → 关于诊断），manifest 记录 e2e exe SHA256 `1DAE6E03F7FF4919…`、主题 `light / sky`。
+
+### 分发
+
+- 源码提交：`5fa05b1`
+- 包名：`fastDictionary-v2026.11.29-r2-win64.zip`（`27,701,546 bytes`；内含 `fastDictionary.exe` `17,396,736 bytes`）
+- SHA256：`44035DE11FA4BAB65631111D68E76CB803BC90CD3A238DEFA77DC3D2021D3CBE`
+
 ## 1.6.4 — 2026-11-29（全模块深度审计收口 · 暗底 OCR 优化 · TTS/音频/缓存/词库加固 · 截图与配置生命周期修复）
 
 ### 变更
