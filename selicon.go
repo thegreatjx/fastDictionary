@@ -844,7 +844,7 @@ func (a *app) capture() selection {
 }
 
 func (a *app) deliverSelection(sel selection, px, py int32) {
-	sel.Text = removeZeroWidthChars(sel.Text)
+	sel.Text = cleanCapturedSelectionText(sel.Text)
 	if why := selectionTextProblem(sel.Text); why != "" {
 		log.Printf("fastDictionary: selection unusable (%s)", why)
 		return
@@ -1014,6 +1014,32 @@ func (a *app) speakSelection(text string, us bool) {
 	PlaySpeechLang(text, a.speechLang(), us)
 }
 
+const (
+	moreMenuWidth  = 160
+	moreMenuHeight = 156
+)
+
+func (a *app) placeMoreMenuWindow(hwnd uintptr, x, y int) {
+	geom := a.chipTip.geomSnapshot()
+	var dpi int
+	if len(geom.displays) > 0 {
+		dpi = chipDPIForDIP(geom.displays, geom.primary, x, y)
+	} else {
+		dpi = monitorDPIAt(x, y)
+	}
+	px := int32((x*dpi + 48) / 96)
+	py := int32((y*dpi + 48) / 96)
+	w := int32((moreMenuWidth*dpi + 48) / 96)
+	h := int32((moreMenuHeight*dpi + 48) / 96)
+	const (
+		swpNoActivate = 0x0010
+		swpShowWindow = 0x0040
+		hwndTopmost   = ^uintptr(0)
+	)
+	procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(px), uintptr(py), uintptr(w), uintptr(h),
+		swpNoActivate|swpShowWindow)
+}
+
 func (a *app) toggleMoreFlyout() {
 	a.mu.Lock()
 	existing := a.moreFlyout
@@ -1023,7 +1049,7 @@ func (a *app) toggleMoreFlyout() {
 		a.moreFlyoutRect = ui.Rect{}
 	}
 	selWin := a.sel.win
-	anchor := a.moreBtnRect
+	chipX, chipY := a.sel.x, a.sel.y
 	a.mu.Unlock()
 	if existing != nil && !existing.IsDestroyed() {
 		existing.Close()
@@ -1033,58 +1059,63 @@ func (a *app) toggleMoreFlyout() {
 		return
 	}
 	a.hideChipTip()
-	if anchor.W <= 0 || anchor.H <= 0 {
-		pw := a.currentSelectionChipWidth()
-		anchor = ui.Rect{
-			X: float32(pw - chipPadH - chipButtonSize),
-			Y: chipPadV,
-			W: chipButtonSize,
-			H: chipButtonSize,
+
+	chipW := a.currentSelectionChipWidth()
+	mx := chipX + chipW - moreMenuWidth
+	my := chipY + selIconHeight + 6
+	geom := a.chipTip.geomSnapshot()
+	if len(geom.displays) > 0 || geom.primary.WorkArea.Width > 0 {
+		wa := workAreaAt(geom.displays, geom.primary, chipX, chipY)
+		if wa.Width > 0 && wa.Height > 0 {
+			if my+moreMenuHeight > wa.Y+wa.Height-4 {
+				my = chipY - moreMenuHeight - 6
+			}
+			if mx < wa.X+4 {
+				mx = wa.X + 4
+			}
+			if mx+moreMenuWidth > wa.X+wa.Width-4 {
+				mx = wa.X + wa.Width - moreMenuWidth - 4
+			}
 		}
 	}
-	flyout := mygo.NewFlyout(mygo.FlyoutOptions{
-		Parent: selWin,
-		Anchor: mygo.Rectangle{
-			X:      int(anchor.X),
-			Y:      int(anchor.Y),
-			Width:  int(anchor.W),
-			Height: int(anchor.H),
-		},
-		Placement:  mygo.PlacementBottomEnd,
-		Gap:        6,
-		Width:      168,
-		Height:     152,
-		FitContent: true,
-		MinWidth:   160,
-		MaxWidth:   200,
-		Focusable:  true,
-		Shadow:     true,
-		Content:    ui.View(safeView("more", a.moreFlyoutView)),
-	})
-	flyout.OnShow(func() {
-		x, y := flyout.Position()
-		w, h := flyout.Size()
-		a.mu.Lock()
-		if a.moreFlyout == flyout {
-			a.moreFlyoutRect = ui.Rect{X: float32(x), Y: float32(y), W: float32(w), H: float32(h)}
-			a.moreFlyoutShown = true
-		}
-		a.mu.Unlock()
-	})
-	flyout.OnClosed(func() {
-		a.mu.Lock()
-		if a.moreFlyout == flyout {
-			a.moreFlyout = nil
-			a.moreFlyoutShown = false
-			a.moreFlyoutRect = ui.Rect{}
-		}
-		a.mu.Unlock()
+
+	win := mygo.NewWindow(mygo.WindowOptions{
+		Title:         appTitle + " Menu",
+		Width:         moreMenuWidth,
+		Height:        moreMenuHeight,
+		Hidden:        true,
+		SkipTaskbar:   true,
+		AlwaysOnTop:   true,
+		Frameless:     true,
+		Transparent:   true,
+		Panel:         true,
+		DisableShadow: true,
+		DisableResize: true,
+		DisableMove:   true,
+		Content:       ui.View(safeView("more", a.moreFlyoutView)),
 	})
 	a.mu.Lock()
-	a.moreFlyout = flyout
-	a.moreFlyoutShown = false
-	a.moreFlyoutRect = ui.Rect{}
+	a.moreFlyout = win
+	a.moreFlyoutRect = ui.Rect{X: float32(mx), Y: float32(my), W: moreMenuWidth, H: moreMenuHeight}
+	a.moreFlyoutShown = true
 	a.mu.Unlock()
+
+	win.SetAlwaysOnTop(true)
+	win.ShowInactive()
+	mygo.RunOnMain(func() {
+		hwnd := win.NativeHandle()
+		if hwnd == 0 {
+			return
+		}
+		ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
+		want := ex | wsExNoActivate
+		if want != ex {
+			procSetWindowLongPtr.Call(hwnd, gwlExStyle, want)
+		}
+		clearChipFrame(hwnd)
+		a.placeMoreMenuWindow(hwnd, mx, my)
+	})
+	win.Update(func() {})
 }
 
 func (a *app) moreFlyoutView(c *ui.Context) {
@@ -1094,7 +1125,10 @@ func (a *app) moreFlyoutView(c *ui.Context) {
 	at := appTheme(t)
 
 	c.Root().Background(ui.Transparent)
-	box := ui.Column(c).FillWidth().Background(at.Surface).Padding(6).Gap(2)
+	box := ui.Column(c).Absolute().Left(0).Top(0).
+		Width(moreMenuWidth).Height(moreMenuHeight).
+		Radius(11).Background(chipSurface(t)).Border(1, chipBorderColor(t)).
+		Padding(5).Gap(2)
 	box.Children(func() {
 		if a.chipMenuItem(c, t, iconCopy, "复制选中文字", func() {
 			if text := a.selText(); strings.TrimSpace(text) != "" {
@@ -1130,7 +1164,7 @@ func (a *app) moreFlyoutView(c *ui.Context) {
 
 func (a *app) chipMenuItem(c *ui.Context, t *ui.Theme, icon *ui.SVG, label string, fn func()) bool {
 	at := appTheme(t)
-	item := ui.Button(c, "").FillWidth().Height(32).Padding(0, 8).Radius(RadiusSM).
+	item := ui.Button(c, "").FillWidth().Height(32).Padding(0, 8).Radius(7).
 		Label(label).Justify(ui.Start)
 	bg := ui.Transparent
 	fg := at.Text

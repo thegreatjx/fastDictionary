@@ -300,18 +300,6 @@ func aiModelsEndpoint(raw string, magpie bool) (string, error) {
 	return u.String(), nil
 }
 
-func isLocalOrPrivateHost(host string) bool {
-	h := strings.TrimSpace(host)
-	if h == "" {
-		return false
-	}
-	if strings.EqualFold(h, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
-}
-
 func aiBaseURL(raw string, magpie bool) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	lobefield "github.com/lobehub/lobe-mygo/pkg/field"
 )
 
 func (a *app) resetNotebookConfirmations() {
@@ -33,11 +34,10 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 				fmt.Sprintf("写作 (%d)", cWriting),
 			).OnChange(func() { a.resetNotebookViewState() })
 
-			ui.SearchField(c, &a.notebookSearchQuery).
-				Placeholder("搜索长难句、译文或写作笔记…").
-				Label("搜索句法笔记").
-				Height(HeightSearch).
-				FillWidth().
+			lobefield.SearchBar(c, &a.notebookSearchQuery, lobefield.SearchBarProps{
+				Placeholder: "搜索长难句、译文或写作笔记…",
+				ShortKey:    "mod+f",
+			}).Label("搜索句法笔记").FillWidth().
 				OnChange(func() { a.resetNotebookViewState() })
 
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {

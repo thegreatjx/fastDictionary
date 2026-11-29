@@ -54,6 +54,7 @@ func (a *app) stopAIPassLocked() {
 	a.aiBusy = false
 	a.aiRefining = false
 	a.aiRefineErr = ""
+	a.stopContextSenseLocked()
 }
 
 func (a *app) stopNotesLocked() {
@@ -85,6 +86,11 @@ func (a *app) translateTextWithReflow(text string, keepParagraphs bool) {
 	freshTrans := a.skipTransCache
 	a.skipTransCache = false
 	a.source, a.target, a.errText = text, "", ""
+	if isSentenceContextCandidate(text) {
+		a.lastSentenceContext = strings.TrimSpace(text)
+	}
+	matchedContext := matchingSentenceContext(text, a.lastSentenceContext)
+	a.contextSenseSentence = matchedContext
 	a.echoNote = ""
 	a.sourceExpanded = false
 	a.notesExpanded = false
@@ -140,6 +146,11 @@ func (a *app) translateTextWithReflow(text string, keepParagraphs bool) {
 		var gd *DictResult
 		if r.Err == nil && word && cfg.DictEnabled {
 			yd, gd = fetchWordDicts(ctx, text, from, to, "popup_actions.go")
+		} else if r.Err != nil && word && cfg.DictEnabled {
+			if off := lookupOfflineDict(text); off != nil {
+				yd = off
+				r = raceResult{Engine: "离线词典", Detected: "en"}
+			}
 		}
 
 		alt, usedAlt := raceResult{}, false
@@ -836,6 +847,20 @@ func (a *app) runAction(actionID string, text string) {
 				return
 			}
 			a.aiText = text
+			if actionID == "default-sentence-analysis" {
+				if backbone, trans := extractPartialGrammarPreview(text); backbone != "" || trans != "" {
+					if a.grammarResult == nil {
+						a.grammarResult = &SentenceAnalysisResult{}
+					}
+					if backbone != "" {
+						a.grammarResult.BackboneSummary = backbone
+					}
+					if trans != "" {
+						a.grammarResult.Translation = trans
+					}
+					a.grammarResultPrefill = true
+				}
+			}
 			a.mu.Unlock()
 			if win != nil {
 				win.Update(func() {})

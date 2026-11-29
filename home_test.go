@@ -22,7 +22,7 @@ func TestHomeReadyStateKeepsTheInputAndAIHint(t *testing.T) {
 	texts := strings.Join(renderHome(t, a), "")
 	for _, want := range []string{
 		"查词与翻译",
-		"支持自动检测语种",
+		"自动检测",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("首页空态缺少 %q，实际渲染 %q", want, texts)

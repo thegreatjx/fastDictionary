@@ -122,13 +122,47 @@ func removeZeroWidthChars(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		switch r {
-		case '\u200B', '\u200C', '\u200D', '\uFEFF':
+		case '\u200B', '\u200C', '\u200D', '\u2060', '\uFEFF', '\uFFFC', '\u00AD':
 			continue
 		default:
 			b.WriteRune(r)
 		}
 	}
 	return b.String()
+}
+
+func cleanCapturedSelectionText(s string) string {
+	if s == "" {
+		return ""
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	lines := strings.Split(s, "\n")
+	out := make([]string, 0, len(lines))
+	prevBlank := false
+	for _, line := range lines {
+		hadObj := strings.ContainsRune(line, '\uFFFC')
+		cleaned := removeZeroWidthChars(line)
+		if hadObj {
+			cleaned = strings.Join(strings.Fields(cleaned), " ")
+		} else {
+			cleaned = strings.TrimRight(cleaned, " \t")
+		}
+		if strings.TrimSpace(cleaned) == "" {
+			if hadObj || len(out) == 0 || prevBlank {
+				continue
+			}
+			out = append(out, "")
+			prevBlank = true
+			continue
+		}
+		out = append(out, cleaned)
+		prevBlank = false
+	}
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 func flattenTranslation(s string) string {

@@ -1,4 +1,4 @@
-package main
+package ocr
 
 import (
 	"math"
@@ -14,12 +14,12 @@ const (
 	detMinArea       = 2
 )
 
-func detPageToInput(page grayImage) ([]float32, int, int, float64) {
+func DetPageToInput(page GrayImage) ([]float32, int, int, float64) {
 	scale := float64(detLongSide) / float64(maxInt(page.H, page.W))
 	nh := maxInt(1, int(math.Round(float64(page.H)*scale)))
 	nw := maxInt(1, int(math.Round(float64(page.W)*scale)))
-	small := resizeGray(page, nw, nh)
-	dark, _, med, _, ok := lineGrayStats(small, lineBox{X0: 0, Y0: 0, X1: float64(nw - 1), Y1: float64(nh - 1)})
+	small := ResizeGray(page, nw, nh)
+	dark, _, med, _, ok := LineGrayStats(small, LineBox{X0: 0, Y0: 0, X1: float64(nw - 1), Y1: float64(nh - 1)})
 	bg := float32(0)
 	invScale := float32(1)
 	if dark && ok && med > 0 && med < 180 {
@@ -50,7 +50,7 @@ func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 	return ink, ph, pw, scale
 }
 
-func detDecode(out []float32, h, w int, scale float64) []lineBox {
+func DetDecode(out []float32, h, w int, scale float64) []LineBox {
 	if len(out) < 3*h*w {
 		return nil
 	}
@@ -64,7 +64,7 @@ func detDecode(out []float32, h, w int, scale float64) []lineBox {
 	}
 
 	comps := connectedComponents4(mask, h, w)
-	boxes := make([]lineBox, 0, len(comps))
+	boxes := make([]LineBox, 0, len(comps))
 	for _, c := range comps {
 		if c.area < detMinArea {
 			continue
@@ -88,7 +88,7 @@ func detDecode(out []float32, h, w int, scale float64) []lineBox {
 		x0 := float64(c.minX*detOutStride) - ex
 		x1 := float64((c.maxX+1)*detOutStride) + ex
 
-		boxes = append(boxes, lineBox{
+		boxes = append(boxes, LineBox{
 			X0: x0 / scale, Y0: y0 / scale,
 			X1: x1 / scale, Y1: y1 / scale,
 			Score: sumProb / n,
@@ -170,7 +170,7 @@ func connectedComponents4(mask []bool, h, w int) []component {
 	return comps
 }
 
-func sortBoxesByY(boxes []lineBox) {
+func SortBoxesByY(boxes []LineBox) {
 	if len(boxes) < 2 {
 		return
 	}
@@ -185,7 +185,7 @@ func sortBoxesByY(boxes []lineBox) {
 
 	type visualRow struct {
 		y0, y1 float64
-		items  []lineBox
+		items  []LineBox
 	}
 	var rows []visualRow
 	for _, b := range boxes {
@@ -204,7 +204,7 @@ func sortBoxesByY(boxes []lineBox) {
 			}
 		}
 		if !placed {
-			rows = append(rows, visualRow{y0: b.Y0, y1: b.Y1, items: []lineBox{b}})
+			rows = append(rows, visualRow{y0: b.Y0, y1: b.Y1, items: []LineBox{b}})
 		}
 	}
 
@@ -225,4 +225,37 @@ func sortBoxesByY(boxes []lineBox) {
 			idx++
 		}
 	}
+}
+
+func DropNestedBoxes(boxes []LineBox) []LineBox {
+	if len(boxes) < 2 {
+		return boxes
+	}
+	keep := make([]LineBox, 0, len(boxes))
+	for i, b := range boxes {
+		covered := false
+		for j, other := range boxes {
+			if i == j {
+				continue
+			}
+			bigger := (other.X1-other.X0)*(other.Y1-other.Y0) > (b.X1-b.X0)*(b.Y1-b.Y0)
+			if !bigger {
+				continue
+			}
+			ox := math.Min(b.X1, other.X1) - math.Max(b.X0, other.X0)
+			oy := math.Min(b.Y1, other.Y1) - math.Max(b.Y0, other.Y0)
+			if ox <= 0 || oy <= 0 {
+				continue
+			}
+			area := (b.X1 - b.X0) * (b.Y1 - b.Y0)
+			if area > 0 && (ox*oy)/area > 0.6 {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			keep = append(keep, b)
+		}
+	}
+	return keep
 }

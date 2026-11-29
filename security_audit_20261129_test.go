@@ -8,22 +8,32 @@ import (
 )
 
 func TestNoUnsafeLazyDLL(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
+	err := filepath.WalkDir(".", func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		data, err := os.ReadFile(name)
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "build", "docs", "indra-models", "resources", "scripts", "testdata":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		if strings.Contains(string(data), "syscall.NewLazyDLL(") {
-			t.Errorf("%s uses syscall.NewLazyDLL; use golang.org/x/sys/windows.NewLazySystemDLL instead", name)
+			t.Errorf("%s uses syscall.NewLazyDLL; use golang.org/x/sys/windows.NewLazySystemDLL instead", path)
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -2,8 +2,11 @@ package main
 
 import (
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui"
+	lobetheme "github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
 const (
@@ -128,6 +131,11 @@ var accentChoices = []accentChoice{
 		Light: ui.Hex("#B5492B"), LightHover: ui.Hex("#993A20"), LightPress: ui.Hex("#7D2D17"),
 		LightSoft: ui.Hex("#FDF3F0"), LightSoftBorder: ui.Hex("#F2CEC2"),
 	},
+	{
+		Value: "paper", Label: "暖纸",
+		Light: ui.Hex("#8B5A2B"), LightHover: ui.Hex("#734820"), LightPress: ui.Hex("#5B3818"),
+		LightSoft: ui.Hex("#F5EFE6"), LightSoftBorder: ui.Hex("#DECBB2"),
+	},
 }
 
 func accentThemeChoice(value string) accentChoice {
@@ -138,6 +146,8 @@ func accentThemeChoice(value string) accentChoice {
 		return accentChoices[2]
 	case "coral":
 		return accentChoices[3]
+	case "paper":
+		return accentChoices[4]
 	case "sky", "slate", "indigo", "graphite", "":
 		return accentChoices[0]
 	}
@@ -179,21 +189,45 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
+	canvas := ui.Hex("#F4F6FA")
+	surface := ui.Hex("#FFFFFF")
+	surfaceHover := ui.Hex("#F1F5F9")
+	surfacePress := ui.Hex("#E2E8F0")
+	text := ui.Hex("#0B1220")
+	textSec := ui.Hex("#475569")
+	textMuted := ui.Hex("#5A6B82")
+	borderSubtle := ui.Hex("#E4E9F2")
+	borderCtrl := ui.Hex("#D3DCE8")
+	borderHover := ui.Hex("#B8C6D9")
+	borderWindow := ui.Hex("#DCE3EE")
+	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
+		canvas = ui.Hex("#F3EDE2")
+		surface = ui.Hex("#FAF7F0")
+		surfaceHover = ui.Hex("#EFE8DB")
+		surfacePress = ui.Hex("#E4DAC8")
+		text = ui.Hex("#1F1D1A")
+		textSec = ui.Hex("#4A433B")
+		textMuted = ui.Hex("#5C5349")
+		borderSubtle = ui.Hex("#E4DACA")
+		borderCtrl = ui.Hex("#D5C7B2")
+		borderHover = ui.Hex("#BEA98E")
+		borderWindow = ui.Hex("#DFD4C2")
+	}
 	return AppTheme{
-		Canvas:        ui.Hex("#F4F6FA"),
-		Surface:       ui.Hex("#FFFFFF"),
+		Canvas:        canvas,
+		Surface:       surface,
 		SurfaceSubtle: soft,
-		SurfaceElev:   ui.Hex("#FFFFFF"),
-		SurfaceHover:  ui.Hex("#F1F5F9"),
-		SurfacePress:  ui.Hex("#E2E8F0"),
-		Text:          ui.Hex("#0B1220"),
-		TextSec:       ui.Hex("#475569"),
-		TextMuted:     ui.Hex("#5A6B82"),
+		SurfaceElev:   surface,
+		SurfaceHover:  surfaceHover,
+		SurfacePress:  surfacePress,
+		Text:          text,
+		TextSec:       textSec,
+		TextMuted:     textMuted,
 		TextDisabled:  ui.RGBA(11, 18, 32, 0.34),
-		BorderSubtle:  ui.Hex("#E4E9F2"),
-		BorderCtrl:    ui.Hex("#D3DCE8"),
-		BorderHover:   ui.Hex("#B8C6D9"),
-		BorderWindow:  ui.Hex("#DCE3EE"),
+		BorderSubtle:  borderSubtle,
+		BorderCtrl:    borderCtrl,
+		BorderHover:   borderHover,
+		BorderWindow:  borderWindow,
 		Accent:        accent,
 		AccentHover:   accentHoverFor(accent),
 		AccentPress:   accentPressFor(accent),
@@ -219,46 +253,87 @@ func appTheme(t *ui.Theme) AppTheme {
 	return newAppTheme(t.Accent)
 }
 
-func applyTheme(c *ui.Context, accentTheme string) {
-	curr := c.Theme()
-	t := *curr
-	accent := accentForTheme(accentTheme)
-	at := newAppTheme(accent)
+func lobeThemeConfig(at AppTheme) *lobetheme.Config {
+	lt := *lobetheme.Light()
+	lt.BgBase = at.Surface
+	lt.BgContainer = at.Surface
+	lt.BgContainerSecondary = at.SurfaceHover
+	lt.BgElevated = at.SurfaceElev
+	lt.BgLayout = at.Canvas
+	lt.Border = at.BorderCtrl
+	lt.BorderSecondary = at.BorderSubtle
+	lt.Split = at.BorderSubtle
+	lt.Primary = at.Accent
+	lt.PrimaryHover = at.AccentHover
+	lt.PrimaryActive = at.AccentPress
+	lt.PrimaryForeground = at.AccentText
+	lt.PrimaryBg = at.AccentSoft
+	lt.PrimaryBorder = at.AccentRing
+	lt.PrimaryText = at.Accent
+	lt.Text = at.Text
+	lt.TextHeading = at.Text
+	lt.TextSecondary = at.TextSec
+	lt.TextTertiary = at.TextMuted
+	lt.TextDescription = at.TextSec
+	lt.TextPlaceholder = at.TextMuted
+	lt.TextDisabled = at.TextDisabled
+	lt.Error = at.Danger
+	lt.Success = at.Success
+	lt.Warning = at.Warning
+	lt.BorderRadius = RadiusTrack
+	lt.BorderRadiusSM = RadiusSM
+	lt.BorderRadiusXS = RadiusXS
+	lt.ControlHeight = HeightControl
+	lt.ControlHeightSM = HeightCompact
+	lt.FontSize = FontControl
+	return lobetheme.NewConfig(lt, lt)
+}
 
-	t.Dark = false
-	t.Background = at.Canvas
-	t.Surface = at.Surface
-	t.SurfaceHover = at.SurfaceHover
-	t.SurfacePressed = at.SurfacePress
-	t.Border = at.BorderCtrl
-	t.Text = at.Text
-	t.TextMuted = at.TextMuted
-	t.Accent = at.Accent
-	t.AccentHover = at.AccentHover
-	t.AccentPressed = at.AccentPress
-	t.AccentText = at.AccentText
-	t.Selection = at.AccentSoft
-	t.Focus = at.Accent
-	t.Danger = at.Danger
-	t.Warning = at.Warning
-	t.Success = at.Success
-	t.Scrollbar = at.BorderCtrl.Alpha(0.6)
-	t.Radius = RadiusSM
-	t.Spacing = Space1
-	t.Font = fontUI
-	t.FontSize = FontControl
-	if curr.Dark == t.Dark && curr.Background == t.Background && curr.Surface == t.Surface &&
-		curr.SurfaceHover == t.SurfaceHover && curr.SurfacePressed == t.SurfacePressed &&
-		curr.Border == t.Border && curr.Text == t.Text && curr.TextMuted == t.TextMuted &&
-		curr.Accent == t.Accent && curr.AccentHover == t.AccentHover &&
-		curr.AccentPressed == t.AccentPressed && curr.AccentText == t.AccentText &&
-		curr.Selection == t.Selection && curr.Focus == t.Focus && curr.Danger == t.Danger &&
-		curr.Warning == t.Warning && curr.Success == t.Success && curr.Scrollbar == t.Scrollbar &&
-		curr.Radius == t.Radius && curr.Spacing == t.Spacing && curr.Font == t.Font &&
-		curr.FontSize == t.FontSize {
-		return
+var (
+	themeCacheMu sync.Mutex
+	themeCache   = map[ui.Color]*ui.Theme{}
+)
+
+func cachedUITheme(accent ui.Color) *ui.Theme {
+	themeCacheMu.Lock()
+	defer themeCacheMu.Unlock()
+	if th, ok := themeCache[accent]; ok {
+		return th
 	}
-	c.SetTheme(&t)
+	at := newAppTheme(accent)
+	cfg := lobeThemeConfig(at)
+	th := cfg.Theme(false)
+	th.Dark = false
+	th.Background = at.Canvas
+	th.Surface = at.Surface
+	th.SurfaceHover = at.SurfaceHover
+	th.SurfacePressed = at.SurfacePress
+	th.Border = at.BorderCtrl
+	th.Text = at.Text
+	th.TextMuted = at.TextMuted
+	th.Accent = at.Accent
+	th.AccentHover = at.AccentHover
+	th.AccentPressed = at.AccentPress
+	th.AccentText = at.AccentText
+	th.Selection = at.AccentSoft
+	th.Focus = at.Accent
+	th.Danger = at.Danger
+	th.Warning = at.Warning
+	th.Success = at.Success
+	th.Scrollbar = at.BorderCtrl.Alpha(0.6)
+	th.Radius = RadiusSM
+	th.Spacing = Space1
+	th.Font = fontUI
+	th.FontSize = FontControl
+	themeCache[accent] = th
+	return th
+}
+
+func applyTheme(c *ui.Context, accentTheme string) {
+	th := cachedUITheme(accentForTheme(accentTheme))
+	if c.Theme() != th {
+		c.SetTheme(th)
+	}
 }
 
 func HelperText(c *ui.Context, t *ui.Theme, text string) ui.Element {
@@ -563,28 +638,80 @@ func SegmentedControlCompact(c *ui.Context, selected *int, labels ...string) ui.
 
 func segmentedControlWithHeight(c *ui.Context, selected *int, height float32, labels ...string) ui.Element {
 	at := appTheme(c.Theme())
-	pad := float32(3)
+	n := len(labels)
+	pad := float32(2)
+	segH := height - pad*2
+	hPad := Space3
+	minSegW := float32(44)
 	if height <= HeightCompact {
-		pad = 2
+		hPad = Space2 + 2
+		minSegW = 36
 	}
-	segH := height - 2 - pad*2
-	parts := ui.SegmentedBase(c, selected, len(labels))
-	track := parts.Track.Height(height).Radius(RadiusTrack).Padding(pad).Gap(2).
+	widths := make([]float32, n)
+	offsets := make([]float32, n)
+	var total float32
+	for i, label := range labels {
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: fontUI, Size: FontControl, Weight: 600})
+		segW := w + hPad*2
+		if segW < minSegW {
+			segW = minSegW
+		}
+		offsets[i] = total
+		widths[i] = segW
+		total += segW
+	}
+	sel := *selected
+	if sel < 0 {
+		sel = 0
+	}
+	if n > 0 && sel >= n {
+		sel = n - 1
+	}
+	parts := ui.SegmentedBase(c, selected, n)
+	trackBg := at.Text.Alpha(0.055)
+	dividerCol := at.Text.Alpha(0.11)
+	pressBg := at.Text.Alpha(0.08)
+	pillCol := at.Surface
+	pillRadius := RadiusSM
+	var pillX, pillW float32
+	if n > 0 {
+		anim := ui.Animation{Spring: ui.SpringOptions{Duration: 170 * time.Millisecond, Bounce: 0.04}}
+		pillX = parts.Track.AnimateTo("seg_x", offsets[sel], anim)
+		pillW = parts.Track.AnimateTo("seg_w", widths[sel], anim)
+	}
+	track := parts.Track.Height(height).Radius(RadiusTrack).Padding(pad).
 		AlignItems(ui.Center).AlignSelf(ui.Start).Shrink(0).
-		Background(at.SurfaceHover).Border(1, at.BorderSubtle)
+		Background(trackBg).Draw(func(p *ui.Painter, r ui.Rect) {
+		if n == 0 {
+			return
+		}
+		for i := 1; i < n; i++ {
+			x := offsets[i]
+			if x >= pillX-2 && x <= pillX+pillW+2 {
+				continue
+			}
+			p.Fill(ui.Rect{X: r.X + pad + x - 0.5, Y: r.Y + 6, W: 1, H: r.H - 12}, dividerCol, 0)
+		}
+		pill := ui.Rect{X: r.X + pad + pillX, Y: r.Y + pad, W: pillW, H: r.H - pad*2}
+		p.Shadow(pill, pillRadius, 0, 0.5, 1, 0, ui.RGBA(0, 0, 0, 0.16))
+		p.Shadow(pill, pillRadius, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.06))
+		p.Fill(pill, pillCol, pillRadius)
+	})
 	track.Children(func() {
 		for i, label := range labels {
-			seg := parts.Segment(i).Height(segH).Radius(RadiusSM).
-				Padding(0, Space3).Center().Shrink(0)
-			if height <= HeightCompact {
-				seg.Padding(0, Space2+2)
-			}
+			seg := parts.Segment(i).Width(widths[i]).Height(segH).Radius(pillRadius).
+				Center().Shrink(0)
+			active := i == sel
 			ink := at.TextSec
 			weight := 500
-			if i == *selected {
-				ink = at.Accent
+			if active {
+				ink = at.Text
 				weight = 600
-				seg.Background(at.AccentSoft).Border(1, at.AccentRing)
+			} else if seg.Pressed() {
+				seg.Background(pressBg)
+				ink = at.Text
+			} else if seg.Hovered() {
+				ink = at.Text
 			}
 			seg.TextColor(ink)
 			seg.Children(func() {

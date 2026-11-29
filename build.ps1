@@ -363,6 +363,9 @@ if ($Package) {
     if (Test-Path (Join-Path $PSScriptRoot 'indra-models')) {
         Copy-Item (Join-Path $PSScriptRoot 'indra-models') (Join-Path $targetPkgDir 'indra-models') -Recurse -Force
     }
+    if (Test-Path (Join-Path $PSScriptRoot 'dict')) {
+        Copy-Item (Join-Path $PSScriptRoot 'dict') (Join-Path $targetPkgDir 'dict') -Recurse -Force
+    }
     
     if (Test-Path (Join-Path $PSScriptRoot 'resources')) {
         Copy-Item (Join-Path $PSScriptRoot 'resources') (Join-Path $targetPkgDir 'resources') -Recurse -Force

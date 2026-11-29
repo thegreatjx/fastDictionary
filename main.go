@@ -101,11 +101,12 @@ func (a *app) trayMenu() *mygo.Menu {
 func (a *app) flushOnBeforeQuit() {
 	a.mu.Lock()
 	cancels := []context.CancelFunc{
-		a.aiCancel, a.aiRefineCancel, a.ocrCancel, a.notesCancel,
+		a.aiCancel, a.aiRefineCancel, a.contextSenseCancel, a.ocrCancel, a.notesCancel,
 		a.home.aiCancel, a.home.aiRefineCancel,
 	}
 	a.aiCancel = nil
 	a.aiRefineCancel = nil
+	a.contextSenseCancel = nil
 	a.ocrCancel = nil
 	a.notesCancel = nil
 	a.home.aiCancel = nil
@@ -137,11 +138,12 @@ func (a *app) quitApp() {
 
 	a.mu.Lock()
 	cancels := []context.CancelFunc{
-		a.aiCancel, a.aiRefineCancel, a.ocrCancel, a.notesCancel,
+		a.aiCancel, a.aiRefineCancel, a.contextSenseCancel, a.ocrCancel, a.notesCancel,
 		a.home.aiCancel, a.home.aiRefineCancel,
 	}
 	a.aiCancel = nil
 	a.aiRefineCancel = nil
+	a.contextSenseCancel = nil
 	a.ocrCancel = nil
 	a.notesCancel = nil
 	a.home.aiCancel = nil

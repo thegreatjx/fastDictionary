@@ -152,6 +152,8 @@ func redactConfigForDiagnostics(cfg Config) map[string]any {
 	clone.AIKey = ""
 	clone.AIKeyEnc = ""
 	clone.AIKeyEncByProvider = nil
+	clone.TTSKey = ""
+	clone.TTSKeyEnc = ""
 	raw, err := json.Marshal(clone)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
@@ -162,7 +164,9 @@ func redactConfigForDiagnostics(cfg Config) map[string]any {
 	}
 	delete(out, "ai_key_enc")
 	delete(out, "ai_key_enc_by_provider")
+	delete(out, "tts_key_enc")
 	out["has_ai_key"] = normalizeAPIKey(cfg.AIKey) != "" || cfg.AIKeyEnc != ""
+	out["has_tts_key"] = normalizeAPIKey(cfg.TTSKey) != "" || cfg.TTSKeyEnc != ""
 	return out
 }
 

@@ -790,5 +790,8 @@ func fetchWordDicts(ctx context.Context, text, from, to, caller string) (*Youdao
 		gd, _ = GoogleDict(ctx, text, from, to)
 	}()
 	wg.Wait()
+	if yd == nil && gd == nil {
+		yd = lookupOfflineDict(text)
+	}
 	return yd, gd
 }

@@ -142,6 +142,7 @@ type app struct {
 	win            *mygo.Window
 	cfgWin         *mygo.Window
 	mainWinVisible bool
+	sourceHWND     uintptr
 	tray           *mygo.Tray
 	trayFlyout     *mygo.Window
 	isQuitting     atomic.Bool
@@ -169,6 +170,13 @@ type app struct {
 	aiRefineCancel       context.CancelFunc
 	aiRefining           bool
 	aiRefineErr          string
+	lastSentenceContext  string
+	contextSense         string
+	contextSenseBusy     bool
+	contextSenseErr      string
+	contextSenseSentence string
+	contextSenseGen      requestToken
+	contextSenseCancel   context.CancelFunc
 	translateGen         requestToken
 	inputText            string
 	inputTargetMode      popupMode
@@ -261,6 +269,10 @@ type snapshot struct {
 	grammarResultPrefill bool
 	aiRefining           bool
 	aiRefineErr          string
+	contextSense         string
+	contextSenseBusy     bool
+	contextSenseErr      string
+	contextSenseSentence string
 	activeActionID       string
 	dictResult           *DictionaryResult
 	writingResult        *ImproveWritingResult
@@ -273,6 +285,7 @@ type snapshot struct {
 	notesSaved           bool
 	grammarSaved         bool
 	writingSaved         bool
+	canReplaceInPlace    bool
 	isScreenshotMode     bool
 	snipBitmap           *ui.Bitmap
 	sourceExpanded       bool
@@ -339,7 +352,8 @@ func (a *app) snap() snapshot {
 		detected: a.detected, errText: a.errText, echoNote: a.echoNote, notice: a.notice, busy: a.busy, elapsed: a.elapsed,
 		dict: a.dict, gdict: a.gdict, aiText: a.aiText, aiBusy: a.aiBusy,
 		inputText: a.inputText, inputTargetMode: a.inputTargetMode, isWord: isWord(a.source), pinned: a.pinned, notes: notes, notesBusy: a.notesBusy, onlyTrunk: a.onlyTrunk, grammarResult: a.grammarResult, grammarResultPrefill: a.grammarResultPrefill, aiRefining: a.aiRefining, aiRefineErr: a.aiRefineErr,
-		activeActionID: a.activeActionID, dictResult: a.dictResult, writingResult: a.writingResult, actionSavedMsg: actionSavedMsg, saveErr: a.saveErr, savedDictTerm: a.savedDictTerm, copiedMsg: copiedMsg, showSlashes: a.showSlashes, showTree: a.showTree, notesSaved: a.notesSaved, grammarSaved: a.grammarSaved, writingSaved: a.writingSaved,
+		contextSense: a.contextSense, contextSenseBusy: a.contextSenseBusy, contextSenseErr: a.contextSenseErr, contextSenseSentence: a.contextSenseSentence,
+		activeActionID: a.activeActionID, dictResult: a.dictResult, writingResult: a.writingResult, actionSavedMsg: actionSavedMsg, saveErr: a.saveErr, savedDictTerm: a.savedDictTerm, copiedMsg: copiedMsg, showSlashes: a.showSlashes, showTree: a.showTree, notesSaved: a.notesSaved, grammarSaved: a.grammarSaved, writingSaved: a.writingSaved, canReplaceInPlace: a.sourceHWND != 0,
 		isScreenshotMode: a.isScreenshotMode, snipBitmap: a.snipBitmap, sourceExpanded: a.sourceExpanded,
 		snipExpanded: a.snipExpanded, notesExpanded: a.notesExpanded, ocrBusy: a.ocrBusy, ocrError: a.ocrError, ocrText: a.ocrText,
 		ocrCompare: a.ocrCompare, ocrExpanded: a.ocrExpanded, popupW: a.popupW,
@@ -522,7 +536,26 @@ func (a *app) resetScreenshotPinLocked() {
 	}
 }
 
+func (a *app) replaceSelectionWithText(text string) {
+	a.mu.Lock()
+	hwnd := a.sourceHWND
+	win := a.win
+	a.mu.Unlock()
+	if hwnd == 0 || strings.TrimSpace(text) == "" {
+		a.copyToClipboard(text)
+		return
+	}
+	if win != nil && !win.IsDestroyed() {
+		win.Hide()
+	}
+	go func() {
+		defer recoverLog("popup.go:replaceSelectionWithText")
+		replaceSelectionFunc(hwnd, text)
+	}()
+}
+
 func (a *app) openPopupAction(m popupMode, text string) {
+	extHWND := externalForegroundWindow()
 	a.stopScreenshotOCR()
 	cfg := a.store.Get()
 	raw := text
@@ -553,6 +586,9 @@ func (a *app) openPopupAction(m popupMode, text string) {
 
 	nb := GetNotebookStore()
 	a.mu.Lock()
+	if extHWND != 0 {
+		a.sourceHWND = extHWND
+	}
 	a.userResized = false
 	a.autofit.reset()
 	a.stopAIPassLocked()
@@ -609,6 +645,7 @@ func (a *app) openPopupAction(m popupMode, text string) {
 }
 
 func (a *app) openPopupWithText(m popupMode, text string) {
+	extHWND := externalForegroundWindow()
 	a.stopScreenshotOCR()
 	cfg := a.store.Get()
 	raw := text
@@ -635,6 +672,9 @@ func (a *app) openPopupWithText(m popupMode, text string) {
 
 	nb := GetNotebookStore()
 	a.mu.Lock()
+	if extHWND != 0 {
+		a.sourceHWND = extHWND
+	}
 	a.userResized = false
 	a.autofit.reset()
 	a.stopAIPassLocked()

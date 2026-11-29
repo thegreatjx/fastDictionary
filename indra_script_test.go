@@ -46,26 +46,26 @@ func TestPreferCJKRecognizer(t *testing.T) {
 }
 
 func TestIndraScriptSelectionIsTyped(t *testing.T) {
-	src := readSourceFile(t, "indra_ocr.go")
-	if !containsText(src, "func (e *indraEngine) classifyScript(page grayImage, box lineBox) scriptKind {") {
-		t.Fatalf("classifyScript should return scriptKind, keeping the script group a named type")
+	src := readSourceFile(t, "internal/ocr/indra.go")
+	if !containsText(src, "func (e *IndraEngine) classifyScript(page GrayImage, box LineBox) ScriptKind {") {
+		t.Fatalf("classifyScript should return ScriptKind, keeping the script group a named type")
 	}
-	if !containsText(src, "preferCJKRecognizer(e.classifyScript(page, box), box.Y1-box.Y0)") {
-		t.Fatalf("readLine should ask preferCJKRecognizer which recognizer to use")
+	if !containsText(src, "PreferCJKRecognizer(e.classifyScript(page, box), box.Y1-box.Y0)") {
+		t.Fatalf("readLine should ask PreferCJKRecognizer which recognizer to use")
 	}
 	if n := countOccurrences(src, "lineLooksCJK"); n != 0 {
 		t.Fatalf("the unused ink-ratio heuristic should be gone, found %d references", n)
 	}
-	script := readSourceFile(t, "indra_script.go")
-	if !containsText(script, "type scriptKind int") {
-		t.Fatalf("scriptKind should be declared as its own type")
+	script := readSourceFile(t, "internal/ocr/script.go")
+	if !containsText(script, "type ScriptKind int") {
+		t.Fatalf("ScriptKind should be declared as its own type")
 	}
 }
 
 func TestIndraStatusReportsLatinPrerequisites(t *testing.T) {
-	src := readSourceFile(t, "indra_ocr.go")
-	body := sourceFuncBody(t, src, "func indraStatus() string {")
+	src := readSourceFile(t, "internal/ocr/indra.go")
+	body := sourceFuncBody(t, src, "func (e *IndraEngine) Status() string {")
 	if !containsText(body, "e.recLatin == nil || e.script == nil || len(e.vocabLatin) == 0") {
-		t.Fatalf("indraStatus must require recLatin, script and vocabLatin together, otherwise it promises a Latin mode readLine never uses")
+		t.Fatalf("Status must require recLatin, script and vocabLatin together, otherwise it promises a Latin mode readLine never uses")
 	}
 }

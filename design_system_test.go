@@ -173,30 +173,7 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 	tt := ui.NewTester(a.settingsView, 920, 660)
 	tt.Frame()
 
-	for _, group := range []string{"工作台", "偏好设置", "AI 能力"} {
-		if !tt.HasText(group) {
-			t.Errorf("侧栏缺少分组 %q", group)
-		}
-	}
-
-	tall, ok := tt.Find("关于")
-	if !ok || tall.H == 0 || tall.Y+tall.H > 660 {
-		t.Errorf("默认窗口下侧栏最后一项被裁切：ok=%v rect=%+v", ok, tall)
-	}
-	if a.navScroll.MaxY > 0 {
-		t.Errorf("默认窗口下侧栏仍需要滚动（MaxY=%v）", a.navScroll.MaxY)
-	}
-
-	small := ui.NewTester(a.settingsView, 740, 500)
-	small.Frame()
-	if !small.HasText("关于") {
-		t.Error("最小高度下侧栏丢了最后一个入口")
-	}
-	if a.navScroll.MaxY <= 0 {
-		t.Errorf("最小高度下侧栏没有可滚动余量（MaxY=%v），超出的入口无法到达", a.navScroll.MaxY)
-	}
-
-	labels := []string{"查词翻译", "生词本", "句法笔记", "通用", "快捷键", "划词", "翻译", "词典与发音", "AI 精翻", "AI 指令", "关于"}
+	labels := []string{"查词翻译", "生词本", "句法笔记", "偏好设置"}
 	var wantX float32
 	for i, label := range labels {
 		r, ok := tt.Find(label)
@@ -209,6 +186,12 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 		}
 		if diff := r.X - wantX; diff < -0.5 || diff > 0.5 {
 			t.Errorf("导航文本 %q 左缘 x=%v，应为 %v", label, r.X, wantX)
+		}
+	}
+
+	for _, tab := range []string{"通用", "快捷键", "划词", "翻译", "词典", "AI 精翻", "AI 指令", "关于"} {
+		if !tt.HasText(tab) {
+			t.Errorf("偏好设置顶部缺少横向标签 %q", tab)
 		}
 	}
 }

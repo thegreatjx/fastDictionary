@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"strings"
 
@@ -58,7 +59,11 @@ func (a *app) popupView(c *ui.Context) {
 	} else if c.Shortcut(ui.Ctrl, ui.Key2) || c.Shortcut(ui.Alt, ui.Key2) {
 		a.switchPopupModeByOpts(modeOpts, 1)
 	} else if c.Shortcut(ui.Ctrl, ui.Key3) || c.Shortcut(ui.Alt, ui.Key3) {
-		a.switchPopupModeByOpts(modeOpts, 2)
+		if len(modeOpts) > 2 {
+			a.switchPopupModeByOpts(modeOpts, 2)
+		} else if isPopupModeEnabled(cfg, modeWriting) {
+			a.switchMode(modeWriting)
+		}
 	}
 
 	if c.Shortcut(0, ui.KeyF5) || c.Shortcut(ui.Ctrl, ui.KeyR) {
@@ -170,7 +175,11 @@ func (a *app) popupView(c *ui.Context) {
 				case modeWriting:
 					switch classifyAIView(s) {
 					case aiPassStructured:
-						renderImproveWritingCard(c, t, s.source, s.writingResult, s.writingSaved, func(txt string) { a.copyToClipboard(txt) }, func() { a.saveWritingToNotebook(s.writingResult) })
+						var onReplace func(string)
+						if s.canReplaceInPlace {
+							onReplace = func(txt string) { a.replaceSelectionWithText(txt) }
+						}
+						renderImproveWritingCardWithReplace(c, t, s.source, s.writingResult, s.writingSaved, func(txt string) { a.copyToClipboard(txt) }, func() { a.saveWritingToNotebook(s.writingResult) }, onReplace)
 					case aiPassIdle:
 						a.renderWritingEmptyState(c, t, s)
 					default:
@@ -378,6 +387,18 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 	at := appTheme(t)
 	if dict != nil && len(dict.Explains) > 0 {
 		ui.Column(c).FillWidth().Gap(gap).Children(func() {
+			if dict.Offline || dict.Tag != "" {
+				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+					if dict.Offline {
+						ui.Box(c).Padding(1, 6).Radius(RadiusXS).Background(at.TintSurface).Border(1, at.TintBorder).Children(func() {
+							ui.Text(c, "离线词典").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.Accent).SingleLine()
+						})
+					}
+					if dict.Tag != "" {
+						ui.Text(c, dict.Tag).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+					}
+				})
+			}
 			for _, ex := range dict.Explains {
 				pos, def := splitPOSExplain(ex)
 				if pos != "" {
@@ -390,6 +411,66 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 				} else {
 					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Wrap().LineHeight(1.55)
 				}
+			}
+			if dict.Exchange != "" {
+				ui.Text(c, "词形："+dict.Exchange).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap()
+			}
+			if len(dict.WebTrans) > 0 {
+				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
+					ui.Box(c).Width(42).Shrink(0).Children(func() {
+						ui.Text(c, "网络").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).SingleLine()
+					})
+					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.5)
+				})
+			}
+			if len(dict.Collins) > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+					ui.Text(c, "柯林斯双解").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
+					for idx, col := range dict.Collins {
+						ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Start).Children(func() {
+							ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(fontMono).FontFeatures("tnum").
+								FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).Width(18).Shrink(0)
+							ui.Column(c).Grow(1).Gap(2).Children(func() {
+								line := col.Meaning
+								if col.POS != "" {
+									line = col.POS + " · " + line
+								}
+								ui.Text(c, line).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.5)
+								if col.Example != "" {
+									ui.Text(c, col.Example).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.45)
+								}
+							})
+						})
+					}
+				})
+			}
+			if len(dict.Phrases) > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+					ui.Text(c, "常用词组").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
+					for _, ph := range dict.Phrases {
+						ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
+							ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13).FontWeight(600).TextColor(at.Text).SingleLine()
+							ui.Text(c, ph.Meaning).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap().Grow(1)
+						})
+					}
+				})
+			}
+			if len(dict.Examples) > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+					ui.Text(c, "双语例句").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
+					for _, ex := range dict.Examples {
+						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space2).Children(func() {
+							ui.Box(c).Width(2).Background(at.BorderCtrl).Shrink(0)
+							ui.Column(c).Grow(1).Gap(2).Children(func() {
+								ui.Text(c, ex.En).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.45)
+								ui.Text(c, ex.Zh).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.4)
+							})
+						})
+					}
+				})
 			}
 		})
 	} else if gdict != nil {

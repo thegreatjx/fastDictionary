@@ -52,6 +52,12 @@ type Config struct {
 	DictEnabled   bool   `json:"dict_enabled"`
 	AutoPronounce string `json:"auto_pronounce"`
 	AudioVolume   int    `json:"audio_volume"`
+	TTSMode       string `json:"tts_mode,omitempty"`
+	TTSURL        string `json:"tts_url,omitempty"`
+	TTSModel      string `json:"tts_model,omitempty"`
+	TTSVoice      string `json:"tts_voice,omitempty"`
+	TTSKey        string `json:"-"`
+	TTSKeyEnc     string `json:"tts_key_enc,omitempty"`
 
 	AIEnabled  bool   `json:"ai_enabled"`
 	AIProvider string `json:"ai_provider"`
@@ -67,6 +73,7 @@ type Config struct {
 
 	CloseOnBlur        bool                 `json:"close_on_blur"`
 	AlwaysOnTop        bool                 `json:"always_on_top"`
+	PopupShowWriting   bool                 `json:"popup_show_writing,omitempty"`
 	PopupWidth         float32              `json:"popup_width"`
 	AccentTheme        string               `json:"accent_theme"`
 	LogSelectionText   bool                 `json:"log_selection_text"`
@@ -159,14 +166,23 @@ func (c *Config) sealAIKey() error {
 	if c.AIKey == "" {
 		c.AIKeyEnc = ""
 		c.setProviderKeyEnc(provider, "")
-		return nil
+	} else {
+		enc, err := protectSecret(c.AIKey)
+		if err != nil {
+			return err
+		}
+		c.AIKeyEnc = enc
+		c.setProviderKeyEnc(provider, enc)
 	}
-	enc, err := protectSecret(c.AIKey)
-	if err != nil {
-		return err
+	if c.TTSKey == "" {
+		c.TTSKeyEnc = ""
+	} else {
+		enc, err := protectSecret(c.TTSKey)
+		if err != nil {
+			return err
+		}
+		c.TTSKeyEnc = enc
 	}
-	c.AIKeyEnc = enc
-	c.setProviderKeyEnc(provider, enc)
 	return nil
 }
 
@@ -518,6 +534,17 @@ func (s *store) load() bool {
 	if err := cfg.restoreAIKeyFor(provider); err != nil {
 		log.Printf("fastDictionary: AI key for %s could not be decrypted: %v", provider, err)
 	}
+	if cfg.TTSKeyEnc != "" {
+		if k, err := unprotectSecret(cfg.TTSKeyEnc); err == nil {
+			cfg.TTSKey = k
+		} else {
+			log.Printf("fastDictionary: TTS key could not be decrypted: %v", err)
+			cfg.TTSKey = ""
+			cfg.TTSKeyEnc = ""
+		}
+	}
+	cfg.TTSMode = normalizeTTSMode(cfg.TTSMode)
+	cfg.ProxyMode = normalizeProxyMode(cfg.ProxyMode)
 	normalizeInitialAIMode(&cfg)
 	cfg.OCRMode = normalizeOCRMode(cfg.OCRMode)
 	cfg.LayoutMode = normalizeLayoutMode(cfg.LayoutMode)

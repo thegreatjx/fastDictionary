@@ -61,6 +61,7 @@ const (
 	vkLMenu        = 0xA4
 	vkRMenu        = 0xA5
 	vkC            = 0x43
+	vkV            = 0x56
 	keyeventfKeyUp = 0x0002
 )
 
@@ -142,6 +143,46 @@ func sendCtrlC() {
 	time.Sleep(12 * time.Millisecond)
 	keybd(vkC, true)
 	keybd(vkControl, true)
+}
+
+func sendCtrlV() {
+	keybd(vkControl, false)
+	time.Sleep(8 * time.Millisecond)
+	keybd(vkV, false)
+	time.Sleep(12 * time.Millisecond)
+	keybd(vkV, true)
+	keybd(vkControl, true)
+}
+
+func externalForegroundWindow() uintptr {
+	h := foregroundWindow()
+	if h == 0 || isOwnProcess(h) {
+		return 0
+	}
+	return h
+}
+
+var replaceSelectionFunc = replaceSelectionInWindow
+
+func replaceSelectionInWindow(hwnd uintptr, text string) bool {
+	text = strings.TrimSpace(text)
+	if hwnd == 0 || text == "" || isOwnProcess(hwnd) {
+		return false
+	}
+	captureCopyMu.Lock()
+	defer captureCopyMu.Unlock()
+
+	prevSnap := snapshotClipboard()
+	prevText := mygo.Clipboard.ReadText()
+
+	mygo.Clipboard.WriteText(text)
+	procSetForegroundWnd.Call(hwnd)
+	time.Sleep(45 * time.Millisecond)
+	copyWaitModifiers(250 * time.Millisecond)
+	sendCtrlV()
+	time.Sleep(160 * time.Millisecond)
+	restoreClipboard(prevSnap, prevText)
+	return true
 }
 
 func privateClipboardFormat(f transfer.Format) bool {
@@ -274,7 +315,7 @@ func captureUIA() selection {
 	if err != nil {
 		return selection{}
 	}
-	s.Text = strings.TrimSpace(s.Text)
+	s.Text = cleanCapturedSelectionText(s.Text)
 	return s
 }
 

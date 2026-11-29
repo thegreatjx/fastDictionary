@@ -10,6 +10,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	lobechoice "github.com/lobehub/lobe-mygo/pkg/choice"
+	lobefield "github.com/lobehub/lobe-mygo/pkg/field"
 )
 
 func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
@@ -70,13 +72,13 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "弹窗行为", func(sc *settingCard) {
 			sc.Row("失焦自动关闭", "划词弹窗失去焦点时自动隐藏。", func() {
 				v := cfg.CloseOnBlur
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.CloseOnBlur = v })
 				})
 			})
 			sc.Row("弹窗置顶", "使划词弹窗保持在其他窗口之上。", func() {
 				v := cfg.AlwaysOnTop
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.AlwaysOnTop = v })
 					a.mu.Lock()
 					pinned := a.pinned
@@ -85,6 +87,12 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 					if win != nil && !win.IsDestroyed() {
 						win.SetAlwaysOnTop(pinned || v)
 					}
+				})
+			})
+			sc.Row("悬浮窗显示写作标签", "关闭时仅在主窗口工作台保留写作润色，减少阅读划词干扰。", func() {
+				v := cfg.PopupShowWriting
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
+					a.store.Update(func(c *Config) { c.PopupShowWriting = v })
 				})
 			})
 			w := float64(popupWidth(cfg.PopupWidth))
@@ -282,13 +290,13 @@ func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
 			})
 			sc.Row("显示引擎与语种", "在浮窗底部标注引擎与目标语言。", func() {
 				v := cfg.ShowEngineTag
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.ShowEngineTag = v })
 				})
 			})
 			sc.Row("智能生词推荐", "开启后，长句翻译会调用 AI 提取可保存的生词；关闭时不会发起这项后台请求。", func() {
 				v := cfg.ShowNotes
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.ShowNotes = v })
 				})
 			})
@@ -357,7 +365,7 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "本地词典", func(sc *settingCard) {
 			sc.Row("启用离线词典", "有道音标 + 谷歌词性释义，实测约 100ms。", func() {
 				v := cfg.DictEnabled
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.DictEnabled = v })
 				})
 			})
@@ -385,6 +393,52 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 						a.store.Update(func(c *Config) { c.AudioVolume = int(v) })
 					})
 				})
+			ttsMode := normalizeTTSMode(cfg.TTSMode)
+			sc.Row("发音引擎", "默认使用有道与 Edge 语音；自定义支持 OpenAI TTS、Fish Audio 或本地 Kokoro，失败时自动回落。", func() {
+				SegmentedControlMapped(c, false, ttsMode, func(next string) {
+					a.store.Update(func(c *Config) { c.TTSMode = next })
+				},
+					SegmentedOption[string]{Value: ttsModeDefault, Label: "默认语音"},
+					SegmentedOption[string]{Value: ttsModeCustom, Label: "自定义 TTS"},
+				)
+			})
+			if ttsMode == ttsModeCustom {
+				sc.Row("接口地址", "OpenAI 兼容 /v1/audio/speech 地址，本机或局域网允许 http://。", func() {
+					u := cfg.TTSURL
+					ui.TextInput(c, &u).Placeholder("https://api.openai.com/v1/audio/speech").
+						Height(HeightControl).Radius(RadiusSM).Width(InputWidth).
+						OnChange(func() {
+							a.store.Update(func(c *Config) { c.TTSURL = strings.TrimSpace(u) })
+						})
+				})
+				sc.Row("API Key", "可留空（本地服务无需密钥）；保存时使用 Windows DPAPI 加密。", func() {
+					k := cfg.TTSKey
+					ui.TextInput(c, &k).Placeholder("sk-...").Password().
+						Height(HeightControl).Radius(RadiusSM).Width(InputWidth).
+						OnChange(func() {
+							a.store.Update(func(c *Config) { c.TTSKey = normalizeAPIKey(k) })
+						})
+				})
+				sc.Row("模型与音色", "默认模型 tts-1，音色 alloy。", func() {
+					ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+						m := cfg.TTSModel
+						ui.TextInput(c, &m).Placeholder("tts-1").
+							Height(HeightControl).Radius(RadiusSM).Width(116).
+							OnChange(func() {
+								a.store.Update(func(c *Config) { c.TTSModel = strings.TrimSpace(m) })
+							})
+						voice := cfg.TTSVoice
+						ui.TextInput(c, &voice).Placeholder("alloy").
+							Height(HeightControl).Radius(RadiusSM).Width(116).
+							OnChange(func() {
+								a.store.Update(func(c *Config) { c.TTSVoice = strings.TrimSpace(voice) })
+							})
+						if SecondaryButton(c, t, "试听").Clicked() {
+							PlaySpeechLang("Hello, this is a voice test.", "en", true)
+						}
+					})
+				})
+			}
 		})
 	})
 }
@@ -507,7 +561,7 @@ func (a *app) aiDirectFields(sc *settingCard, t *ui.Theme, cfg Config) {
 	}
 	sc.Row("图片输入", "是否发送截图由「截图识别模式」决定。", func() {
 		v := cfg.AIVision
-		ui.Switch(c, &v).OnChange(func() {
+		lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 			a.store.Update(func(c *Config) { c.AIVision = v })
 		})
 	})
@@ -828,17 +882,29 @@ func (a *app) pageHotkey(c *ui.Context, t *ui.Theme, cfg Config) {
 				})
 			}
 
-			sc.Row("划词翻译快捷键", "选中文本后按下触发（推荐 Alt+D 或 Ctrl+Alt+D）。", func() {
-				ui.TextInput(c, &a.pendingHotkeySelection).Width(InputWidth).
-					Height(HeightControl).Radius(RadiusSM)
+			sc.Row("划词翻译快捷键", "点击后按下组合键录制（推荐 Alt+D 或 Ctrl+Alt+D）。", func() {
+				lobefield.HotkeyInput(c, &a.pendingHotkeySelection, lobefield.HotkeyInputProps{
+					Placeholder: "按下组合键录制",
+					ResetValue:  "Alt+D",
+					AllowClear:  true,
+					Conflicts:   []string{a.pendingHotkeyScreenshot, a.pendingHotkeyInput},
+				}).Width(InputWidth)
 			})
 			sc.Row("截图翻译快捷键", "唤起屏幕框选并自动离线 OCR 翻译（推荐 Alt+C）。", func() {
-				ui.TextInput(c, &a.pendingHotkeyScreenshot).Width(InputWidth).
-					Height(HeightControl).Radius(RadiusSM)
+				lobefield.HotkeyInput(c, &a.pendingHotkeyScreenshot, lobefield.HotkeyInputProps{
+					Placeholder: "按下组合键录制",
+					ResetValue:  "Alt+C",
+					AllowClear:  true,
+					Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyInput},
+				}).Width(InputWidth)
 			})
 			sc.Row("输入翻译快捷键", "弹出独立输入翻译框（推荐 Alt+Q）。", func() {
-				ui.TextInput(c, &a.pendingHotkeyInput).Width(InputWidth).
-					Height(HeightControl).Radius(RadiusSM)
+				lobefield.HotkeyInput(c, &a.pendingHotkeyInput, lobefield.HotkeyInputProps{
+					Placeholder: "按下组合键录制",
+					ResetValue:  "Alt+Q",
+					AllowClear:  true,
+					Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyScreenshot},
+				}).Width(InputWidth)
 			})
 			sc.Row("生效保存", "支持 Alt+D、Ctrl+Shift+D 等组合；留空表示停用该项。", func() {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
@@ -954,7 +1020,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "诊断与日志", func(sc *settingCard) {
 			sc.Row("记录划词日志", "默认只记录字符数；开启后会写入选中的原文与 OCR 结果。", func() {
 				v := cfg.LogSelectionText
-				ui.Switch(c, &v).OnChange(func() {
+				lobechoice.Switch(c, &v, lobechoice.SwitchProps{}).OnChange(func() {
 					a.store.Update(func(c *Config) { c.LogSelectionText = v })
 				})
 			})

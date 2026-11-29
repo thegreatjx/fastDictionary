@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	lobechoice "github.com/lobehub/lobe-mygo/pkg/choice"
+	lobefield "github.com/lobehub/lobe-mygo/pkg/field"
 )
 
 func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
@@ -66,7 +68,7 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 
 						enabled := act.Enabled
-						ui.Switch(c, &enabled).OnChange(func() {
+						lobechoice.Switch(c, &enabled, lobechoice.SwitchProps{}).OnChange(func() {
 							a.store.Update(func(c *Config) {
 								for i := range c.CustomActions {
 									if c.CustomActions[i].ID == act.ID {
@@ -268,11 +270,10 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			SegmentedControlCompact(c, &a.vocabCategoryIdx, catNames...).
 				OnChange(func() { a.resetVocabularyViewState() })
 
-			ui.SearchField(c, &a.vocabSearchQuery).
-				Placeholder("搜索生词、例句或笔记…").
-				Label("搜索生词本").
-				Height(HeightSearch).
-				FillWidth().
+			lobefield.SearchBar(c, &a.vocabSearchQuery, lobefield.SearchBarProps{
+				Placeholder: "搜索生词、例句或笔记…",
+				ShortKey:    "mod+f",
+			}).Label("搜索生词本").FillWidth().
 				OnChange(func() { a.resetVocabularyViewState() })
 
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {

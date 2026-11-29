@@ -515,6 +515,10 @@ func writingThemeFor(t *ui.Theme) writingTheme {
 }
 
 func renderImproveWritingCard(c *ui.Context, t *ui.Theme, origText string, res *ImproveWritingResult, saved bool, onCopy func(string), onSave func()) {
+	renderImproveWritingCardWithReplace(c, t, origText, res, saved, onCopy, onSave, nil)
+}
+
+func renderImproveWritingCardWithReplace(c *ui.Context, t *ui.Theme, origText string, res *ImproveWritingResult, saved bool, onCopy func(string), onSave func(), onReplace func(string)) {
 	at := appTheme(t)
 	w := writingThemeFor(t)
 	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
@@ -550,6 +554,19 @@ func renderImproveWritingCard(c *ui.Context, t *ui.Theme, origText string, res *
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 							ui.Text(c, "改后版本").FontSize(11).FontWeight(700).TextColor(w.improvedTitle)
 							ui.Spacer(c).Grow(1)
+							if onReplace != nil {
+								btnReplace := ui.Button(c, "").Height(24).Padding(2, 8).Radius(5).
+									Background(w.save.background).Border(1, w.save.border).TextColor(w.save.text).Tooltip("直接粘贴替换回原输入框")
+								btnReplace.Children(func() {
+									ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+										ui.Icon(c, iconCheck).Size(12, 12).TextColor(w.save.text)
+										ui.Text(c, "原地替换").FontSize(11).FontWeight(600).TextColor(w.save.text)
+									})
+								})
+								if btnReplace.Clicked() {
+									onReplace(res.Improved)
+								}
+							}
 							btnCopy := ui.Button(c, "").Height(24).Padding(2, 8).Radius(5).
 								Background(w.copy.background).Border(1, w.copy.border).TextColor(w.copy.text).Tooltip("复制改后版本")
 							btnCopy.Children(func() {

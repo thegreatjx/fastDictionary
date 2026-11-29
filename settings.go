@@ -123,44 +123,54 @@ type settingsNavGroup struct {
 	items []settingsNavEntry
 }
 
-var settingsNavGroups = []settingsNavGroup{
-	{"工作台", []settingsNavEntry{
-		{"home", "查词翻译", iconTranslate},
-		{"vocabulary", "生词本", iconBookmark},
-		{"notebook", "句法笔记", iconGrammar},
-	}},
-	{"偏好设置", []settingsNavEntry{
-		{"general", "通用", iconGear},
-		{"hotkey", "快捷键", iconKeyboard},
-		{"selection", "划词", iconSearch},
-		{"translate", "翻译", iconSwap},
-		{"dict", "词典与发音", iconDict},
-	}},
-	{"AI 能力", []settingsNavEntry{
-		{"ai", "AI 精翻", iconPolish},
-		{"actions", "AI 指令", iconSparkles},
-	}},
+var workbenchNavItems = []settingsNavEntry{
+	{"home", "查词翻译", iconTranslate},
+	{"vocabulary", "生词本", iconBookmark},
+	{"notebook", "句法笔记", iconGrammar},
 }
 
-var settingsAboutNav = settingsNavEntry{"about", "关于", iconInfo}
+var settingsSubTabs = []settingsNavEntry{
+	{"general", "通用", iconGear},
+	{"hotkey", "快捷键", iconKeyboard},
+	{"selection", "划词", iconSearch},
+	{"translate", "翻译", iconSwap},
+	{"dict", "词典", iconDict},
+	{"ai", "AI 精翻", iconPolish},
+	{"actions", "AI 指令", iconSparkles},
+	{"about", "关于", iconInfo},
+}
 
-func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item settingsNavEntry) {
+func isSettingsSubPage(page string) bool {
+	switch page {
+	case "home", "vocabulary", "notebook":
+		return false
+	default:
+		return true
+	}
+}
+
+func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item settingsNavEntry, forceActive ...bool) {
 	active := a.page == item.id
-	b := ui.ButtonBase(c).Height(32).Radius(RadiusSM).
+	if len(forceActive) > 0 {
+		active = forceActive[0]
+	}
+	b := ui.ButtonBase(c).Key(item.id).Height(34).Radius(RadiusSM).
 		Role(ui.RoleTreeItem).Focusable().FillWidth().
 		Padding(0, Space2+2).Gap(Space2 + 2).Justify(ui.Start).AlignItems(ui.Center)
 	if active {
-		b.Background(at.AccentSoft).Border(1, at.AccentRing)
+		b.Background(at.Text.Alpha(0.065))
 	} else if b.Hovered() {
-		b.Background(at.SurfaceHover).Border(1, ui.Transparent)
+		b.Background(at.Text.Alpha(0.035))
 	} else {
-		b.Background(ui.Transparent).Border(1, ui.Transparent)
+		b.Background(ui.Transparent)
 	}
-	iconCol := at.TextSec
+	iconCol := at.TextMuted
 	textCol := at.TextSec
 	weight := 500
 	if active {
-		iconCol, textCol, weight = at.Accent, at.Accent, 600
+		iconCol, textCol, weight = at.Accent, at.Text, 600
+	} else if b.Hovered() {
+		iconCol, textCol = at.TextSec, at.Text
 	}
 	count := 0
 	switch item.id {
@@ -176,11 +186,11 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 		ui.Text(c, item.label).Font(fontUI).FontSize(FontControl).
 			FontWeight(weight).TextColor(textCol).SingleLine().Grow(1)
 		if count > 0 {
-			badgeBg := at.SurfaceHover
+			badgeBg := at.Text.Alpha(0.05)
 			badgeFg := at.TextMuted
 			if active {
 				badgeBg = at.Surface
-				badgeFg = at.Accent
+				badgeFg = at.TextSec
 			}
 			ui.Box(c).Padding(1, 6).Radius(10).Background(badgeBg).Shrink(0).Children(func() {
 				ui.Text(c, fmt.Sprintf("%d", count)).Font(fontMono).FontFeatures("tnum").
@@ -192,6 +202,39 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 		a.page = item.id
 		a.settingsRefresh()
 	}
+}
+
+func (a *app) renderSettingsSubTabBar(c *ui.Context, t *ui.Theme, at AppTheme) {
+	ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space1).Children(func() {
+			for _, tab := range settingsSubTabs {
+				active := a.page == tab.id
+				btn := ui.ButtonBase(c).Key("subtab-"+tab.id).Height(HeightCompact).Radius(RadiusSM).
+					Padding(0, Space3).Center().Shrink(0)
+				fg := at.TextSec
+				weight := 500
+				if active {
+					btn.Background(at.Text.Alpha(0.065))
+					fg = at.Text
+					weight = 600
+				} else if btn.Hovered() {
+					btn.Background(at.Text.Alpha(0.035))
+					fg = at.Text
+				} else {
+					btn.Background(ui.Transparent)
+				}
+				btn.Children(func() {
+					ui.Text(c, tab.label).Font(fontUI).FontSize(FontHelper).
+						FontWeight(weight).TextColor(fg).SingleLine()
+				})
+				if btn.Clicked() && !active {
+					a.page = tab.id
+					a.settingsRefresh()
+				}
+			}
+		})
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+	})
 }
 
 func (a *app) settingsView(c *ui.Context) {
@@ -209,40 +252,26 @@ func (a *app) settingsView(c *ui.Context) {
 	}
 
 	ui.Row(c).FillWidth().FillHeight().Children(func() {
-		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space4, Space3, Space3, Space3).Gap(Space2).
-			Background(at.Surface).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2+2).Padding(0, Space2, Space1, Space2).Children(func() {
+		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, Space3, Space3, Space3).Gap(Space2).
+			Background(at.Canvas).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2+2).Padding(2, Space2, Space2, Space2).DragWindow().Children(func() {
 				ui.Box(c).Size(28, 28).Radius(RadiusSM).Background(at.Accent).Center().Shrink(0).Children(func() {
 					ui.Icon(c, iconDict).Size(15, 15).TextColor(at.AccentText)
 				})
 				ui.Text(c, appTitle).Font(fontUI).FontSize(FontSection).FontWeight(700).
 					TextColor(at.Text).SingleLine().Grow(1)
-				ui.Box(c).Padding(1, 6).Radius(RadiusXS).Background(at.SurfaceHover).Shrink(0).Children(func() {
+				ui.Box(c).Padding(1, 6).Radius(RadiusXS).Background(at.Text.Alpha(0.05)).Shrink(0).Children(func() {
 					ui.Text(c, "v"+appVersion).Font(fontMono).FontFeatures("tnum").FontSize(10).
 						FontWeight(500).TextColor(at.TextMuted).SingleLine()
 				})
 			})
-			ui.Scroll(c).TrackScroll(&a.navScroll).Grow(1).FillWidth().
-				ScrollbarInsets(0, 0, Space2).Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					for i, group := range settingsNavGroups {
-						if i > 0 {
-							ui.Box(c).FillWidth().Padding(Space2, Space2, 2, Space2).Children(func() {
-								ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-							})
-						}
-						ui.Text(c, group.title).Font(fontUI).FontSize(FontMicro).FontWeight(600).
-							Padding(Space1, Space2+2, 4, Space2+2).TextColor(at.TextMuted).SingleLine()
-						for _, item := range group.items {
-							a.settingsNavItem(c, t, at, item)
-						}
-					}
-					ui.Box(c).FillWidth().Padding(Space2, Space2, 2, Space2).Children(func() {
-						ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-					})
-					a.settingsNavItem(c, t, at, settingsAboutNav)
-				})
+			ui.Column(c).FillWidth().Gap(3).Children(func() {
+				for _, item := range workbenchNavItems {
+					a.settingsNavItem(c, t, at, item)
+				}
 			})
+			ui.Spacer(c).Grow(1)
+			a.settingsNavItem(c, t, at, settingsNavEntry{"general", "偏好设置", iconGear}, isSettingsSubPage(a.page))
 			paused := !a.selectionPausedUntil().IsZero()
 			dotCol := at.Accent
 			statusText := "划词监听中"
@@ -254,9 +283,9 @@ func (a *app) settingsView(c *ui.Context) {
 				statusText = "仅快捷键"
 			}
 			statusBtn := ui.ButtonBase(c).FillWidth().Radius(RadiusSM).Padding(Space2, Space2+2).
-				Background(at.SurfaceHover).Border(1, at.BorderSubtle).Justify(ui.Start).AlignItems(ui.Center)
+				Background(at.Text.Alpha(0.04)).Justify(ui.Start).AlignItems(ui.Center)
 			if statusBtn.Hovered() {
-				statusBtn.Background(at.SurfacePress).Border(1, at.BorderHover)
+				statusBtn.Background(at.Text.Alpha(0.075))
 			}
 			statusBtn.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
@@ -275,50 +304,56 @@ func (a *app) settingsView(c *ui.Context) {
 		})
 		ui.Box(c).Width(1).FillHeight().Background(at.BorderSubtle)
 
-		ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillHeight().
-			Padding(Space6, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space6).Children(func() {
-				if saveErr := a.store.LastSaveError(); saveErr != nil {
-					SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-							ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
-							HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
-								TextColor(t.Danger).Grow(1)
-							if SecondaryButton(c, t, "重试").Clicked() {
-								a.retryConfigSave()
-							}
-							if SecondaryButton(c, t, "查看日志").Clicked() {
-								a.copyToClipboard(settingsLogPath())
-								a.setActionSavedMsg("日志路径已复制到剪贴板")
-								a.settingsRefresh()
-							}
+		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
+			ui.Box(c).FillWidth().Height(32).DragWindow()
+			ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillWidth().
+				Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space6).Children(func() {
+					if isSettingsSubPage(a.page) {
+						a.renderSettingsSubTabBar(c, t, at)
+					}
+					if saveErr := a.store.LastSaveError(); saveErr != nil {
+						SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+								ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
+								HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
+									TextColor(t.Danger).Grow(1)
+								if SecondaryButton(c, t, "重试").Clicked() {
+									a.retryConfigSave()
+								}
+								if SecondaryButton(c, t, "查看日志").Clicked() {
+									a.copyToClipboard(settingsLogPath())
+									a.setActionSavedMsg("日志路径已复制到剪贴板")
+									a.settingsRefresh()
+								}
+							})
 						})
-					})
-				}
-				switch a.page {
-				case "home":
-					a.pageHome(c, t, cfg)
-				case "general":
-					a.pageGeneral(c, t, cfg)
-				case "selection":
-					a.pageSelection(c, t, cfg)
-				case "actions":
-					a.pageCustomActions(c, t, cfg)
-				case "vocabulary":
-					a.pageVocabulary(c, t, cfg)
-				case "notebook":
-					a.pageNotebook(c, t, cfg)
-				case "translate":
-					a.pageTranslate(c, t, cfg)
-				case "dict":
-					a.pageDict(c, t, cfg)
-				case "ai":
-					a.pageAI(c, t, cfg)
-				case "hotkey":
-					a.pageHotkey(c, t, cfg)
-				default:
-					a.pageAbout(c, t, cfg)
-				}
+					}
+					switch a.page {
+					case "home":
+						a.pageHome(c, t, cfg)
+					case "general":
+						a.pageGeneral(c, t, cfg)
+					case "selection":
+						a.pageSelection(c, t, cfg)
+					case "actions":
+						a.pageCustomActions(c, t, cfg)
+					case "vocabulary":
+						a.pageVocabulary(c, t, cfg)
+					case "notebook":
+						a.pageNotebook(c, t, cfg)
+					case "translate":
+						a.pageTranslate(c, t, cfg)
+					case "dict":
+						a.pageDict(c, t, cfg)
+					case "ai":
+						a.pageAI(c, t, cfg)
+					case "hotkey":
+						a.pageHotkey(c, t, cfg)
+					default:
+						a.pageAbout(c, t, cfg)
+					}
+				})
 			})
 		})
 	})
@@ -384,7 +419,7 @@ func canonicalHotkey(s string) string {
 			continue
 		}
 		switch p {
-		case "CTRL", "CONTROL":
+		case "CTRL", "CONTROL", "MOD":
 			mods = append(mods, "CTRL")
 		case "ALT", "MENU":
 			mods = append(mods, "ALT")
@@ -527,12 +562,14 @@ func (a *app) showMainWindow(page string) {
 	a.resetVocabularyViewState()
 	a.resetNotebookViewState()
 	win := mygo.NewWindow(mygo.WindowOptions{
-		Title:     appTitle,
-		Width:     960,
-		Height:    680,
-		MinWidth:  740,
-		MinHeight: 520,
-		Content:   ui.View(safeView("settings", a.settingsView)),
+		Title:          appTitle,
+		Width:          960,
+		Height:         680,
+		MinWidth:       740,
+		MinHeight:      520,
+		TitleBarStyle:  mygo.TitleBarHidden,
+		TitleBarHeight: 34,
+		Content:        ui.View(safeView("settings", a.settingsView)),
 	})
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if a.isQuitting.Load() {

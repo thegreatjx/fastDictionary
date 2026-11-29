@@ -1,4 +1,4 @@
-package main
+package ocr
 
 import (
 	"image"
@@ -6,24 +6,29 @@ import (
 )
 
 const (
-	indraLineHeight    = 32
-	indraLatinHeight   = 96
-	indraPadY          = 0.2
-	indraWidthMultiple = 8
-	indraMaxLineWidth  = 4096
+	LineHeight    = 32
+	LatinHeight   = 96
+	PadY          = 0.2
+	WidthMultiple = 8
+	MaxLineWidth  = 4096
 )
 
-var indraPadX = 0.3
+var PadX = 0.3
 
-type grayImage struct {
+type GrayImage struct {
 	W, H int
 	Pix  []uint8
 }
 
-func toGray(src image.Image) grayImage {
+type LineBox struct {
+	X0, Y0, X1, Y1 float64
+	Score          float64
+}
+
+func ToGray(src image.Image) GrayImage {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
-	g := grayImage{W: w, H: h, Pix: make([]uint8, w*h)}
+	g := GrayImage{W: w, H: h, Pix: make([]uint8, w*h)}
 
 	luma := func(r, gg, bb uint8) uint8 {
 		return uint8((299*uint32(r) + 587*uint32(gg) + 114*uint32(bb)) / 1000)
@@ -45,7 +50,6 @@ func toGray(src image.Image) grayImage {
 					row[x] = luma(p[0], p[1], p[2])
 					continue
 				}
-				// *image.RGBA is alpha-premultiplied; composite over white paper.
 				inv := 255 - a
 				r := minInt(255, int(p[0])+int(inv))
 				gg := minInt(255, int(p[1])+int(inv))
@@ -69,7 +73,6 @@ func toGray(src image.Image) grayImage {
 					row[x] = luma(p[0], p[1], p[2])
 					continue
 				}
-				// *image.NRGBA is straight alpha; composite over white paper.
 				ia := uint32(a)
 				inv := 255 - ia
 				r := uint8((uint32(p[0])*ia + 255*inv + 127) / 255)
@@ -114,16 +117,15 @@ func minUint32(a, b uint32) uint32 {
 	return b
 }
 
-func resizeGray(src grayImage, w, h int) grayImage {
+func ResizeGray(src GrayImage, w, h int) GrayImage {
 	if w == src.W && h == src.H {
 		return src
 	}
 	if w <= 0 || h <= 0 {
-		return grayImage{W: 1, H: 1, Pix: []uint8{255}}
+		return GrayImage{W: 1, H: 1, Pix: []uint8{255}}
 	}
-	dst := grayImage{W: w, H: h, Pix: make([]uint8, w*h)}
-	shrinking := w < src.W || h < src.H
-	if shrinking {
+	dst := GrayImage{W: w, H: h, Pix: make([]uint8, w*h)}
+	if w < src.W || h < src.H {
 		resizeArea(src, dst)
 	} else {
 		resizeBilinear(src, dst)
@@ -131,7 +133,7 @@ func resizeGray(src grayImage, w, h int) grayImage {
 	return dst
 }
 
-func resizeArea(src, dst grayImage) {
+func resizeArea(src, dst GrayImage) {
 	sx := float64(src.W) / float64(dst.W)
 	sy := float64(src.H) / float64(dst.H)
 	for y := 0; y < dst.H; y++ {
@@ -169,7 +171,7 @@ func resizeArea(src, dst grayImage) {
 	}
 }
 
-func resizeBilinear(src, dst grayImage) {
+func resizeBilinear(src, dst GrayImage) {
 	sx := float64(src.W) / float64(dst.W)
 	sy := float64(src.H) / float64(dst.H)
 	for y := 0; y < dst.H; y++ {
@@ -205,21 +207,16 @@ func resizeBilinear(src, dst grayImage) {
 	}
 }
 
-type lineBox struct {
-	X0, Y0, X1, Y1 float64
-	Score          float64
-}
-
-func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, int, int) {
+func CropLine(page GrayImage, box LineBox, height int, window int) ([]float32, int, int) {
 	if window < 1 {
 		window = 1
 	}
 	h := math.Max(1, box.Y1-box.Y0)
-	padY := (float64(window)*(1+2*indraPadY) - 1) / 2
+	padY := (float64(window)*(1+2*PadY) - 1) / 2
 	height *= window
 
-	X0 := box.X0 - indraPadX*h
-	X1 := box.X1 + indraPadX*h
+	X0 := box.X0 - PadX*h
+	X1 := box.X1 + PadX*h
 	Y0 := box.Y0 - padY*h
 	Y1 := box.Y1 + padY*h
 
@@ -227,14 +224,14 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	ix1, iy1 := int(math.Ceil(X1)), int(math.Ceil(Y1))
 	cw, ch := maxInt(1, ix1-ix0), maxInt(1, iy1-iy0)
 
-	dark, _, med, _, ok := lineGrayStats(page, box)
+	dark, _, med, _, ok := LineGrayStats(page, box)
 	fill := uint8(255)
 	if ok {
 		fill = uint8(math.Round(med))
 	} else if dark {
 		fill = 0
 	}
-	crop := grayImage{W: cw, H: ch, Pix: make([]uint8, cw*ch)}
+	crop := GrayImage{W: cw, H: ch, Pix: make([]uint8, cw*ch)}
 	for i := range crop.Pix {
 		crop.Pix[i] = fill
 	}
@@ -253,13 +250,13 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	}
 
 	outW := int(math.Round(float64(cw) * float64(height) / float64(ch)))
-	if outW < indraWidthMultiple {
-		outW = indraWidthMultiple
+	if outW < WidthMultiple {
+		outW = WidthMultiple
 	}
-	if outW > indraMaxLineWidth {
-		outW = indraMaxLineWidth
+	if outW > MaxLineWidth {
+		outW = MaxLineWidth
 	}
-	resized := resizeGray(crop, outW, height)
+	resized := ResizeGray(crop, outW, height)
 
 	bg := float32(0)
 	invScale := float32(1)
@@ -285,7 +282,7 @@ func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, i
 	return ink, outW, height
 }
 
-func lineGrayStats(page grayImage, box lineBox) (dark bool, lo, med, hi float64, ok bool) {
+func LineGrayStats(page GrayImage, box LineBox) (dark bool, lo, med, hi float64, ok bool) {
 	x0, y0 := int(box.X0), int(box.Y0)
 	x1, y1 := int(box.X1), int(box.Y1)
 	if x0 < 0 {
@@ -314,16 +311,16 @@ func lineGrayStats(page grayImage, box lineBox) (dark bool, lo, med, hi float64,
 	if n == 0 {
 		return false, 0, 0, 0, false
 	}
-	lo, med, hi = histPercentile(&hist, n, 0.02), histPercentile(&hist, n, 0.50), histPercentile(&hist, n, 0.98)
+	lo, med, hi = HistPercentile(&hist, n, 0.02), HistPercentile(&hist, n, 0.50), HistPercentile(&hist, n, 0.98)
 	return hi-med > 2*(med-lo)+8, lo, med, hi, true
 }
 
-func isDarkLine(page grayImage, box lineBox) bool {
-	dark, _, _, _, _ := lineGrayStats(page, box)
+func IsDarkLine(page GrayImage, box LineBox) bool {
+	dark, _, _, _, _ := LineGrayStats(page, box)
 	return dark
 }
 
-func histPercentile(hist *[256]int, n int, q float64) float64 {
+func HistPercentile(hist *[256]int, n int, q float64) float64 {
 	x := q * float64(n-1)
 	i := int(math.Floor(x))
 	g := x - float64(i)
@@ -359,4 +356,11 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }

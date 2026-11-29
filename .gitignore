@@ -26,3 +26,4 @@ cache/
 # 回落到 Windows OCR（质量差很多，而且不报错）。build.ps1 负责复制。
 /indra-models/
 /onnxruntime.dll
+/dict/ecdict.tsv.gz

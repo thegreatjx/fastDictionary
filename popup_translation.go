@@ -62,7 +62,7 @@ type popupModeOption struct {
 	label string
 }
 
-var popupModeLabels = [...]string{"翻译", "长难句", "写作"}
+var popupModeLabels = [...]string{"翻译", "长难句"}
 
 func isPopupModeEnabled(cfg Config, m popupMode) bool {
 	switch m {
@@ -86,7 +86,7 @@ func enabledPopupModes(cfg Config) []popupModeOption {
 	if isPopupModeEnabled(cfg, modeGrammar) {
 		opts = append(opts, popupModeOption{mode: modeGrammar, label: "长难句"})
 	}
-	if isPopupModeEnabled(cfg, modeWriting) {
+	if isPopupModeEnabled(cfg, modeWriting) && cfg.PopupShowWriting {
 		opts = append(opts, popupModeOption{mode: modeWriting, label: "写作"})
 	}
 	return opts
@@ -419,6 +419,42 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 							})
 						})
 					})
+				}
+				if cfg.AISetupProblem() == "" {
+					if s.contextSense != "" || s.contextSenseBusy {
+						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
+							Background(at.TintSurface).Clip().Children(func() {
+							ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+							ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+									label := "语境义"
+									if s.contextSenseSentence == "" {
+										label = "AI 词义"
+									}
+									ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.Accent).SingleLine()
+									body := s.contextSense
+									if body == "" {
+										body = "正在结合语境解读…"
+									}
+									ui.Text(c, body).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().Grow(1)
+								})
+							})
+						})
+					} else {
+						btnLabel := "AI 语境释义"
+						btnTip := "用一句话说明该词的核心用法与语境含义"
+						if s.contextSenseSentence != "" {
+							btnTip = "结合刚才查过的句子解释当前语境含义"
+						}
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+							if SecondaryButton(c, t, btnLabel, iconSparkles).Height(HeightCompact).Tooltip(btnTip).Clicked() {
+								a.requestContextSense(s.source, s.contextSenseSentence)
+							}
+							if s.contextSenseErr != "" {
+								ui.Text(c, s.contextSenseErr).Font(fontUI).FontSize(FontMicro).TextColor(at.Danger).Wrap().Grow(1)
+							}
+						})
+					}
 				}
 			} else if s.target != "" {
 				ui.Divider(c).FillWidth()

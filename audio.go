@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fastDictionary/internal/offline"
 	"fmt"
 	"io"
 	"log"
@@ -209,6 +210,21 @@ func PlaySpeechLang(text, lang string, us bool) {
 			speakMu.Unlock()
 		}()
 
+		if activeStore != nil {
+			cfg := activeStore.Get()
+			if normalizeTTSMode(cfg.TTSMode) == ttsModeCustom && strings.TrimSpace(cfg.TTSURL) != "" {
+				customPath, err := FetchCustomTTS(ctx, cfg, text)
+				if err == nil && customPath != "" {
+					playErr := playSpeechMP3(gen, customPath)
+					if playErr == nil || errors.Is(playErr, errSpeechSuperseded) {
+						return
+					}
+				} else if err != nil && ctx.Err() == nil {
+					log.Printf("fastDictionary: custom TTS failed, falling back: %v", err)
+				}
+			}
+		}
+
 		if shouldUseYoudaoAudio(text, lang) {
 			shortCtx, shortCancel := context.WithTimeout(ctx, 5*time.Second)
 			path, err := FetchYoudaoAudio(shortCtx, text, us)
@@ -353,13 +369,73 @@ func shouldUseYoudaoAudio(text, lang string) bool {
 	return tag == "" || langPrefix(tag) == "en"
 }
 
-type YoudaoDict struct {
-	UKPhone  string
-	USPhone  string
-	Explains []string
+type YoudaoExample struct {
+	En string `json:"en"`
+	Zh string `json:"zh"`
 }
 
-var youdaoDictsParam = url.QueryEscape(`{"count":99,"dicts":[["ec","simple"]]}`)
+type YoudaoCollins struct {
+	POS     string `json:"pos,omitempty"`
+	Meaning string `json:"meaning"`
+	Example string `json:"example,omitempty"`
+}
+
+type YoudaoPhrase struct {
+	Phrase  string `json:"phrase"`
+	Meaning string `json:"meaning"`
+}
+
+type YoudaoDict struct {
+	UKPhone  string          `json:"UKPhone,omitempty"`
+	USPhone  string          `json:"USPhone,omitempty"`
+	Explains []string        `json:"Explains,omitempty"`
+	WebTrans []string        `json:"WebTrans,omitempty"`
+	Collins  []YoudaoCollins `json:"Collins,omitempty"`
+	Phrases  []YoudaoPhrase  `json:"Phrases,omitempty"`
+	Examples []YoudaoExample `json:"Examples,omitempty"`
+	Offline  bool            `json:"Offline,omitempty"`
+	Tag      string          `json:"Tag,omitempty"`
+	Exchange string          `json:"Exchange,omitempty"`
+}
+
+func stripSimpleHTML(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	inTag := false
+	for _, r := range s {
+		switch r {
+		case '<':
+			inTag = true
+		case '>':
+			inTag = false
+		default:
+			if !inTag {
+				b.WriteRune(r)
+			}
+		}
+	}
+	return strings.TrimSpace(strings.Join(strings.Fields(b.String()), " "))
+}
+
+func lookupOfflineDict(word string) *YoudaoDict {
+	e, ok := offline.Lookup(word)
+	if !ok {
+		return nil
+	}
+	explains := e.Explains()
+	if len(explains) == 0 {
+		return nil
+	}
+	return &YoudaoDict{
+		UKPhone:  e.Phonetic,
+		Explains: explains,
+		Offline:  true,
+		Tag:      e.TagLabel(),
+		Exchange: e.ExchangeLabel(),
+	}
+}
+
+var youdaoDictsParam = url.QueryEscape(`{"count":99,"dicts":[["ec","simple","web_trans","collins","phrs","blng_sents_part"]]}`)
 
 func LookupYoudao(ctx context.Context, word string) (*YoudaoDict, error) {
 	endpoint := "https://dict.youdao.com/jsonapi?q=" + url.QueryEscape(word) + "&dicts=" + youdaoDictsParam
@@ -394,6 +470,57 @@ func LookupYoudao(ctx context.Context, word string) (*YoudaoDict, error) {
 				} `json:"trs"`
 			} `json:"word"`
 		} `json:"ec"`
+		WebTrans struct {
+			List []struct {
+				Trans []struct {
+					Value string `json:"value"`
+				} `json:"trans"`
+			} `json:"web-translation"`
+		} `json:"web_trans"`
+		Collins struct {
+			Entries []struct {
+				Entries struct {
+					Entry []struct {
+						TranEntry []struct {
+							PosEntry struct {
+								Pos string `json:"pos"`
+							} `json:"pos_entry"`
+							Tran  string `json:"tran"`
+							ExamS struct {
+								Sent []struct {
+									Eng string `json:"eng_sent"`
+									Chn string `json:"chn_sent"`
+								} `json:"sent"`
+							} `json:"exam_sents"`
+						} `json:"tran_entry"`
+					} `json:"entry"`
+				} `json:"entries"`
+			} `json:"collins_entries"`
+		} `json:"collins"`
+		Phrs struct {
+			List []struct {
+				Phr struct {
+					Headword struct {
+						L struct {
+							I string `json:"i"`
+						} `json:"l"`
+					} `json:"headword"`
+					Trs []struct {
+						Tr struct {
+							L struct {
+								I string `json:"i"`
+							} `json:"l"`
+						} `json:"tr"`
+					} `json:"trs"`
+				} `json:"phr"`
+			} `json:"phrs"`
+		} `json:"phrs"`
+		BlngSents struct {
+			Pairs []struct {
+				Sentence            string `json:"sentence"`
+				SentenceTranslation string `json:"sentence-translation"`
+			} `json:"sentence-pair"`
+		} `json:"blng_sents_part"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, err
@@ -417,6 +544,64 @@ func LookupYoudao(ctx context.Context, word string) (*YoudaoDict, error) {
 				}
 				d.Explains = append(d.Explains, strings.Join(sb, ""))
 			}
+		}
+	}
+	if len(raw.WebTrans.List) > 0 {
+		for _, t := range raw.WebTrans.List[0].Trans {
+			if val := strings.TrimSpace(t.Value); val != "" && len(d.WebTrans) < 4 {
+				d.WebTrans = append(d.WebTrans, val)
+			}
+		}
+	}
+	for _, ce := range raw.Collins.Entries {
+		for _, ent := range ce.Entries.Entry {
+			for _, te := range ent.TranEntry {
+				if len(d.Collins) >= 3 {
+					break
+				}
+				meaning := stripSimpleHTML(te.Tran)
+				if meaning == "" {
+					continue
+				}
+				item := YoudaoCollins{
+					POS:     strings.TrimSpace(te.PosEntry.Pos),
+					Meaning: meaning,
+				}
+				if len(te.ExamS.Sent) > 0 {
+					eng := stripSimpleHTML(te.ExamS.Sent[0].Eng)
+					chn := stripSimpleHTML(te.ExamS.Sent[0].Chn)
+					if eng != "" && chn != "" {
+						item.Example = eng + " — " + chn
+					} else if eng != "" {
+						item.Example = eng
+					}
+				}
+				d.Collins = append(d.Collins, item)
+			}
+		}
+	}
+	for _, p := range raw.Phrs.List {
+		if len(d.Phrases) >= 4 {
+			break
+		}
+		hw := strings.TrimSpace(p.Phr.Headword.L.I)
+		if hw == "" || len(p.Phr.Trs) == 0 {
+			continue
+		}
+		tr := strings.TrimSpace(p.Phr.Trs[0].Tr.L.I)
+		if tr == "" {
+			continue
+		}
+		d.Phrases = append(d.Phrases, YoudaoPhrase{Phrase: hw, Meaning: tr})
+	}
+	for _, sp := range raw.BlngSents.Pairs {
+		if len(d.Examples) >= 2 {
+			break
+		}
+		en := stripSimpleHTML(sp.Sentence)
+		zh := stripSimpleHTML(sp.SentenceTranslation)
+		if en != "" && zh != "" {
+			d.Examples = append(d.Examples, YoudaoExample{En: en, Zh: zh})
 		}
 	}
 	return d, nil
