@@ -31,8 +31,11 @@ func TestHomeReadyStateKeepsTheInputAndAIHint(t *testing.T) {
 	if strings.Contains(texts, "后台划词监听已就绪") {
 		t.Errorf("首页仍在重复侧栏的监听状态：%q", texts)
 	}
-	if strings.Contains(texts, "左侧输入单词或长句") || strings.Contains(texts, "条待复习") {
-		t.Errorf("首页仍包含冗余空态框或待复习提醒：%q", texts)
+	if !strings.Contains(texts, "伴读脉搏") {
+		t.Errorf("首页待机态缺少伴读脉搏：%q", texts)
+	}
+	if !strings.Contains(texts, "最近句法便笺") {
+		t.Errorf("首页待机态缺少最近句法便笺：%q", texts)
 	}
 	a.store.Update(func(c *Config) { c.AIEnabled = false })
 	texts = strings.Join(renderHome(t, a), "")

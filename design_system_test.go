@@ -167,6 +167,28 @@ func TestChipPaletteCoolSurface(t *testing.T) {
 	}
 }
 
+func TestSeliconFollowsActiveTheme(t *testing.T) {
+	paperAccent := accentForTheme("paper")
+	th := &ui.Theme{Dark: false, Accent: paperAccent}
+	at := newAppTheme(paperAccent)
+	if got := chipSurface(th); got != at.Surface {
+		t.Fatalf("暖纸主题悬浮条底色 = %+v，应与主题 Surface %+v 一致", got, at.Surface)
+	}
+	if got := chipBorderColor(th); got != at.BorderWindow {
+		t.Fatalf("暖纸主题悬浮条边框 = %+v，应与主题 BorderWindow %+v 一致", got, at.BorderWindow)
+	}
+}
+
+func TestPaperThemeNoColdBlueLeak(t *testing.T) {
+	at := newAppTheme(accentForTheme("paper"))
+	if at.TextDisabled.R < at.TextDisabled.B {
+		t.Fatalf("暖纸主题 TextDisabled 渗入冷蓝：%+v", at.TextDisabled)
+	}
+	if at.ShadowColor.R < at.ShadowColor.B {
+		t.Fatalf("暖纸主题 ShadowColor 渗入冷蓝：%+v", at.ShadowColor)
+	}
+}
+
 func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 	a := newTestApp()
 	a.page = "general"

@@ -223,7 +223,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		Text:          text,
 		TextSec:       textSec,
 		TextMuted:     textMuted,
-		TextDisabled:  ui.RGBA(11, 18, 32, 0.34),
+		TextDisabled:  text.Alpha(0.34),
 		BorderSubtle:  borderSubtle,
 		BorderCtrl:    borderCtrl,
 		BorderHover:   borderHover,
@@ -239,7 +239,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		Success:       ui.Hex("#10B981"),
 		SuccessSoft:   ui.Hex("#10B981").Alpha(0.12),
 		Warning:       ui.Hex("#B45309"),
-		ShadowColor:   ui.RGBA(15, 23, 42, 0.08),
+		ShadowColor:   text.Alpha(0.08),
 		InsetColor:    ui.Transparent,
 		TintSurface:   soft,
 		TintBorder:    ring,
@@ -853,26 +853,28 @@ const (
 )
 
 func chipSurface(t *ui.Theme) ui.Color {
-	return ui.Hex(chipSurfaceLight)
+	return appTheme(t).Surface
 }
 
 func chipBorderColor(t *ui.Theme) ui.Color {
-	return ui.Hex(chipBorderLight)
+	return appTheme(t).BorderWindow
 }
 
 func chipToneColors(t *ui.Theme, tone chipTone) (fg, wash ui.Color) {
+	at := appTheme(t)
 	if tone == chipTonePrimary {
-		return t.Accent, t.Accent.Alpha(0.10)
+		return at.Accent, at.Accent.Alpha(0.10)
 	}
-	return ui.Hex(chipInkLight), ui.RGBA(15, 23, 42, 0.06)
+	return at.TextSec, at.Text.Alpha(0.06)
 }
 
 func chipIconHover(t *ui.Theme) ui.Color {
-	return ui.Hex(chipInkHoverL)
+	return appTheme(t).Text
 }
 
 func chipTipColors(t *ui.Theme) (bg, fg ui.Color) {
-	return ui.Hex(chipTipBgLight), ui.Hex(chipTipFgLight)
+	at := appTheme(t)
+	return at.Text, at.Surface
 }
 
 func grammarInkFor(t *ui.Theme) grammarInk {

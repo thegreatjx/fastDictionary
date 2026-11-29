@@ -224,8 +224,13 @@ func (a *app) renderSettingsSubTabBar(c *ui.Context, t *ui.Theme, at AppTheme) {
 					btn.Background(ui.Transparent)
 				}
 				btn.Children(func() {
-					ui.Text(c, tab.label).Font(fontUI).FontSize(FontHelper).
-						FontWeight(weight).TextColor(fg).SingleLine()
+					ui.Column(c).AlignItems(ui.Center).Gap(2).Children(func() {
+						ui.Text(c, tab.label).Font(fontUI).FontSize(FontHelper).
+							FontWeight(weight).TextColor(fg).SingleLine()
+						if active {
+							ui.Box(c).Width(16).Height(2).Radius(1).Background(at.Accent)
+						}
+					})
 				})
 				if btn.Clicked() && !active {
 					a.page = tab.id
@@ -305,54 +310,58 @@ func (a *app) settingsView(c *ui.Context) {
 		ui.Box(c).Width(1).FillHeight().Background(at.BorderSubtle)
 
 		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-			ui.Box(c).FillWidth().Height(32).DragWindow()
+			ui.Box(c).FillWidth().Height(34).DragWindow()
 			ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillWidth().
 				Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space6).Children(func() {
-					if isSettingsSubPage(a.page) {
-						a.renderSettingsSubTabBar(c, t, at)
-					}
-					if saveErr := a.store.LastSaveError(); saveErr != nil {
-						SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-								ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
-								HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
-									TextColor(t.Danger).Grow(1)
-								if SecondaryButton(c, t, "重试").Clicked() {
-									a.retryConfigSave()
-								}
-								if SecondaryButton(c, t, "查看日志").Clicked() {
-									a.copyToClipboard(settingsLogPath())
-									a.setActionSavedMsg("日志路径已复制到剪贴板")
-									a.settingsRefresh()
-								}
+				ui.Row(c).FillWidth().Children(func() {
+					ui.Spacer(c).Grow(1)
+					ui.Column(c).FillWidth().MaxWidth(820).Gap(Space6).Children(func() {
+						if isSettingsSubPage(a.page) {
+							a.renderSettingsSubTabBar(c, t, at)
+						}
+						if saveErr := a.store.LastSaveError(); saveErr != nil {
+							SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+									ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
+									HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
+										TextColor(t.Danger).Grow(1)
+									if SecondaryButton(c, t, "重试").Clicked() {
+										a.retryConfigSave()
+									}
+									if SecondaryButton(c, t, "查看日志").Clicked() {
+										a.copyToClipboard(settingsLogPath())
+										a.setActionSavedMsg("日志路径已复制到剪贴板")
+										a.settingsRefresh()
+									}
+								})
 							})
-						})
-					}
-					switch a.page {
-					case "home":
-						a.pageHome(c, t, cfg)
-					case "general":
-						a.pageGeneral(c, t, cfg)
-					case "selection":
-						a.pageSelection(c, t, cfg)
-					case "actions":
-						a.pageCustomActions(c, t, cfg)
-					case "vocabulary":
-						a.pageVocabulary(c, t, cfg)
-					case "notebook":
-						a.pageNotebook(c, t, cfg)
-					case "translate":
-						a.pageTranslate(c, t, cfg)
-					case "dict":
-						a.pageDict(c, t, cfg)
-					case "ai":
-						a.pageAI(c, t, cfg)
-					case "hotkey":
-						a.pageHotkey(c, t, cfg)
-					default:
-						a.pageAbout(c, t, cfg)
-					}
+						}
+						switch a.page {
+						case "home":
+							a.pageHome(c, t, cfg)
+						case "general":
+							a.pageGeneral(c, t, cfg)
+						case "selection":
+							a.pageSelection(c, t, cfg)
+						case "actions":
+							a.pageCustomActions(c, t, cfg)
+						case "vocabulary":
+							a.pageVocabulary(c, t, cfg)
+						case "notebook":
+							a.pageNotebook(c, t, cfg)
+						case "translate":
+							a.pageTranslate(c, t, cfg)
+						case "dict":
+							a.pageDict(c, t, cfg)
+						case "ai":
+							a.pageAI(c, t, cfg)
+						case "hotkey":
+							a.pageHotkey(c, t, cfg)
+						default:
+							a.pageAbout(c, t, cfg)
+						}
+					})
+					ui.Spacer(c).Grow(1)
 				})
 			})
 		})
