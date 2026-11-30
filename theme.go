@@ -97,7 +97,7 @@ type AppTheme struct {
 }
 
 func defaultAccent() ui.Color {
-	return ui.Hex("#2B56B5")
+	return ui.Hex("#2C5E4F")
 }
 
 type accentChoice struct {
@@ -112,14 +112,14 @@ type accentChoice struct {
 
 var accentChoices = []accentChoice{
 	{
-		Value: "sky", Label: "霁蓝",
-		Light: ui.Hex("#2B56B5"), LightHover: ui.Hex("#224596"), LightPress: ui.Hex("#1A3678"),
-		LightSoft: ui.Hex("#EFF4FC"), LightSoftBorder: ui.Hex("#C7D8F5"),
+		Value: "sky", Label: "松烟",
+		Light: ui.Hex("#2C5E4F"), LightHover: ui.Hex("#224B3E"), LightPress: ui.Hex("#18382E"),
+		LightSoft: ui.Hex("#EDF3F0"), LightSoftBorder: ui.Hex("#C5DBD3"),
 	},
 	{
-		Value: "mint", Label: "松青",
-		Light: ui.Hex("#1A6B63"), LightHover: ui.Hex("#14554F"), LightPress: ui.Hex("#0E403B"),
-		LightSoft: ui.Hex("#EFF8F6"), LightSoftBorder: ui.Hex("#BCE0DA"),
+		Value: "mint", Label: "霁蓝",
+		Light: ui.Hex("#2F5473"), LightHover: ui.Hex("#24435C"), LightPress: ui.Hex("#1A3246"),
+		LightSoft: ui.Hex("#EDF2F6"), LightSoftBorder: ui.Hex("#C8D7E4"),
 	},
 	{
 		Value: "violet", Label: "墨堇",
@@ -189,17 +189,17 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
-	canvas := ui.Hex("#F4F6FA")
-	surface := ui.Hex("#FFFFFF")
-	surfaceHover := ui.Hex("#F1F5F9")
-	surfacePress := ui.Hex("#E2E8F0")
-	text := ui.Hex("#0B1220")
-	textSec := ui.Hex("#475569")
-	textMuted := ui.Hex("#5A6B82")
-	borderSubtle := ui.Hex("#E4E9F2")
-	borderCtrl := ui.Hex("#D3DCE8")
-	borderHover := ui.Hex("#B8C6D9")
-	borderWindow := ui.Hex("#DCE3EE")
+	canvas := ui.Hex("#F2F1ED")
+	surface := ui.Hex("#FAF9F6")
+	surfaceHover := ui.Hex("#ECEAE4")
+	surfacePress := ui.Hex("#E2DFD7")
+	text := ui.Hex("#1C1E21")
+	textSec := ui.Hex("#4A4945")
+	textMuted := ui.Hex("#63615B")
+	borderSubtle := ui.Hex("#E7E5DE")
+	borderCtrl := ui.Hex("#DBD8CF")
+	borderHover := ui.Hex("#C6C2B7")
+	borderWindow := ui.Hex("#E2DFD7")
 	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
 		canvas = ui.Hex("#F3EDE2")
 		surface = ui.Hex("#FAF7F0")
@@ -217,7 +217,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		Canvas:        canvas,
 		Surface:       surface,
 		SurfaceSubtle: soft,
-		SurfaceElev:   surface,
+		SurfaceElev:   white,
 		SurfaceHover:  surfaceHover,
 		SurfacePress:  surfacePress,
 		Text:          text,

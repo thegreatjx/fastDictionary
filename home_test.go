@@ -31,8 +31,8 @@ func TestHomeReadyStateKeepsTheInputAndAIHint(t *testing.T) {
 	if strings.Contains(texts, "后台划词监听已就绪") {
 		t.Errorf("首页仍在重复侧栏的监听状态：%q", texts)
 	}
-	if !strings.Contains(texts, "伴读脉搏") {
-		t.Errorf("首页待机态缺少伴读脉搏：%q", texts)
+	if !strings.Contains(texts, "书桌") {
+		t.Errorf("首页待机态缺少日期书桌眉标：%q", texts)
 	}
 	if !strings.Contains(texts, "最近句法便笺") {
 		t.Errorf("首页待机态缺少最近句法便笺：%q", texts)

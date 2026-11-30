@@ -158,11 +158,12 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 		Role(ui.RoleTreeItem).Focusable().FillWidth().
 		Padding(0, Space2+2).Gap(Space2 + 2).Justify(ui.Start).AlignItems(ui.Center)
 	if active {
-		b.Background(at.Text.Alpha(0.065))
+		b.Background(at.Surface).Border(1, at.BorderSubtle).
+			Shadow(0, 1, 3, 0, at.ShadowColor)
 	} else if b.Hovered() {
-		b.Background(at.Text.Alpha(0.035))
+		b.Background(at.Text.Alpha(0.035)).Border(1, ui.Transparent)
 	} else {
-		b.Background(ui.Transparent)
+		b.Background(ui.Transparent).Border(1, ui.Transparent)
 	}
 	iconCol := at.TextMuted
 	textCol := at.TextSec
@@ -260,8 +261,8 @@ func (a *app) settingsView(c *ui.Context) {
 		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, Space3, Space3, Space3).Gap(Space2).
 			Background(at.Canvas).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2+2).Padding(2, Space2, Space2, Space2).DragWindow().Children(func() {
-				ui.Box(c).Size(28, 28).Radius(RadiusSM).Background(at.Accent).Center().Shrink(0).Children(func() {
-					ui.Icon(c, iconDict).Size(15, 15).TextColor(at.AccentText)
+				ui.Box(c).Size(28, 28).Radius(RadiusSM).Background(at.Text).Center().Shrink(0).Children(func() {
+					ui.Icon(c, iconDict).Size(15, 15).TextColor(at.Surface)
 				})
 				ui.Text(c, appTitle).Font(fontUI).FontSize(FontSection).FontWeight(700).
 					TextColor(at.Text).SingleLine().Grow(1)

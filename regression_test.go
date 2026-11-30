@@ -56,7 +56,7 @@ func TestSaveKeepsBackupCopy(t *testing.T) {
 
 func TestThemeIsDaylightOnly(t *testing.T) {
 	at := newAppTheme(defaultAccent())
-	if at.Canvas != ui.Hex("#F4F6FA") || at.Surface != ui.Hex("#FFFFFF") {
+	if at.Canvas != ui.Hex("#F2F1ED") || at.Surface != ui.Hex("#FAF9F6") {
 		t.Fatalf("expected daylight paper canvas/surface, got %+v / %+v", at.Canvas, at.Surface)
 	}
 }

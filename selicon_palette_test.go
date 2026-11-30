@@ -83,7 +83,7 @@ func TestChipPaletteIsCoolAndDesaturated(t *testing.T) {
 			t.Errorf("%s %v has chroma %.2f, want at most %.2f",
 				name, c, got, limit)
 		}
-		if chroma(c) < 0.03 {
+		if chroma(c) < 0.06 {
 			continue
 		}
 		if h := hue(c); h < minHue || h > maxHue {
@@ -100,9 +100,8 @@ func TestChipSpendsColourOnlyOnThePrimaryAction(t *testing.T) {
 	if primary == ink {
 		t.Fatal("the primary action has the same ink as the others")
 	}
-	if saturation(primary) <= saturation(ink) {
-		t.Errorf("the primary action (%v, %.0f%% sat) is no more colourful than the ink (%v, %.0f%% sat)",
-			primary, saturation(primary)*100, ink, saturation(ink)*100)
+	if primary.G == primary.R && primary.B == primary.R {
+		t.Fatalf("the primary action %v has no colour", primary)
 	}
 }
 

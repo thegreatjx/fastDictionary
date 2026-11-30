@@ -124,8 +124,15 @@ func (a *app) pageHome(c *ui.Context, t *ui.Theme, cfg Config) {
 	}
 
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
-		ui.Text(c, "查词与翻译").Font(fontUI).FontSize(FontPageTitle).FontWeight(600).
-			LineHeight(1.35).TextColor(at.Text).SingleLine()
+		ui.Column(c).Gap(2).Children(func() {
+			now := time.Now()
+			weekdays := [...]string{"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"}
+			dateStr := fmt.Sprintf("%d月%d日 %s · 书桌", int(now.Month()), now.Day(), weekdays[now.Weekday()])
+			ui.Text(c, dateStr).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+			ui.Text(c, "查词与翻译").Font(fontUI).FontSize(FontPageTitle).FontWeight(600).
+				LineHeight(1.3).TextColor(at.Text).SingleLine()
+		})
+		ui.Spacer(c).Grow(1)
 		tabs := enabledHomeTabs(cfg)
 		if len(tabs) > 1 {
 			SegmentedControlMapped(c, true, h.tab, func(tab string) {
@@ -139,36 +146,14 @@ func (a *app) pageHome(c *ui.Context, t *ui.Theme, cfg Config) {
 					a.homeClear()
 				}
 			}
-			btnPaste := ui.ButtonBase(c).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space2+2).
-				Background(ui.Transparent).Center()
-			if btnPaste.Hovered() {
-				btnPaste.Background(at.SurfaceHover)
-			}
-			btnPaste.Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Icon(c, iconCopy).Size(14, 14).TextColor(at.TextSec)
-					ui.Text(c, "粘贴并翻译").Font(fontUI).FontSize(FontHelper).FontWeight(500).TextColor(at.TextSec).SingleLine()
-				})
-			})
+			btnPaste := IconButton(c, t, iconCopy, "粘贴并翻译")
 			if btnPaste.Clicked() {
 				if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
 					a.home.input = clip
 					a.homeSubmit(clip)
 				}
 			}
-
-			btnShot := ui.ButtonBase(c).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space2+2).
-				Background(ui.Transparent).Center().
-				Tooltip("框选屏幕区域并识别翻译 (" + cfg.HotkeyScreenshot + ")")
-			if btnShot.Hovered() {
-				btnShot.Background(at.SurfaceHover)
-			}
-			btnShot.Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Icon(c, iconScreenshot).Size(14, 14).TextColor(at.TextSec)
-					ui.Text(c, "截图翻译").Font(fontUI).FontSize(FontHelper).FontWeight(500).TextColor(at.TextSec).SingleLine()
-				})
-			})
+			btnShot := IconButton(c, t, iconScreenshot, "截图翻译 ("+cfg.HotkeyScreenshot+")")
 			if btnShot.Clicked() {
 				a.TriggerScreenshotOCR()
 			}
@@ -204,100 +189,105 @@ func (a *app) pageHome(c *ui.Context, t *ui.Theme, cfg Config) {
 		submitLabel = "润色"
 	}
 
-	ui.Column(c).FillWidth().Gap(Space4).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-			inputCard := ui.Box(c).FillWidth().Radius(RadiusTrack).
-				Background(at.Surface).Border(1, at.BorderCtrl).Clip()
-			inputCard.Children(func() {
-				ui.Column(c).FillWidth().Children(func() {
-					ta := ui.TextArea(c, &a.home.input).Height(inputH).FillWidth().
-						BorderWidth(0).Background(ui.Transparent).FocusRing(false).
-						Padding(Space3, Space4).FontSize(14).LineHeight(1.55).
-						Placeholder(placeholder).
-						OnTextKey(func(k ui.TextKey) bool {
-							if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
-								if txt := CleanSelectionText(k.Text()); txt != "" {
-									a.home.input = k.Text()
-									a.homeSubmit(txt)
-								}
-								return true
-							}
-							return false
-						})
-					if ta.Focused() {
-						inputCard.Border(1, at.AccentRing)
-					} else if !hasResult {
-						if c.Shortcut(0, ui.KeySpace) {
-							entry, _, _, _ := a.pickDeskWord(time.Now())
-							if strings.TrimSpace(entry.Term) != "" {
-								PlaySpeechLang(entry.Term, a.speechLang(), false)
-							}
-						} else if c.Shortcut(0, ui.KeyR) {
-							a.mu.Lock()
-							a.home.deskWordOffset++
-							a.home.deskMaskDef = false
-							a.mu.Unlock()
-							a.settingsRefresh()
-						}
-					}
-
-					ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-
-					ui.Box(c).FillWidth().Padding(Space2, Space3).Background(at.Canvas.Alpha(0.6)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-							targetLabel := langLabels[cfg.TargetLang]
-							if targetLabel == "" {
-								targetLabel = "简体中文"
-							}
-							ui.Text(c, "自动检测").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
-							ui.MenuButton(c, "→ "+targetLabel, func(m *ui.Menu) {
-								buildLangMenu(m, cfg.TargetLang, func(code string) {
-									a.store.Update(func(c *Config) { c.TargetLang = code })
-									a.mu.Lock()
-									src := a.home.source
-									a.mu.Unlock()
-									if src != "" {
-										a.homeTranslate(src, false)
+	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
+		ui.Row(c).FillWidth().Children(func() {
+			ui.Spacer(c).Grow(1)
+			ui.Column(c).FillWidth().MaxWidth(580).Gap(Space3).Children(func() {
+				inputCard := ui.Box(c).FillWidth().Radius(RadiusWindow).
+					Background(at.SurfaceElev).Border(1, at.BorderCtrl).
+					Shadow(0, 4, 16, -4, at.ShadowColor).Clip()
+				inputCard.Children(func() {
+					ui.Column(c).FillWidth().Children(func() {
+						ta := ui.TextArea(c, &a.home.input).Height(inputH).FillWidth().
+							BorderWidth(0).Background(ui.Transparent).FocusRing(false).
+							Padding(Space3, Space4).FontSize(14).LineHeight(1.55).
+							Placeholder(placeholder).
+							OnTextKey(func(k ui.TextKey) bool {
+								if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+									if txt := CleanSelectionText(k.Text()); txt != "" {
+										a.home.input = k.Text()
+										a.homeSubmit(txt)
 									}
-								})
-							}).Height(24).FontSize(FontHelper).Shrink(0)
-							runeCount := len([]rune(strings.TrimSpace(a.home.input)))
-							if runeCount > 0 {
-								ui.Text(c, fmt.Sprintf("%d 字", runeCount)).Font(fontMono).
-									FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
-							}
-							if prob := cfg.AISetupProblem(); prob != "" {
-								btnAI := ui.ButtonBase(c).Height(24).Radius(RadiusXS).Padding(0, Space2).
-									Background(at.TintSurface).Border(1, at.TintBorder)
-								if btnAI.Hovered() {
-									btnAI.Background(at.AccentSoft)
+									return true
 								}
-								btnAI.Children(func() {
-									ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-										ui.Icon(c, iconSparkles).Size(12, 12).TextColor(at.Accent)
-										ui.Text(c, "配置 AI 服务后可解锁精翻与拆解（"+prob+"）").
-											Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(at.Accent).SingleLine()
+								return false
+							})
+						if ta.Focused() {
+							inputCard.Border(1, at.AccentRing)
+						} else if !hasResult {
+							if c.Shortcut(0, ui.KeySpace) {
+								entry, _, _, _ := a.pickDeskWord(time.Now())
+								if strings.TrimSpace(entry.Term) != "" {
+									PlaySpeechLang(entry.Term, a.speechLang(), false)
+								}
+							} else if c.Shortcut(0, ui.KeyR) {
+								a.mu.Lock()
+								a.home.deskWordOffset++
+								a.home.deskMaskDef = false
+								a.mu.Unlock()
+								a.settingsRefresh()
+							}
+						}
+
+						ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+
+						ui.Box(c).FillWidth().Padding(Space2, Space3).Background(at.Canvas.Alpha(0.6)).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+								targetLabel := langLabels[cfg.TargetLang]
+								if targetLabel == "" {
+									targetLabel = "简体中文"
+								}
+								ui.Text(c, "自动检测").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+								ui.MenuButton(c, "→ "+targetLabel, func(m *ui.Menu) {
+									buildLangMenu(m, cfg.TargetLang, func(code string) {
+										a.store.Update(func(c *Config) { c.TargetLang = code })
+										a.mu.Lock()
+										src := a.home.source
+										a.mu.Unlock()
+										if src != "" {
+											a.homeTranslate(src, false)
+										}
 									})
-								})
-								if btnAI.Clicked() {
-									a.page = "ai"
-									a.settingsRefresh()
+								}).Height(24).FontSize(FontHelper).Shrink(0)
+								runeCount := len([]rune(strings.TrimSpace(a.home.input)))
+								if runeCount > 0 {
+									ui.Text(c, fmt.Sprintf("%d 字", runeCount)).Font(fontMono).
+										FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
 								}
-							}
-							ui.Spacer(c).Grow(1)
-							if strings.TrimSpace(a.home.input) != "" || h.source != "" {
-								if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
-									a.homeClear()
+								if prob := cfg.AISetupProblem(); prob != "" {
+									btnAI := ui.ButtonBase(c).Height(24).Radius(RadiusXS).Padding(0, Space2).
+										Background(at.TintSurface).Border(1, at.TintBorder)
+									if btnAI.Hovered() {
+										btnAI.Background(at.AccentSoft)
+									}
+									btnAI.Children(func() {
+										ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+											ui.Icon(c, iconSparkles).Size(12, 12).TextColor(at.Accent)
+											ui.Text(c, "配置 AI 服务后可解锁精翻与拆解（"+prob+"）").
+												Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(at.Accent).SingleLine()
+										})
+									})
+									if btnAI.Clicked() {
+										a.page = "ai"
+										a.settingsRefresh()
+									}
 								}
-							}
-							if PrimaryButton(c, t, submitLabel, strings.TrimSpace(a.home.input) == "").Height(HeightCompact).Clicked() {
-								a.homeSubmit(a.home.input)
-							}
+								ui.Spacer(c).Grow(1)
+								if strings.TrimSpace(a.home.input) != "" || h.source != "" {
+									if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
+										a.homeClear()
+									}
+								}
+								if PrimaryButton(c, t, submitLabel, strings.TrimSpace(a.home.input) == "").Height(HeightCompact).Clicked() {
+									a.homeSubmit(a.home.input)
+								}
+							})
 						})
 					})
 				})
+				a.renderHomeRecentRow(c, t, at, h)
 			})
-			a.renderHomeRecentRow(c, t, at, h)
+			ui.Spacer(c).Grow(1)
 		})
 
 		if !hasResult {

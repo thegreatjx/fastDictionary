@@ -46,9 +46,9 @@ func (a *app) renderHomeRecentRow(c *ui.Context, t *ui.Theme, at AppTheme, h hom
 	recent := h.recent
 	if len(recent) == 0 {
 		entries := vocabStore.Filter("all", "")
-		for i := 0; i < len(entries) && i < 6; i++ {
+		for i := 0; i < len(entries) && i < 5; i++ {
 			term := strings.TrimSpace(entries[i].Term)
-			if term != "" && len([]rune(term)) <= 36 {
+			if term != "" && len([]rune(term)) <= 30 {
 				recent = append(recent, term)
 			}
 		}
@@ -56,17 +56,16 @@ func (a *app) renderHomeRecentRow(c *ui.Context, t *ui.Theme, at AppTheme, h hom
 	if len(recent) == 0 {
 		return
 	}
-	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Padding(0, 2).Children(func() {
-		ui.Text(c, "最近").Font(fontUI).FontSize(FontHelper).FontWeight(500).TextColor(at.TextMuted).SingleLine()
+	ui.Row(c).FillWidth().Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(Space2).Children(func() {
 		for _, item := range recent {
 			term := item
-			b := ui.ButtonBase(c).Height(26).Radius(RadiusSM).Padding(0, Space2+2).
-				Background(at.Canvas).Border(1, at.BorderSubtle).Center()
+			b := ui.ButtonBase(c).Height(24).Radius(12).Padding(0, Space3).
+				Background(ui.Transparent).Border(1, at.BorderSubtle).Center()
 			if b.Hovered() {
 				b.Background(at.SurfaceHover).Border(1, at.BorderHover)
 			}
 			b.Children(func() {
-				ui.Text(c, TruncateEllipsis(term, 22)).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).SingleLine()
+				ui.Text(c, TruncateEllipsis(term, 22)).Font(fontUI).FontSize(FontMicro).TextColor(at.TextSec).SingleLine()
 			})
 			if b.Clicked() {
 				a.home.input = term
@@ -77,7 +76,7 @@ func (a *app) renderHomeRecentRow(c *ui.Context, t *ui.Theme, at AppTheme, h hom
 }
 
 func (a *app) renderHomeStudyDesk(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config, h homeState) {
-	ui.Row(c).FillWidth().Gap(Space4).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).FillWidth().Gap(Space8).AlignItems(ui.Stretch).Children(func() {
 		a.renderDeskWordCard(c, t, at, cfg, h)
 		a.renderDeskPulseCard(c, t, at, cfg)
 	})
@@ -124,8 +123,21 @@ func (a *app) renderDeskWordCard(c *ui.Context, t *ui.Theme, at AppTheme, cfg Co
 		eyebrow = "生词本回顾"
 	}
 
-	ui.Box(c).Grow(1.38).Radius(RadiusTrack).Background(at.Canvas.Alpha(0.55)).
-		Border(1, at.BorderSubtle).Padding(Space4, Space4).Children(func() {
+	parchmentBg := at.Canvas.Mix(at.Surface, 0.35)
+	var watermark string
+	for _, r := range strings.TrimSpace(entry.Term) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			watermark = strings.ToUpper(string(r))
+			break
+		}
+	}
+	ui.Box(c).Grow(1.55).Radius(RadiusWindow).Background(parchmentBg).
+		Border(1, at.BorderSubtle).Padding(Space6, Space6).Clip().Children(func() {
+		if watermark != "" {
+			ui.Text(c, watermark).Absolute().Right(18).Top(6).
+				Font(fontHeadword).FontSize(112).FontWeight(700).
+				TextColor(at.Text.Alpha(0.055)).SingleLine()
+		}
 		ui.Column(c).FillWidth().FillHeight().Gap(Space3).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
 				ui.Box(c).Size(6, 6).Radius(3).Background(at.Accent).Shrink(0)
@@ -169,7 +181,7 @@ func (a *app) renderDeskWordCard(c *ui.Context, t *ui.Theme, at AppTheme, cfg Co
 			})
 
 			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, entry.Term).Font(fontHeadword).FontSize(22).FontWeight(600).
+				ui.Text(c, entry.Term).Font(fontHeadword).FontSize(30).FontWeight(600).
 					TextColor(at.Text).SingleLine()
 				if ph := strings.TrimSpace(entry.Phonetic); ph != "" {
 					ui.Text(c, ph).Font(fontIPA).FontSize(FontHelper).TextColor(at.TextSec).SingleLine()
@@ -219,7 +231,7 @@ func (a *app) renderDeskWordCard(c *ui.Context, t *ui.Theme, at AppTheme, cfg Co
 
 			if ex := strings.TrimSpace(entry.Context); ex != "" {
 				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space2 + 2).Children(func() {
-					ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
+					ui.Box(c).Width(2).Radius(1).Background(at.Accent).Shrink(0)
 					ui.Text(c, TruncateEllipsis(ex, 110)).Font(fontUI).FontSize(FontHelper).
 						LineHeight(1.55).TextColor(at.TextSec).Wrap().Grow(1)
 				})
@@ -268,44 +280,41 @@ func (a *app) renderDeskPulseCard(c *ui.Context, t *ui.Theme, at AppTheme, cfg C
 	dueCount := vocabStore.DueCount(now)
 	grammarNotes := notebookStore.Filter("grammar", "")
 
-	ui.Box(c).Grow(1.0).Radius(RadiusTrack).Background(at.Canvas.Alpha(0.55)).
-		Border(1, at.BorderSubtle).Padding(Space4, Space4).Children(func() {
-		ui.Column(c).FillWidth().FillHeight().Gap(Space3).Children(func() {
+	ui.Box(c).Grow(1.0).Padding(Space2, 0, Space2, Space2).Children(func() {
+		ui.Column(c).FillWidth().FillHeight().Gap(Space4).Children(func() {
 			ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "伴读脉搏").Font(fontUI).FontSize(FontHelper).FontWeight(600).
-						TextColor(at.TextSec).SingleLine().Grow(1)
-					ui.Text(c, "近 14 天").Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).
-						TextColor(at.TextMuted).SingleLine()
+					ui.Text(c, "14 天伴读轨迹").Font(fontUI).FontSize(FontHelper).FontWeight(600).
+						TextColor(at.Text).SingleLine().Grow(1)
 				})
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(5).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					for i, d := range days {
 						var alpha float32
 						switch {
 						case d.Count == 0:
-							alpha = 0.08
+							alpha = 0.10
 						case d.Count <= 2:
-							alpha = 0.28
+							alpha = 0.32
 						case d.Count <= 5:
-							alpha = 0.58
+							alpha = 0.62
 						default:
-							alpha = 0.92
+							alpha = 0.94
 						}
-						cell := ui.Box(c).Size(11, 11).Radius(3).
+						cell := ui.Box(c).Size(12, 12).Radius(6).
 							Background(at.Accent.Alpha(alpha)).
 							Tooltip(fmt.Sprintf("%d月%d日 · 收录 %d 条", int(d.Date.Month()), d.Date.Day(), d.Count))
 						if i == len(days)-1 {
-							cell.Border(1, at.Accent.Alpha(0.75))
+							cell.Border(1, at.Accent)
 						}
 					}
 				})
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
-					ui.Text(c, fmt.Sprintf("今日 %d", todayCount)).Font(fontMono).FontFeatures("tnum").
-						FontSize(FontMicro).TextColor(at.TextSec).SingleLine()
-					ui.Text(c, fmt.Sprintf("生词 %d", len(allVocab))).Font(fontMono).FontFeatures("tnum").
-						FontSize(FontMicro).TextColor(at.TextSec).SingleLine()
-					ui.Text(c, fmt.Sprintf("待复习 %d", dueCount)).Font(fontMono).FontFeatures("tnum").
-						FontSize(FontMicro).TextColor(at.Accent).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d", todayCount)).Font(fontHeadword).FontSize(18).FontWeight(600).TextColor(at.Text).SingleLine()
+					ui.Text(c, "/").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d", len(allVocab))).Font(fontHeadword).FontSize(18).FontWeight(600).TextColor(at.Text).SingleLine()
+					ui.Text(c, "/").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d", dueCount)).Font(fontHeadword).FontSize(18).FontWeight(600).TextColor(at.Accent).SingleLine()
+					ui.Text(c, "今日 · 生词 · 待复习").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
 				})
 			})
 
