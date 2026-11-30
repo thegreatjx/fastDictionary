@@ -51,9 +51,14 @@ type homeState struct {
 	wordSaved     bool
 	transSaved    bool
 
-	recent         []string
-	deskWordOffset int
-	deskMaskDef    bool
+	recent            []string
+	deskWordOffset    int
+	deskMaskDef       bool
+	dictQuery         string
+	dictSelected      string
+	dictListScroll    ui.ScrollState
+	dictDetailScroll  ui.ScrollState
+	splitResultScroll ui.ScrollState
 }
 
 func (h *homeState) cancelRefineLocked() {

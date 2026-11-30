@@ -1060,6 +1060,9 @@ func (a *app) toggleMoreFlyout() {
 	}
 	a.hideChipTip()
 
+	if sx, sy := selWin.Position(); sx != 0 || sy != 0 {
+		chipX, chipY = sx, sy
+	}
 	chipW := a.currentSelectionChipWidth()
 	mx := chipX + chipW - moreMenuWidth
 	my := chipY + selIconHeight + 6
@@ -1081,6 +1084,8 @@ func (a *app) toggleMoreFlyout() {
 
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:         appTitle + " Menu",
+		X:             mx,
+		Y:             my,
 		Width:         moreMenuWidth,
 		Height:        moreMenuHeight,
 		Hidden:        true,
@@ -1100,6 +1105,7 @@ func (a *app) toggleMoreFlyout() {
 	a.moreFlyoutShown = true
 	a.mu.Unlock()
 
+	win.SetPosition(mx, my)
 	win.SetAlwaysOnTop(true)
 	win.ShowInactive()
 	mygo.RunOnMain(func() {

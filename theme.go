@@ -43,7 +43,8 @@ const (
 	ControlColumn   float32 = 520
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
-	NavWidth                = 212
+	NavWidth                = 168
+	ListPaneWidth           = 252
 	TrayWidth               = 300
 	TrayHeight              = 248
 
@@ -62,6 +63,7 @@ const (
 
 type AppTheme struct {
 	Canvas        ui.Color
+	ListPane      ui.Color
 	Surface       ui.Color
 	SurfaceSubtle ui.Color
 	SurfaceElev   ui.Color
@@ -73,10 +75,11 @@ type AppTheme struct {
 	TextMuted    ui.Color
 	TextDisabled ui.Color
 
-	BorderSubtle ui.Color
-	BorderCtrl   ui.Color
-	BorderHover  ui.Color
-	BorderWindow ui.Color
+	BorderHairline ui.Color
+	BorderSubtle   ui.Color
+	BorderCtrl     ui.Color
+	BorderHover    ui.Color
+	BorderWindow   ui.Color
 
 	Accent        ui.Color
 	AccentHover   ui.Color
@@ -189,60 +192,68 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
-	canvas := ui.Hex("#F2F1ED")
-	surface := ui.Hex("#FAF9F6")
-	surfaceHover := ui.Hex("#ECEAE4")
-	surfacePress := ui.Hex("#E2DFD7")
-	text := ui.Hex("#1C1E21")
-	textSec := ui.Hex("#4A4945")
-	textMuted := ui.Hex("#63615B")
-	borderSubtle := ui.Hex("#E7E5DE")
-	borderCtrl := ui.Hex("#DBD8CF")
-	borderHover := ui.Hex("#C6C2B7")
-	borderWindow := ui.Hex("#E2DFD7")
+	canvas := ui.Hex("#F5F5F4")
+	listPane := ui.Hex("#FAFAFA")
+	surface := ui.Hex("#FFFFFF")
+	surfaceElev := ui.Hex("#FFFFFF")
+	surfaceHover := ui.Hex("#F0F0EE")
+	surfacePress := ui.Hex("#E7E6E3")
+	text := ui.Hex("#18181B")
+	textSec := ui.Hex("#52525B")
+	textMuted := ui.Hex("#686870")
+	borderHairline := ui.Hex("#ECECEA")
+	borderSubtle := ui.Hex("#ECECEA")
+	borderCtrl := ui.Hex("#DCDCD8")
+	borderHover := ui.Hex("#C6C6C0")
+	borderWindow := ui.Hex("#D4D4CE")
 	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
-		canvas = ui.Hex("#F3EDE2")
+		canvas = ui.Hex("#EFEAE0")
+		listPane = ui.Hex("#F5F1E8")
 		surface = ui.Hex("#FAF7F0")
-		surfaceHover = ui.Hex("#EFE8DB")
-		surfacePress = ui.Hex("#E4DAC8")
-		text = ui.Hex("#1F1D1A")
-		textSec = ui.Hex("#4A433B")
-		textMuted = ui.Hex("#5C5349")
-		borderSubtle = ui.Hex("#E4DACA")
+		surfaceElev = ui.Hex("#FCF9F2")
+		surfaceHover = ui.Hex("#EAE3D5")
+		surfacePress = ui.Hex("#E0D6C4")
+		text = ui.Hex("#231F1A")
+		textSec = ui.Hex("#5C5449")
+		textMuted = ui.Hex("#635A4F")
+		borderHairline = ui.Hex("#E6DFD2")
+		borderSubtle = ui.Hex("#E6DFD2")
 		borderCtrl = ui.Hex("#D5C7B2")
 		borderHover = ui.Hex("#BEA98E")
 		borderWindow = ui.Hex("#DFD4C2")
 	}
 	return AppTheme{
-		Canvas:        canvas,
-		Surface:       surface,
-		SurfaceSubtle: soft,
-		SurfaceElev:   white,
-		SurfaceHover:  surfaceHover,
-		SurfacePress:  surfacePress,
-		Text:          text,
-		TextSec:       textSec,
-		TextMuted:     textMuted,
-		TextDisabled:  text.Alpha(0.34),
-		BorderSubtle:  borderSubtle,
-		BorderCtrl:    borderCtrl,
-		BorderHover:   borderHover,
-		BorderWindow:  borderWindow,
-		Accent:        accent,
-		AccentHover:   accentHoverFor(accent),
-		AccentPress:   accentPressFor(accent),
-		AccentSoft:    soft,
-		AccentRing:    ring,
-		AccentText:    white,
-		Danger:        danger,
-		DangerHoverBg: danger.Alpha(0.08),
-		Success:       ui.Hex("#10B981"),
-		SuccessSoft:   ui.Hex("#10B981").Alpha(0.12),
-		Warning:       ui.Hex("#B45309"),
-		ShadowColor:   text.Alpha(0.08),
-		InsetColor:    ui.Transparent,
-		TintSurface:   soft,
-		TintBorder:    ring,
+		Canvas:         canvas,
+		ListPane:       listPane,
+		Surface:        surface,
+		SurfaceSubtle:  soft,
+		SurfaceElev:    surfaceElev,
+		SurfaceHover:   surfaceHover,
+		SurfacePress:   surfacePress,
+		Text:           text,
+		TextSec:        textSec,
+		TextMuted:      textMuted,
+		TextDisabled:   text.Alpha(0.32),
+		BorderHairline: borderHairline,
+		BorderSubtle:   borderSubtle,
+		BorderCtrl:     borderCtrl,
+		BorderHover:    borderHover,
+		BorderWindow:   borderWindow,
+		Accent:         accent,
+		AccentHover:    accentHoverFor(accent),
+		AccentPress:    accentPressFor(accent),
+		AccentSoft:     soft,
+		AccentRing:     ring,
+		AccentText:     white,
+		Danger:         danger,
+		DangerHoverBg:  danger.Alpha(0.08),
+		Success:        ui.Hex("#10B981"),
+		SuccessSoft:    ui.Hex("#10B981").Alpha(0.12),
+		Warning:        ui.Hex("#B45309"),
+		ShadowColor:    text.Alpha(0.08),
+		InsetColor:     ui.Transparent,
+		TintSurface:    soft,
+		TintBorder:     ring,
 	}
 }
 
@@ -559,15 +570,15 @@ func (sc *settingCard) Custom(fn func()) {
 }
 
 func SettingCard(c *ui.Context, t *ui.Theme, title string, fn func(*settingCard)) {
+	at := appTheme(t)
 	ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 		if title != "" {
 			SectionTitle(c, t, title)
 		}
-		SurfaceCard(c, t).Padding(0, 0).Children(func() {
-			sc := &settingCard{c: c, t: t}
-			ui.Column(c).FillWidth().Children(func() {
-				fn(sc)
-			})
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+		sc := &settingCard{c: c, t: t}
+		ui.Column(c).FillWidth().Children(func() {
+			fn(sc)
 		})
 	})
 }

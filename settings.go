@@ -124,7 +124,8 @@ type settingsNavGroup struct {
 }
 
 var workbenchNavItems = []settingsNavEntry{
-	{"home", "查词翻译", iconTranslate},
+	{"home", "词典查词", iconDict},
+	{"split_translate", "翻译对照", iconTranslate},
 	{"vocabulary", "生词本", iconBookmark},
 	{"notebook", "句法笔记", iconGrammar},
 }
@@ -142,7 +143,7 @@ var settingsSubTabs = []settingsNavEntry{
 
 func isSettingsSubPage(page string) bool {
 	switch page {
-	case "home", "vocabulary", "notebook":
+	case "home", "split_translate", "vocabulary", "notebook":
 		return false
 	default:
 		return true
@@ -154,20 +155,19 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 	if len(forceActive) > 0 {
 		active = forceActive[0]
 	}
-	b := ui.ButtonBase(c).Key(item.id).Height(34).Radius(RadiusSM).
+	b := ui.ButtonBase(c).Key(item.id).Height(32).Radius(RadiusSM).
 		Role(ui.RoleTreeItem).Focusable().FillWidth().
-		Padding(0, Space2+2).Gap(Space2 + 2).Justify(ui.Start).AlignItems(ui.Center)
+		Padding(0, Space2, 0, 6).Gap(Space2).Justify(ui.Start).AlignItems(ui.Center)
 	if active {
-		b.Background(at.Surface).Border(1, at.BorderSubtle).
-			Shadow(0, 1, 3, 0, at.ShadowColor)
+		b.Background(at.Text.Alpha(0.065))
 	} else if b.Hovered() {
-		b.Background(at.Text.Alpha(0.035)).Border(1, ui.Transparent)
+		b.Background(at.Text.Alpha(0.03))
 	} else {
-		b.Background(ui.Transparent).Border(1, ui.Transparent)
+		b.Background(ui.Transparent)
 	}
 	iconCol := at.TextMuted
 	textCol := at.TextSec
-	weight := 500
+	weight := 400
 	if active {
 		iconCol, textCol, weight = at.Accent, at.Text, 600
 	} else if b.Hovered() {
@@ -181,22 +181,19 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 		count = GetNotebookStore().Count()
 	}
 	b.Children(func() {
+		indCol := ui.Transparent
+		if active {
+			indCol = at.Accent
+		}
+		ui.Box(c).Width(2.5).Height(14).Radius(1.5).Background(indCol).Shrink(0)
 		ui.Box(c).Width(IconSize).Height(IconSize).Shrink(0).Center().Children(func() {
-			ui.Icon(c, item.icon).Size(IconSize, IconSize).TextColor(iconCol)
+			ui.Icon(c, item.icon).Size(15, 15).TextColor(iconCol)
 		})
 		ui.Text(c, item.label).Font(fontUI).FontSize(FontControl).
 			FontWeight(weight).TextColor(textCol).SingleLine().Grow(1)
 		if count > 0 {
-			badgeBg := at.Text.Alpha(0.05)
-			badgeFg := at.TextMuted
-			if active {
-				badgeBg = at.Surface
-				badgeFg = at.TextSec
-			}
-			ui.Box(c).Padding(1, 6).Radius(10).Background(badgeBg).Shrink(0).Children(func() {
-				ui.Text(c, fmt.Sprintf("%d", count)).Font(fontMono).FontFeatures("tnum").
-					FontSize(FontMicro).FontWeight(600).TextColor(badgeFg).SingleLine()
-			})
+			ui.Text(c, fmt.Sprintf("%d", count)).Font(fontMono).FontFeatures("tnum").
+				FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 		}
 	})
 	if b.Clicked() && !active {
@@ -258,20 +255,14 @@ func (a *app) settingsView(c *ui.Context) {
 	}
 
 	ui.Row(c).FillWidth().FillHeight().Children(func() {
-		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, Space3, Space3, Space3).Gap(Space2).
+		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, Space2, Space3, Space2).Gap(Space2).
 			Background(at.Canvas).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2+2).Padding(2, Space2, Space2, Space2).DragWindow().Children(func() {
-				ui.Box(c).Size(28, 28).Radius(RadiusSM).Background(at.Text).Center().Shrink(0).Children(func() {
-					ui.Icon(c, iconDict).Size(15, 15).TextColor(at.Surface)
-				})
-				ui.Text(c, appTitle).Font(fontUI).FontSize(FontSection).FontWeight(700).
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(4, Space2, Space2, Space2).DragWindow().Children(func() {
+				ui.Icon(c, iconDict).Size(18, 18).TextColor(at.Accent)
+				ui.Text(c, appTitle).Font(fontUI).FontSize(FontSection).FontWeight(600).
 					TextColor(at.Text).SingleLine().Grow(1)
-				ui.Box(c).Padding(1, 6).Radius(RadiusXS).Background(at.Text.Alpha(0.05)).Shrink(0).Children(func() {
-					ui.Text(c, "v"+appVersion).Font(fontMono).FontFeatures("tnum").FontSize(10).
-						FontWeight(500).TextColor(at.TextMuted).SingleLine()
-				})
 			})
-			ui.Column(c).FillWidth().Gap(3).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				for _, item := range workbenchNavItems {
 					a.settingsNavItem(c, t, at, item)
 				}
@@ -280,26 +271,27 @@ func (a *app) settingsView(c *ui.Context) {
 			a.settingsNavItem(c, t, at, settingsNavEntry{"general", "偏好设置", iconGear}, isSettingsSubPage(a.page))
 			paused := !a.selectionPausedUntil().IsZero()
 			dotCol := at.Accent
-			statusText := "划词监听中"
+			statusText := "监听中"
 			if paused {
 				dotCol = at.Warning
-				statusText = "划词已暂停"
+				statusText = "已暂停"
 			} else if cfg.SelectionTrigger == "hotkey" {
 				dotCol = at.TextMuted
-				statusText = "仅快捷键"
+				statusText = "快捷键"
 			}
-			statusBtn := ui.ButtonBase(c).FillWidth().Radius(RadiusSM).Padding(Space2, Space2+2).
-				Background(at.Text.Alpha(0.04)).Justify(ui.Start).AlignItems(ui.Center)
+			statusBtn := ui.ButtonBase(c).FillWidth().Radius(RadiusSM).Padding(6, Space2).
+				Background(ui.Transparent).Justify(ui.Start).AlignItems(ui.Center)
 			if statusBtn.Hovered() {
-				statusBtn.Background(at.Text.Alpha(0.075))
+				statusBtn.Background(at.Text.Alpha(0.04))
 			}
 			statusBtn.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-					ui.Box(c).Size(7, 7).Radius(4).Background(dotCol).Shrink(0)
-					ui.Text(c, statusText).Font(fontUI).FontSize(FontHelper).FontWeight(500).
-						TextColor(at.TextSec).SingleLine().Grow(1)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(dotCol).Shrink(0)
+					ui.Text(c, statusText).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+						TextColor(at.TextMuted).SingleLine().Grow(1)
 					if hk := strings.TrimSpace(cfg.HotkeySelection); hk != "" {
-						KeycapBadge(c, t, hk)
+						ui.Text(c, hk).Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).
+							TextColor(at.TextMuted).SingleLine()
 					}
 				})
 			})
@@ -308,64 +300,70 @@ func (a *app) settingsView(c *ui.Context) {
 				a.settingsRefresh()
 			}
 		})
-		ui.Box(c).Width(1).FillHeight().Background(at.BorderSubtle)
+		ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
 
-		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-			ui.Box(c).FillWidth().Height(34).DragWindow()
-			ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillWidth().
-				Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
-				ui.Row(c).FillWidth().Children(func() {
-					ui.Spacer(c).Grow(1)
-					ui.Column(c).FillWidth().MaxWidth(820).Gap(Space6).Children(func() {
-						if isSettingsSubPage(a.page) {
-							a.renderSettingsSubTabBar(c, t, at)
-						}
-						if saveErr := a.store.LastSaveError(); saveErr != nil {
-							SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-									ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
-									HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
-										TextColor(t.Danger).Grow(1)
-									if SecondaryButton(c, t, "重试").Clicked() {
-										a.retryConfigSave()
-									}
-									if SecondaryButton(c, t, "查看日志").Clicked() {
-										a.copyToClipboard(settingsLogPath())
-										a.setActionSavedMsg("日志路径已复制到剪贴板")
-										a.settingsRefresh()
-									}
+		if a.page == "home" {
+			a.renderDictSplitView(c, t, cfg)
+		} else if a.page == "split_translate" {
+			a.renderTranslateSplitView(c, t, cfg)
+		} else {
+			ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
+				ui.Box(c).FillWidth().Height(34).DragWindow()
+				ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillWidth().
+					Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
+					ui.Row(c).FillWidth().Children(func() {
+						ui.Spacer(c).Grow(1)
+						ui.Column(c).FillWidth().MaxWidth(820).Gap(Space6).Children(func() {
+							if isSettingsSubPage(a.page) {
+								a.renderSettingsSubTabBar(c, t, at)
+							}
+							if saveErr := a.store.LastSaveError(); saveErr != nil {
+								SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
+									ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+										ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
+										HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
+											TextColor(t.Danger).Grow(1)
+										if SecondaryButton(c, t, "重试").Clicked() {
+											a.retryConfigSave()
+										}
+										if SecondaryButton(c, t, "查看日志").Clicked() {
+											a.copyToClipboard(settingsLogPath())
+											a.setActionSavedMsg("日志路径已复制到剪贴板")
+											a.settingsRefresh()
+										}
+									})
 								})
-							})
-						}
-						switch a.page {
-						case "home":
-							a.pageHome(c, t, cfg)
-						case "general":
-							a.pageGeneral(c, t, cfg)
-						case "selection":
-							a.pageSelection(c, t, cfg)
-						case "actions":
-							a.pageCustomActions(c, t, cfg)
-						case "vocabulary":
-							a.pageVocabulary(c, t, cfg)
-						case "notebook":
-							a.pageNotebook(c, t, cfg)
-						case "translate":
-							a.pageTranslate(c, t, cfg)
-						case "dict":
-							a.pageDict(c, t, cfg)
-						case "ai":
-							a.pageAI(c, t, cfg)
-						case "hotkey":
-							a.pageHotkey(c, t, cfg)
-						default:
-							a.pageAbout(c, t, cfg)
-						}
+							}
+							switch a.page {
+							case "home":
+								a.pageHome(c, t, cfg)
+							case "general":
+								a.pageGeneral(c, t, cfg)
+							case "selection":
+								a.pageSelection(c, t, cfg)
+							case "actions":
+								a.pageCustomActions(c, t, cfg)
+							case "vocabulary":
+								a.pageVocabulary(c, t, cfg)
+							case "notebook":
+								a.pageNotebook(c, t, cfg)
+							case "translate":
+								a.pageTranslate(c, t, cfg)
+							case "dict":
+								a.pageDict(c, t, cfg)
+							case "ai":
+								a.pageAI(c, t, cfg)
+							case "hotkey":
+								a.pageHotkey(c, t, cfg)
+							default:
+								a.pageAbout(c, t, cfg)
+							}
+						})
+						ui.Spacer(c).Grow(1)
 					})
-					ui.Spacer(c).Grow(1)
 				})
 			})
-		})
+		}
 	})
 
 	a.mu.Lock()

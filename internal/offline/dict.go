@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -85,10 +86,11 @@ func (e Entry) ExchangeLabel() string {
 type Store struct {
 	Paths []string
 
-	once    sync.Once
-	entries map[string]Entry
-	lemmas  map[string]string
-	loaded  bool
+	once       sync.Once
+	entries    map[string]Entry
+	lemmas     map[string]string
+	sortedKeys []string
+	loaded     bool
 }
 
 func NewStore(paths ...string) *Store {
@@ -109,6 +111,10 @@ var defaultStore = &Store{}
 
 func Lookup(word string) (Entry, bool) {
 	return defaultStore.Lookup(word)
+}
+
+func PrefixSearch(prefix string, limit int) []Entry {
+	return defaultStore.PrefixSearch(prefix, limit)
 }
 
 func Available() bool {
@@ -197,9 +203,67 @@ func (s *Store) loadReader(r io.Reader) error {
 	if err := sc.Err(); err != nil {
 		return err
 	}
+	keys := make([]string, 0, len(entries))
+	for k := range entries {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	s.entries = entries
 	s.lemmas = lemmas
+	s.sortedKeys = keys
 	return nil
+}
+
+func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
+	s.load()
+	if len(s.sortedKeys) == 0 || limit <= 0 {
+		return nil
+	}
+	p := strings.ToLower(strings.TrimSpace(prefix))
+	if p == "" {
+		return nil
+	}
+	idx := sort.SearchStrings(s.sortedKeys, p)
+	var tagged, plain []Entry
+	maxScan := limit * 12
+	if maxScan < 200 {
+		maxScan = 200
+	}
+	for i := idx; i < len(s.sortedKeys) && i-idx < maxScan; i++ {
+		k := s.sortedKeys[i]
+		if !strings.HasPrefix(k, p) {
+			break
+		}
+		e := s.entries[k]
+		if k == p {
+			tagged = append([]Entry{e}, tagged...)
+			continue
+		}
+		if e.Tag != "" {
+			if len(tagged) < limit {
+				tagged = append(tagged, e)
+			}
+		} else if len(plain) < limit {
+			plain = append(plain, e)
+		}
+		if len(tagged) >= limit {
+			break
+		}
+	}
+	out := make([]Entry, 0, limit)
+	for _, e := range tagged {
+		if len(out) >= limit {
+			break
+		}
+		out = append(out, e)
+	}
+	for _, e := range plain {
+		if len(out) >= limit {
+			break
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (s *Store) Count() int {
