@@ -138,14 +138,6 @@ func decodeOCRImage(path string) (image.Image, error) {
 	return img, nil
 }
 
-func indraRecognizeFile(ctx context.Context, path string) (string, error) {
-	img, err := decodeOCRImage(path)
-	if err != nil {
-		return "", err
-	}
-	return indraRecognize(ctx, img)
-}
-
 func indraRecognizePrepared(ctx context.Context, img image.Image) (string, error) {
 	text, err := indraRecognize(ctx, adaptivePadForOCR(img))
 	if err != nil {

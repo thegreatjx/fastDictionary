@@ -46,8 +46,6 @@ const (
 	ContentMaxWidth float32 = 760
 	NavWidth                = 56
 	ListPaneWidth           = 240
-	TrayWidth               = 300
-	TrayHeight              = 248
 
 	fieldGap      float32 = 16
 	fieldRowGap   float32 = 24
@@ -381,18 +379,6 @@ func SectionTitle(c *ui.Context, t *ui.Theme, text string) ui.Element {
 	at := appTheme(t)
 	return ui.Text(c, text).Font(fontUI).FontSize(FontSection).FontWeight(600).
 		LineHeight(1.45).TextColor(at.Text)
-}
-
-func KeycapBadge(c *ui.Context, t *ui.Theme, text string) ui.Element {
-	at := appTheme(t)
-	badge := ui.Box(c).Radius(RadiusXS).Padding(2, 6).
-		Background(at.SurfaceSubtle).Border(1, at.BorderCtrl)
-	badge.Children(func() {
-		ui.Text(c, text).Font(fontMono).FontFeatures("tnum").
-			FontSize(FontMicro).FontWeight(500).LineHeight(1.3).
-			TextColor(at.TextSec).SingleLine()
-	})
-	return badge
 }
 
 func buttonLabel(c *ui.Context, at AppTheme, label string, color ui.Color) {
@@ -794,12 +780,6 @@ func field(c *ui.Context, t *ui.Theme, label, desc string, build func() ui.Eleme
 	})
 }
 
-func fieldGroup(c *ui.Context, fn func()) {
-	ui.Column(c).FillWidth().Gap(fieldRowGap).Children(fn)
-}
-
-func accentSoft(t *ui.Theme) ui.Color { return appTheme(t).AccentSoft }
-func accentLine(t *ui.Theme) ui.Color { return appTheme(t).AccentRing }
 func dangerSoft(t *ui.Theme) ui.Color { return appTheme(t).DangerHoverBg }
 func dangerLine(t *ui.Theme) ui.Color { return appTheme(t).Danger.Alpha(0.35) }
 

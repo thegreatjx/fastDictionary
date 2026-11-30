@@ -8,10 +8,6 @@ import (
 
 type grammarTreeRow = grammar.TreeRow
 
-func grammarNodeDepth(clauseID, phraseID string, clauseByID map[string]ClauseInfo, phraseByID map[string]PhraseInfo) int {
-	return grammar.NodeDepth(clauseID, phraseID, clauseByID, phraseByID)
-}
-
 func grammarTreeRows(res *SentenceAnalysisResult) []grammarTreeRow {
 	return grammar.TreeRows(res)
 }

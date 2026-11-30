@@ -40,6 +40,8 @@ type VocabularyStore struct {
 	mu          sync.RWMutex
 	path        string
 	entries     []VocabularyEntry
+	byTerm      map[string][]int
+	byTermLen   int
 	saveMu      sync.Mutex
 	lastSaveErr error
 }
@@ -145,14 +147,6 @@ func (s *VocabularyStore) save() error {
 	return atomicWriteFile(path, data, atomicWriteOptions{retries: 6, backup: true})
 }
 
-func dataOfFile(path string) []byte {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
 var vocabIDSeq atomic.Int64
 
 func nextVocabID() string {
@@ -189,6 +183,20 @@ func mergeVocabEntryFields(existing *VocabularyEntry, e VocabularyEntry) {
 	}
 }
 
+func (s *VocabularyStore) ensureTermIndexLocked() {
+	if s.byTerm != nil && s.byTermLen == len(s.entries) {
+		return
+	}
+	n := len(s.entries)
+	idx := make(map[string][]int, n)
+	for i := range s.entries {
+		k := strings.ToLower(s.entries[i].Term)
+		idx[k] = append(idx[k], n-1-i)
+	}
+	s.byTerm = idx
+	s.byTermLen = n
+}
+
 func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 	if (e.Phonetic == "" || e.Difficulty == "") && isWord(e.Term) {
 		EnrichVocabularyEntry(&e)
@@ -205,17 +213,31 @@ func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 		e.ReviewDueAt = e.CreatedAt
 	}
 
-	for i, existing := range s.entries {
-		if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
-			mergeVocabEntryFields(&existing, e)
-			s.entries[i] = existing
-			s.mu.Unlock()
-			s.saveOrLog()
-			return true
+	s.ensureTermIndexLocked()
+	key := strings.ToLower(e.Term)
+	n := len(s.entries)
+	if revList := s.byTerm[key]; len(revList) > 0 {
+		for _, rev := range revList {
+			i := n - 1 - rev
+			if i < 0 || i >= n {
+				continue
+			}
+			existing := s.entries[i]
+			if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
+				mergeVocabEntryFields(&existing, e)
+				s.entries[i] = existing
+				s.mu.Unlock()
+				s.saveOrLog()
+				return true
+			}
 		}
 	}
 
-	s.entries = append([]VocabularyEntry{e}, s.entries...)
+	s.entries = append(s.entries, VocabularyEntry{})
+	copy(s.entries[1:], s.entries[:n])
+	s.entries[0] = e
+	s.byTerm[key] = append([]int{n}, s.byTerm[key]...)
+	s.byTermLen = len(s.entries)
 	s.mu.Unlock()
 	s.saveOrLog()
 	return true
@@ -231,8 +253,11 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 		return 0, nil
 	}
 	s.mu.Lock()
+	s.ensureTermIndexLocked()
 	added := 0
-	var prepended []VocabularyEntry
+	prepended := make([]VocabularyEntry, 0, len(entries))
+	prepIdx := make(map[string][]int, len(entries))
+	n := len(s.entries)
 	for _, e := range entries {
 		if e.ID == "" {
 			e.ID = nextVocabID()
@@ -243,16 +268,22 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 		if e.ReviewDueAt.IsZero() {
 			e.ReviewDueAt = e.CreatedAt
 		}
+		key := strings.ToLower(e.Term)
 		merged := false
-		for i := range prepended {
-			if strings.EqualFold(prepended[i].Term, e.Term) && (prepended[i].Context == "" || e.Context == "" || prepended[i].Context == e.Context) {
-				mergeVocabEntryFields(&prepended[i], e)
+		for _, pi := range prepIdx[key] {
+			if strings.EqualFold(prepended[pi].Term, e.Term) && (prepended[pi].Context == "" || e.Context == "" || prepended[pi].Context == e.Context) {
+				mergeVocabEntryFields(&prepended[pi], e)
 				merged = true
 				break
 			}
 		}
 		if !merged {
-			for i, existing := range s.entries {
+			for _, rev := range s.byTerm[key] {
+				i := n - 1 - rev
+				if i < 0 || i >= n {
+					continue
+				}
+				existing := s.entries[i]
 				if strings.EqualFold(existing.Term, e.Term) && (existing.Context == "" || e.Context == "" || existing.Context == e.Context) {
 					mergeVocabEntryFields(&existing, e)
 					s.entries[i] = existing
@@ -262,6 +293,7 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 			}
 		}
 		if !merged {
+			prepIdx[key] = append(prepIdx[key], len(prepended))
 			prepended = append(prepended, e)
 			added++
 		}
@@ -273,6 +305,8 @@ func (s *VocabularyStore) addBatch(entries []VocabularyEntry) (int, error) {
 		}
 		copy(next[len(prepended):], s.entries)
 		s.entries = next
+		s.byTerm = nil
+		s.byTermLen = 0
 	}
 	s.mu.Unlock()
 	return added, s.saveOrLog()
@@ -299,6 +333,8 @@ func (s *VocabularyStore) Delete(id string) bool {
 	}
 	if found {
 		s.entries = newEntries
+		s.byTerm = nil
+		s.byTermLen = 0
 	}
 	s.mu.Unlock()
 
@@ -330,6 +366,8 @@ func (s *VocabularyStore) RemoveIDs(ids []string) int {
 	}
 	if removed > 0 {
 		s.entries = kept
+		s.byTerm = nil
+		s.byTermLen = 0
 	}
 	s.mu.Unlock()
 	if removed > 0 {
@@ -341,6 +379,8 @@ func (s *VocabularyStore) RemoveIDs(ids []string) int {
 func (s *VocabularyStore) Clear() error {
 	s.mu.Lock()
 	s.entries = []VocabularyEntry{}
+	s.byTerm = nil
+	s.byTermLen = 0
 	s.mu.Unlock()
 	return s.saveOrLog()
 }

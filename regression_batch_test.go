@@ -31,7 +31,6 @@ func TestRenderViewsArePanicSafe(t *testing.T) {
 		"chip":     "selicon.go",
 		"more":     "selicon.go",
 		"settings": "settings.go",
-		"tray":     "tray.go",
 	} {
 		src, err := os.ReadFile(path)
 		if err != nil {

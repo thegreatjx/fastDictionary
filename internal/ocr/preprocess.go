@@ -175,18 +175,23 @@ func distanceMapToPaper(dists []uint8, w, h int, floor float64) *image.RGBA {
 		span = 1
 	}
 
+	var lut [256]uint8
+	for d := 0; d < 256; d++ {
+		t := (float64(d) - floor) / span
+		if t < 0 {
+			t = 0
+		} else if t > 1 {
+			t = 1
+		}
+		lut[d] = uint8(math.Round(255 * (1 - t)))
+	}
+
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
 		dRow := out.Pix[y*out.Stride : y*out.Stride+w*4]
 		base := y * w
 		for x := 0; x < w; x++ {
-			t := (float64(dists[base+x]) - floor) / span
-			if t < 0 {
-				t = 0
-			} else if t > 1 {
-				t = 1
-			}
-			v := uint8(math.Round(255 * (1 - t)))
+			v := lut[dists[base+x]]
 			off := x * 4
 			dRow[off], dRow[off+1], dRow[off+2], dRow[off+3] = v, v, v, 255
 		}
@@ -235,9 +240,9 @@ func BackgroundSubtract(src image.Image) image.Image {
 		return flat
 	}
 	small := image.NewRGBA(image.Rect(0, 0, maxInt(1, w/8), maxInt(1, h/8)))
-	xdraw.CatmullRom.Scale(small, small.Bounds(), flat, flat.Bounds(), xdraw.Src, nil)
+	xdraw.BiLinear.Scale(small, small.Bounds(), flat, flat.Bounds(), xdraw.Src, nil)
 	smooth := image.NewRGBA(image.Rect(0, 0, w, h))
-	xdraw.CatmullRom.Scale(smooth, smooth.Bounds(), small, small.Bounds(), xdraw.Src, nil)
+	xdraw.BiLinear.Scale(smooth, smooth.Bounds(), small, small.Bounds(), xdraw.Src, nil)
 
 	dists := make([]uint8, w*h)
 	for y := 0; y < h; y++ {

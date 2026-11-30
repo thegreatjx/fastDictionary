@@ -7,11 +7,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func (a *app) calcPopupPosition(pt mygo.Point, targetW, targetH int) (int, int) {
-	x, y, _ := a.calcPopupPlacement(pt, targetW, targetH)
-	return x, y
-}
-
 func (a *app) calcPopupPlacement(pt mygo.Point, targetW, targetH int) (int, int, bool) {
 	d := mygo.Screen.DisplayNearestPoint(pt)
 	return calcPopupPlacementIn(pt, targetW, targetH, d.WorkArea)

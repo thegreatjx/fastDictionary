@@ -510,26 +510,6 @@ func dictBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
 	renderDictExplains(c, t, s.dict, s.gdict, 6)
 }
 
-func (a *app) renderEmptyActionStart(c *ui.Context, t *ui.Theme, s snapshot, actionID, tip string) {
-	ui.Row(c).FillWidth().Padding(6, 4).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, tip).FontSize(12).TextColor(t.TextMuted)
-		ui.Spacer(c).Grow(1)
-		btnStart := ui.Button(c, "").Height(HeightIconSm).Padding(2, 10).Radius(RadiusSM).Background(t.Accent).TextColor(t.AccentText)
-		btnStart.Children(func() {
-			ui.Text(c, "立即开始").FontSize(11).FontWeight(600)
-		})
-		if btnStart.Clicked() {
-			txt := s.source
-			if txt == "" {
-				txt = s.target
-			}
-			if txt != "" {
-				a.runAction(actionID, txt)
-			}
-		}
-	})
-}
-
 func sameLang(a, b string) bool {
 	if a == b {
 		return true

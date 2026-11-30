@@ -567,8 +567,6 @@ func waitHookThreadReady(timeout time.Duration) bool {
 	}
 }
 
-func hookEventCount() uint64 { return atomic.LoadUint64(&hookEvents) }
-
 func hookStats() (events, downs, ups, drags, own uint64) {
 	return atomic.LoadUint64(&hookEvents), atomic.LoadUint64(&hookDowns),
 		atomic.LoadUint64(&hookUps), atomic.LoadUint64(&hookDrags),

@@ -135,10 +135,6 @@ func indraLookupDirs() []string {
 	return ocr.LookupDirs(indraHostOptions())
 }
 
-func indraDevDirs() []string {
-	return ocr.DevDirs()
-}
-
 func indraRuntimeCandidates() []string {
 	return ocr.RuntimeCandidates(indraHostOptions())
 }
@@ -268,32 +264,12 @@ func toGray(src image.Image) grayImage {
 	return ocr.ToGray(src)
 }
 
-func resizeGray(src grayImage, w, h int) grayImage {
-	return ocr.ResizeGray(src, w, h)
-}
-
 func cropLine(page grayImage, box lineBox, height int, window int) ([]float32, int, int) {
 	return ocr.CropLine(page, box, height, window)
 }
 
-func lineGrayStats(page grayImage, box lineBox) (dark bool, lo, med, hi float64, ok bool) {
-	return ocr.LineGrayStats(page, box)
-}
-
-func isDarkLine(page grayImage, box lineBox) bool {
-	return ocr.IsDarkLine(page, box)
-}
-
-func histPercentile(hist *[256]int, n int, q float64) float64 {
-	return ocr.HistPercentile(hist, n, q)
-}
-
 func detPageToInput(page grayImage) ([]float32, int, int, float64) {
 	return ocr.DetPageToInput(page)
-}
-
-func detDecode(out []float32, h, w int, scale float64) []lineBox {
-	return ocr.DetDecode(out, h, w, scale)
 }
 
 func sortBoxesByY(boxes []lineBox) {
@@ -314,13 +290,6 @@ func decodeIndraIDs(ids []int64, vocab []string) string {
 
 func maxInt(a, b int) int {
 	if a > b {
-		return a
-	}
-	return b
-}
-
-func minInt(a, b int) int {
-	if a < b {
 		return a
 	}
 	return b

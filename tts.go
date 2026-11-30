@@ -292,18 +292,6 @@ func FetchEdgeTTS(ctx context.Context, text, voice string) (string, error) {
 	return fetchEdgeTTSFormat(ctx, text, voice, edgeTTSFormat)
 }
 
-func fetchEdgeTTSWithFormat(ctx context.Context, text, voice, format string) (string, int, error) {
-	path, err := fetchEdgeTTSFormat(ctx, text, voice, format)
-	if err != nil {
-		return "", 0, err
-	}
-	fi, statErr := os.Stat(path)
-	if statErr != nil {
-		return path, 0, nil
-	}
-	return path, int(fi.Size()), nil
-}
-
 var edgeTTSSynthEndpoint = func(region string) string {
 	return "https://" + region + ".tts.speech.microsoft.com/cognitiveservices/v1"
 }

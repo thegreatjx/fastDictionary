@@ -58,9 +58,10 @@ func DetDecode(out []float32, h, w int, scale float64) []LineBox {
 	upDist := out[h*w : 2*h*w]
 	dnDist := out[2*h*w : 3*h*w]
 
+	logitThresh := float32(math.Log(detThresh / (1 - detThresh)))
 	mask := make([]bool, h*w)
 	for i := 0; i < h*w; i++ {
-		mask[i] = sigmoid(core[i]) > detThresh
+		mask[i] = core[i] > logitThresh
 	}
 
 	comps := connectedComponents4(mask, h, w)
@@ -184,8 +185,9 @@ func SortBoxesByY(boxes []LineBox) {
 	})
 
 	type visualRow struct {
-		y0, y1 float64
-		items  []LineBox
+		anchorY0, anchorY1 float64
+		y0, y1             float64
+		items              []LineBox
 	}
 	var rows []visualRow
 	for _, b := range boxes {
@@ -194,7 +196,9 @@ func SortBoxesByY(boxes []LineBox) {
 		for i := range rows {
 			rh := math.Max(1, rows[i].y1-rows[i].y0)
 			overlap := math.Min(b.Y1, rows[i].y1) - math.Max(b.Y0, rows[i].y0)
-			if overlap >= 0.5*math.Min(bh, rh) {
+			ah := math.Max(1, rows[i].anchorY1-rows[i].anchorY0)
+			anchorOverlap := math.Min(b.Y1, rows[i].anchorY1) - math.Max(b.Y0, rows[i].anchorY0)
+			if overlap >= 0.5*math.Min(bh, rh) && anchorOverlap >= 0.35*math.Min(bh, ah) {
 				n := float64(len(rows[i].items))
 				rows[i].y0 = (rows[i].y0*n + b.Y0) / (n + 1)
 				rows[i].y1 = (rows[i].y1*n + b.Y1) / (n + 1)
@@ -204,7 +208,7 @@ func SortBoxesByY(boxes []LineBox) {
 			}
 		}
 		if !placed {
-			rows = append(rows, visualRow{y0: b.Y0, y1: b.Y1, items: []LineBox{b}})
+			rows = append(rows, visualRow{anchorY0: b.Y0, anchorY1: b.Y1, y0: b.Y0, y1: b.Y1, items: []LineBox{b}})
 		}
 	}
 

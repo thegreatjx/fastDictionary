@@ -1,12 +1,11 @@
 package offline
 
 import (
-	"bufio"
+	"bytes"
 	"compress/gzip"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 )
@@ -86,11 +85,9 @@ func (e Entry) ExchangeLabel() string {
 type Store struct {
 	Paths []string
 
-	once       sync.Once
-	entries    map[string]Entry
-	lemmas     map[string]string
-	sortedKeys []string
-	loaded     bool
+	once   sync.Once
+	idx    *flatIndex
+	loaded bool
 }
 
 func NewStore(paths ...string) *Store {
@@ -128,11 +125,24 @@ func (s *Store) load() {
 			paths = DefaultPaths()
 		}
 		for _, p := range paths {
+			info, err := os.Stat(p)
+			if err != nil {
+				continue
+			}
+			srcSize := info.Size()
+			srcMod := info.ModTime().UnixNano()
+			idxPath := p + ".fdix"
+			if idx, ok := loadFlatIndexFile(idxPath, srcSize, srcMod); ok {
+				s.idx = idx
+				s.loaded = true
+				return
+			}
 			f, err := os.Open(p)
 			if err != nil {
 				continue
 			}
 			var r io.Reader = f
+			var idx *flatIndex
 			if strings.HasSuffix(strings.ToLower(p), ".gz") {
 				gz, gzErr := gzip.NewReader(f)
 				if gzErr != nil {
@@ -140,157 +150,113 @@ func (s *Store) load() {
 					continue
 				}
 				r = gz
-				err = s.loadReader(r)
+				idx, err = buildFlatIndex(r, srcSize, srcMod)
 				gz.Close()
 			} else {
-				err = s.loadReader(r)
+				idx, err = buildFlatIndex(r, srcSize, srcMod)
 			}
 			f.Close()
-			if err == nil && len(s.entries) > 0 {
+			if err == nil && idx != nil && idx.entryCount > 0 {
+				s.idx = idx
 				s.loaded = true
+				writeFlatIndexFile(idxPath, idx.data)
 				return
 			}
 		}
 	})
 }
 
-func (s *Store) loadReader(r io.Reader) error {
-	entries := make(map[string]Entry, 65536)
-	lemmas := make(map[string]string, 65536)
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
-		if line == "" {
-			continue
-		}
-		cols := strings.Split(line, "\t")
-		if len(cols) < 3 {
-			continue
-		}
-		w := strings.TrimSpace(cols[0])
-		if w == "" {
-			continue
-		}
-		key := strings.ToLower(w)
-		e := Entry{
-			Word:        w,
-			Phonetic:    strings.TrimSpace(cols[1]),
-			Translation: strings.TrimSpace(cols[2]),
-		}
-		if len(cols) > 3 {
-			e.Tag = strings.TrimSpace(cols[3])
-		}
-		if len(cols) > 4 {
-			e.Exchange = strings.TrimSpace(cols[4])
-		}
-		entries[key] = e
-		if e.Exchange != "" {
-			for _, seg := range strings.Split(e.Exchange, "/") {
-				k, v, ok := strings.Cut(seg, ":")
-				if !ok || k == "0" || k == "1" {
-					continue
-				}
-				form := strings.ToLower(strings.TrimSpace(v))
-				if form != "" && form != key {
-					if _, exists := lemmas[form]; !exists {
-						lemmas[form] = key
-					}
-				}
-			}
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-	keys := make([]string, 0, len(entries))
-	for k := range entries {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	s.entries = entries
-	s.lemmas = lemmas
-	s.sortedKeys = keys
-	return nil
-}
-
 func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 	s.load()
-	if len(s.sortedKeys) == 0 || limit <= 0 {
+	if s.idx == nil || s.idx.entryCount == 0 || limit <= 0 {
 		return nil
 	}
 	p := strings.ToLower(strings.TrimSpace(prefix))
 	if p == "" {
 		return nil
 	}
-	idx := sort.SearchStrings(s.sortedKeys, p)
-	var tagged, plain []Entry
-	maxScan := limit * 12
-	if maxScan < 200 {
-		maxScan = 200
+	pBytes := []byte(p)
+	start, _ := s.idx.findEntry(pBytes)
+	maxScan := limit * 128
+	if maxScan < 8192 {
+		maxScan = 8192
 	}
-	for i := idx; i < len(s.sortedKeys) && i-idx < maxScan; i++ {
-		k := s.sortedKeys[i]
-		if !strings.HasPrefix(k, p) {
+	exactIdx := -1
+	taggedIdx := make([]int, 0, limit)
+	plainIdx := make([]int, 0, limit)
+	for i := start; i < s.idx.entryCount && i-start < maxScan; i++ {
+		k := s.idx.entryKey(i)
+		if !bytes.HasPrefix(k, pBytes) {
 			break
 		}
-		e := s.entries[k]
-		if k == p {
-			tagged = append([]Entry{e}, tagged...)
+		if len(k) == len(pBytes) {
+			exactIdx = i
 			continue
 		}
-		if e.Tag != "" {
-			if len(tagged) < limit {
-				tagged = append(tagged, e)
+		if s.idx.entryFlags(i)&flagHasTag != 0 {
+			if len(taggedIdx) < limit {
+				taggedIdx = append(taggedIdx, i)
 			}
-		} else if len(plain) < limit {
-			plain = append(plain, e)
+		} else if len(plainIdx) < limit {
+			plainIdx = append(plainIdx, i)
 		}
-		if len(tagged) >= limit {
+		if len(taggedIdx) >= limit {
 			break
 		}
 	}
 	out := make([]Entry, 0, limit)
-	for _, e := range tagged {
-		if len(out) >= limit {
-			break
-		}
-		out = append(out, e)
+	if exactIdx >= 0 {
+		out = append(out, s.idx.decodeEntry(exactIdx))
 	}
-	for _, e := range plain {
+	for _, i := range taggedIdx {
 		if len(out) >= limit {
 			break
 		}
-		out = append(out, e)
+		out = append(out, s.idx.decodeEntry(i))
+	}
+	for _, i := range plainIdx {
+		if len(out) >= limit {
+			break
+		}
+		out = append(out, s.idx.decodeEntry(i))
 	}
 	return out
 }
 
 func (s *Store) Count() int {
 	s.load()
-	return len(s.entries)
+	if s.idx == nil {
+		return 0
+	}
+	return s.idx.entryCount
 }
 
 func (s *Store) Lookup(word string) (Entry, bool) {
 	s.load()
-	if len(s.entries) == 0 {
+	if s.idx == nil || s.idx.entryCount == 0 {
 		return Entry{}, false
 	}
 	key := strings.ToLower(strings.TrimSpace(word))
 	if key == "" {
 		return Entry{}, false
 	}
-	if e, ok := s.entries[key]; ok {
-		return e, true
+	var keyBuf [128]byte
+	var kb []byte
+	if len(key) <= len(keyBuf) {
+		n := copy(keyBuf[:], key)
+		kb = keyBuf[:n]
+	} else {
+		kb = []byte(key)
 	}
-	if base, ok := s.lemmas[key]; ok {
-		if e, ok := s.entries[base]; ok {
-			return e, true
-		}
+	if i, ok := s.idx.findEntry(kb); ok {
+		return s.idx.decodeEntry(i), true
+	}
+	if i, ok := s.idx.findLemma(kb); ok {
+		return s.idx.decodeEntry(i), true
 	}
 	for _, cand := range simpleStemCandidates(key) {
-		if e, ok := s.entries[cand]; ok {
-			return e, true
+		if i, ok := s.idx.findEntry([]byte(cand)); ok {
+			return s.idx.decodeEntry(i), true
 		}
 	}
 	return Entry{}, false

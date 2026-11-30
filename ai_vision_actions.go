@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"log"
 	"time"
 )
 
@@ -269,8 +268,4 @@ func (a *app) finishScreenshotVisionError(generation requestToken, fallbackText,
 		win.Update(func() {})
 	}
 	a.fitHeight()
-}
-
-func (a *app) logVisionFallback(err error) {
-	log.Printf("fastDictionary: AI vision failed, using local OCR: %v", err)
 }

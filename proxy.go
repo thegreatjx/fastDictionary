@@ -70,10 +70,6 @@ func newAppTransport(responseHeaderTimeout time.Duration) *http.Transport {
 	return appProxyResolver.NewTransport(responseHeaderTimeout)
 }
 
-func closeAppIdleConnections() {
-	appProxyResolver.CloseIdleConnections()
-}
-
 func invalidateProxyCache() {
 	appProxyResolver.InvalidateCache()
 }
@@ -93,8 +89,4 @@ func appProxyFunc(req *http.Request) (*url.URL, error) {
 
 func parseProxyAddress(raw, reqScheme string) (*url.URL, error) {
 	return proxy.ParseAddress(raw, reqScheme)
-}
-
-func matchesProxyOverride(host, override string) bool {
-	return proxy.MatchesOverride(host, override)
 }

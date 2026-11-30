@@ -111,10 +111,6 @@ var (
 	speakCancel     context.CancelFunc
 )
 
-func PlaySpeech(text string, us bool) {
-	PlaySpeechLang(text, "", us)
-}
-
 func PlaySpeechLang(text, lang string, us bool) {
 	text = strings.TrimSpace(text)
 	if text == "" {

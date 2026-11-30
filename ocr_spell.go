@@ -28,10 +28,6 @@ func fixDoubledLetters(line string) string {
 	return ocr.FixDoubledLetters(line)
 }
 
-func splitTrailingPunct(s string) (core, tail string) {
-	return ocr.SplitTrailingPunct(s)
-}
-
 func fixDoubledLettersAll(text string) string {
 	return ocr.FixDoubledLettersAll(text)
 }

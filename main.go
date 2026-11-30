@@ -152,12 +152,10 @@ func (a *app) quitApp() {
 		a.feedbackTimer.Stop()
 		a.feedbackTimer = nil
 	}
-	trayFlyout := a.trayFlyout
 	moreFlyout := a.moreFlyout
 	selWin := a.sel.win
 	popupWin := a.win
 	cfgWin := a.cfgWin
-	a.trayFlyout = nil
 	a.moreFlyout = nil
 	a.sel.shown = false
 	a.sel.gen++
@@ -179,9 +177,6 @@ func (a *app) quitApp() {
 	}
 
 	a.closeChipTip()
-	if trayFlyout != nil && !trayFlyout.IsDestroyed() {
-		trayFlyout.Close()
-	}
 	if moreFlyout != nil && !moreFlyout.IsDestroyed() {
 		moreFlyout.Close()
 	}
@@ -211,12 +206,6 @@ func (a *app) buildTray() {
 	}
 	t.OnClick(a.toggleMainWindow)
 	t.OnRightClick(func() {
-		a.mu.Lock()
-		flyout := a.trayFlyout
-		a.mu.Unlock()
-		if flyout != nil && !flyout.IsDestroyed() {
-			flyout.Close()
-		}
 		t.SetMenu(a.trayMenu())
 		defer t.SetMenu(nil)
 		t.PopUpMenu()
@@ -705,7 +694,7 @@ func main() {
 		} else if !headless && !minimizedFlag {
 			startPage := a.page
 			if startPage == "" {
-				startPage = "home"
+				startPage = "split_translate"
 			}
 			a.showMainWindow(startPage)
 		}

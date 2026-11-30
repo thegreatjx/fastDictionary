@@ -27,3 +27,4 @@ cache/
 /indra-models/
 /onnxruntime.dll
 /dict/ecdict.tsv.gz
+/dict/*.fdix

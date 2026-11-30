@@ -197,18 +197,6 @@ func TestOcrParagraphRefineErrorHasRetryButtons(t *testing.T) {
 	}
 }
 
-func TestTrayQuitButtonDaylightTheme(t *testing.T) {
-	a := newTestApp()
-	tt := ui.NewTester(func(c *ui.Context) {
-		applyTheme(c, "")
-		a.trayFlyoutView(c)
-	}, 320, 240)
-	tt.Frame()
-	if !tt.HasText("退出应用") {
-		t.Errorf("tray flyout missing 退出应用 button: %v", tt.Texts())
-	}
-}
-
 func TestAnkiExportCardFormatAndStyling(t *testing.T) {
 	dir := t.TempDir()
 	store := &VocabularyStore{

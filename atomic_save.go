@@ -52,7 +52,7 @@ func atomicWriteFile(path string, data []byte, opts atomicWriteOptions) error {
 
 	if opts.backup {
 		if prev, readErr := os.ReadFile(path); readErr == nil && len(prev) > 0 {
-			_ = os.WriteFile(path+".bak", prev, 0o644)
+			_ = atomicWriteFile(path+".bak", prev, atomicWriteOptions{retries: 3})
 		}
 	}
 

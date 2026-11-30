@@ -44,22 +44,6 @@ func TestAppThemeDerivesDaylightPalette(t *testing.T) {
 	}
 }
 
-func TestTrayPanelRendersInDaylightTheme(t *testing.T) {
-	a := newTestApp()
-	tt := ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248)
-	tt.Frame()
-	for _, want := range []string{"fast词典", "生词本", "截图翻译", "退出应用", "Enter"} {
-		if !tt.HasText(want) {
-			t.Errorf("托盘缺少 %q：%v", want, tt.Texts())
-		}
-	}
-	for _, bad := range []string{"⚙️", "⚡", "🛡️", "🔄", "🔖", "📘"} {
-		if tt.HasText(bad) {
-			t.Errorf("托盘仍用 emoji %q", bad)
-		}
-	}
-}
-
 func TestAIPageRendersGroupedCards(t *testing.T) {
 	a := newTestApp()
 	a.page = "ai"
@@ -82,9 +66,6 @@ func TestTraySourceHasNoHardcodedColor(t *testing.T) {
 		if strings.Contains(s, bad) {
 			t.Errorf("tray.go 仍含 %q", bad)
 		}
-	}
-	if !strings.Contains(s, "DangerGhostButton") {
-		t.Error("tray.go 的退出按钮没有用 DangerGhostButton")
 	}
 	chipSrc, err := os.ReadFile("selicon.go")
 	if err != nil {
@@ -298,6 +279,5 @@ func TestAllSettingsPagesRenderInDaylightTheme(t *testing.T) {
 		}
 	}
 	a := newTestApp()
-	ui.NewTester(func(c *ui.Context) { a.trayFlyoutView(c) }, 300, 248).Frame()
 	ui.NewTester(a.popupView, 420, 300).Frame()
 }

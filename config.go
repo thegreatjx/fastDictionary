@@ -86,20 +86,13 @@ type Config struct {
 
 	AIModeIsChoice bool `json:"ai_mode_is_choice"`
 
-	Onboarded bool `json:"onboarded"`
-}
+	MainWinW      int  `json:"main_win_w,omitempty"`
+	MainWinH      int  `json:"main_win_h,omitempty"`
+	MainWinX      int  `json:"main_win_x,omitempty"`
+	MainWinY      int  `json:"main_win_y,omitempty"`
+	MainWinHasPos bool `json:"main_win_has_pos,omitempty"`
 
-func (c Config) NoteWordDismissed(word string) bool {
-	word = strings.TrimSpace(word)
-	if word == "" {
-		return false
-	}
-	for _, item := range c.DismissedNoteWords {
-		if strings.EqualFold(strings.TrimSpace(item), word) {
-			return true
-		}
-	}
-	return false
+	Onboarded bool `json:"onboarded"`
 }
 
 func (c Config) IsMagpie() bool {

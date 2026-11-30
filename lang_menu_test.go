@@ -50,7 +50,7 @@ func TestLangMenuHidesTheRestBehindOneSubmenu(t *testing.T) {
 		t.Errorf("一级菜单里出现了 %d 处逐项添加，应该只有常用语言那一处循环", countOccurrences(build, "m.Item("))
 	}
 
-	for _, f := range []string{"popup_translation.go", "home.go"} {
+	for _, f := range []string{"popup_translation.go", "home_split.go"} {
 		src := readSourceFile(t, f)
 		if !containsText(src, "buildLangMenu(m,") {
 			t.Errorf("%s 没有走统一的语言菜单", f)
@@ -78,7 +78,7 @@ func TestTargetLanguageMenuIsShort(t *testing.T) {
 	a := newTestApp()
 	tt := ui.NewTester(func(c *ui.Context) {
 		applyTheme(c, "")
-		a.pageHome(c, c.Theme(), a.store.Get())
+		a.renderTranslateSplitView(c, c.Theme(), a.store.Get())
 	}, 920, 660)
 	tt.Frame()
 

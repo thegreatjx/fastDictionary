@@ -7,11 +7,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func renderHome(t *testing.T, a *app) []string {
+func renderTranslateSplit(t *testing.T, a *app) []string {
 	t.Helper()
 	tt := ui.NewTester(func(c *ui.Context) {
 		applyTheme(c, "")
-		a.pageHome(c, c.Theme(), a.store.Get())
+		a.renderTranslateSplitView(c, c.Theme(), a.store.Get())
+	}, 920, 660)
+	tt.Frame()
+	return tt.Texts()
+}
+
+func renderStudioView(t *testing.T, a *app, kind string) []string {
+	t.Helper()
+	tt := ui.NewTester(func(c *ui.Context) {
+		applyTheme(c, "")
+		a.renderStudioVerticalView(c, c.Theme(), a.store.Get(), kind)
 	}, 920, 660)
 	tt.Frame()
 	return tt.Texts()
@@ -19,28 +29,14 @@ func renderHome(t *testing.T, a *app) []string {
 
 func TestHomeReadyStateKeepsTheInputAndAIHint(t *testing.T) {
 	a := newTestApp()
-	texts := strings.Join(renderHome(t, a), "")
+	texts := strings.Join(renderTranslateSplit(t, a), "")
 	for _, want := range []string{
-		"查词与翻译",
+		"翻译对照",
 		"自动检测",
 	} {
 		if !strings.Contains(texts, want) {
-			t.Errorf("首页空态缺少 %q，实际渲染 %q", want, texts)
+			t.Errorf("翻译页空态缺少 %q，实际渲染 %q", want, texts)
 		}
-	}
-	if strings.Contains(texts, "后台划词监听已就绪") {
-		t.Errorf("首页仍在重复侧栏的监听状态：%q", texts)
-	}
-	if !strings.Contains(texts, "书桌") {
-		t.Errorf("首页待机态缺少日期书桌眉标：%q", texts)
-	}
-	if !strings.Contains(texts, "最近句法便笺") {
-		t.Errorf("首页待机态缺少最近句法便笺：%q", texts)
-	}
-	a.store.Update(func(c *Config) { c.AIEnabled = false })
-	texts = strings.Join(renderHome(t, a), "")
-	if !strings.Contains(texts, "配置 AI 服务后可解锁") {
-		t.Errorf("首页没有 AI 配置引导：%q", texts)
 	}
 }
 
@@ -54,14 +50,11 @@ func TestHomeAndPopupRespectDisabledWritingAction(t *testing.T) {
 		}
 	})
 
-	a.home.source = "hello"
-	a.home.target = "你好"
-	homeTexts := strings.Join(renderHome(t, a), "")
-	if strings.Contains(homeTexts, "写作润色") {
-		t.Errorf("关闭写作指令后工作台仍显示写作页签：%q", homeTexts)
+	if isHomeTabEnabled(a.store.Get(), "writing") {
+		t.Error("关闭写作指令后工作台仍启用了写作页签")
 	}
-	if !strings.Contains(homeTexts, "长难句拆解") {
-		t.Errorf("未关闭长难句时工作台缺少长难句页签：%q", homeTexts)
+	if !isHomeTabEnabled(a.store.Get(), "grammar") {
+		t.Error("未关闭长难句时工作台缺少长难句页签")
 	}
 
 	a.source = "hello"
@@ -80,10 +73,11 @@ func TestHomeAndPopupRespectDisabledWritingAction(t *testing.T) {
 func TestHomeGrammarTabExplainsMissingAI(t *testing.T) {
 	a := newTestApp()
 	a.store.Update(func(c *Config) { c.AIEnabled = false })
+	a.home.input = "Only then did she realize the truth."
 	a.home.source = "Only then did she realize the truth."
 	a.home.tab = "grammar"
 
-	texts := strings.Join(renderHome(t, a), "")
+	texts := strings.Join(renderStudioView(t, a, "grammar"), "")
 	if !strings.Contains(texts, "长难句拆解需要配置 AI 服务") {
 		t.Errorf("未配置 AI 时页签没有说明：%q", texts)
 	}
@@ -91,10 +85,11 @@ func TestHomeGrammarTabExplainsMissingAI(t *testing.T) {
 
 func TestHomeGrammarTabIsNeverBlank(t *testing.T) {
 	a := newTestApp()
+	a.home.input = "Only then did she realize the truth."
 	a.home.source = "Only then did she realize the truth."
 	a.home.tab = "grammar"
 
-	texts := strings.Join(renderHome(t, a), "")
+	texts := strings.Join(renderStudioView(t, a, "grammar"), "")
 	if !strings.Contains(texts, "还没有拆解结果") {
 		t.Errorf("空结果时页签是空白的：%q", texts)
 	}
@@ -102,10 +97,11 @@ func TestHomeGrammarTabIsNeverBlank(t *testing.T) {
 
 func TestHomeTranslateTabIsNeverBlank(t *testing.T) {
 	a := newTestApp()
+	a.home.input = "hello"
 	a.home.source = "hello"
 	a.home.tab = "translate"
 
-	texts := strings.Join(renderHome(t, a), "")
+	texts := strings.Join(renderTranslateSplit(t, a), "")
 	if !strings.Contains(texts, "这次没有取到译文") {
 		t.Errorf("空译文时页签是空白的：%q", texts)
 	}
@@ -113,11 +109,14 @@ func TestHomeTranslateTabIsNeverBlank(t *testing.T) {
 
 func TestHomeShowsSaveAndCopyFeedback(t *testing.T) {
 	a := newTestApp()
-	a.actionSavedMsg = "已保存到生词本 ✓"
-
-	texts := strings.Join(renderHome(t, a), "")
-	if !strings.Contains(texts, "已保存到生词本") {
-		t.Errorf("主窗口没有渲染保存反馈：%q", texts)
+	a.setActionSavedMsg("已保存到生词本 ✓")
+	a.mu.Lock()
+	a.noteFeedbackLocked()
+	visible := a.feedbackVisibleLocked()
+	msg := a.actionSavedMsg
+	a.mu.Unlock()
+	if !visible || !strings.Contains(msg, "已保存到生词本") {
+		t.Errorf("主窗口保存反馈状态异常：visible=%v msg=%q", visible, msg)
 	}
 }
 
@@ -151,7 +150,7 @@ func TestMainWindowIsTheDefaultEntry(t *testing.T) {
 	src := readSourceFile(t, "main.go")
 	for _, want := range []string{
 		"a.showMainWindow(startPage)",
-		`startPage = "home"`,
+		`startPage = "split_translate"`,
 		`case "--minimized", "-minimized", "--autostart":`,
 		"t.OnClick(a.toggleMainWindow)",
 		"打开主窗口（查词与翻译）",

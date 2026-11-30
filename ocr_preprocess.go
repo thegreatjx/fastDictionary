@@ -37,10 +37,6 @@ func backgroundSubtractForOCR(src image.Image) image.Image {
 	return ocr.BackgroundSubtract(src)
 }
 
-func inspectOCRImage(src image.Image) ocrImageStats {
-	return ocr.InspectImage(src)
-}
-
 func needsColorRetry(src image.Image) bool {
 	return ocr.NeedsColorRetry(src)
 }
@@ -55,8 +51,4 @@ func scoreOCRText(text string) int {
 
 func borderMedianRGB(src *image.RGBA) [3]int {
 	return ocr.BorderMedianRGB(src)
-}
-
-func clampByte(v int) uint8 {
-	return ocr.ClampByte(v)
 }

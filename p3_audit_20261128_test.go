@@ -31,7 +31,7 @@ func TestHomeIgnoresPopupCopyFeedback(t *testing.T) {
 	a.copiedMsg = "已复制 12 字到剪贴板 ✓"
 	a.mu.Unlock()
 
-	texts := strings.Join(renderHome(t, a), "")
+	texts := strings.Join(renderTranslateSplit(t, a), "")
 	if strings.Contains(texts, "已复制 12 字到剪贴板") {
 		t.Fatalf("popup copiedMsg leaked into main window home page: %q", texts)
 	}

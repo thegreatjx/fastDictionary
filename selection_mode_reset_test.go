@@ -34,21 +34,3 @@ func TestPauseAndModeChangeResetGestureGate(t *testing.T) {
 		t.Fatal("applySelectionMode 没有清掉手势冷却：切换触发模式后第一个手势会被吞掉")
 	}
 }
-
-func TestTrayFlyoutRebuildsTrayOnModeChange(t *testing.T) {
-	src := readSourceFile(t, "tray.go")
-	const anchor = "SegmentedControlMapped(c, true, cfg.SelectionTrigger"
-	idx := strings.Index(src, anchor)
-	if idx < 0 {
-		t.Fatal("找不到托盘浮层的划词模式切换")
-	}
-	tail := src[idx:]
-	end := strings.Index(tail, "\n\t\t\t})")
-	if end < 0 {
-		t.Fatal("托盘浮层的划词模式切换没有结束")
-	}
-	body := tail[:end]
-	if !containsText(body, "a.rebuildTray()") {
-		t.Fatal("浮层切换划词模式后没有重建托盘菜单，托盘单选状态会停留在旧模式")
-	}
-}

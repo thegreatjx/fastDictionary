@@ -120,10 +120,6 @@ func (a *app) switchPopupModeByOpts(opts []popupModeOption, index int) {
 	a.switchMode(target)
 }
 
-func (a *app) switchPopupMode(index int) {
-	a.switchPopupModeByOpts(enabledPopupModes(a.store.Get()), index)
-}
-
 func (a *app) renderPopupModeTabs(c *ui.Context, cfg Config, s snapshot) {
 	opts := enabledPopupModes(cfg)
 	if len(opts) <= 1 {
@@ -240,72 +236,79 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 								TextColor(at.Text).Wrap().LineHeight(1.6)
 						}
 					})
-					ui.Row(c).FillWidth().Gap(Space1).AlignItems(ui.Center).Children(func() {
-						copyIcon := iconCopy
-						copyTip := "复制译文"
-						if s.copiedMsg != "" {
-							copyIcon = iconCheck
-							copyTip = "译文已复制"
-						}
-						if renderIconButton(c, copyIcon, copyTip, 28, 14, false).Clicked() {
-							a.copyToClipboard(s.target)
-						}
-						spText, spLang, spTip := primarySpeechTarget(s.source, s.target)
-						if spText != "" {
-							if renderIconButton(c, iconSpeak, spTip, 28, 14, false).Clicked() {
-								PlaySpeechLang(spText, spLang, false)
-							}
-						}
-						a.renderLayoutMenu(c, cfg)
-						renderAIRefineControls(c, t, a, s)
-						ui.Spacer(c).Grow(1)
-
-						if cfg.ShowNotes && shouldExtractNotes(s.source) {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								switch notesViewPhase(s) {
-								case notesLoading:
-									ui.Box(c).Padding(0, Space1).Children(func() {
-										ui.Text(c, "发现生词中…").Font(fontUI).FontSize(FontHelper).TextColor(t.TextMuted)
-									})
-								case notesReady:
-									btnText := fmt.Sprintf("猜你想存 · %d", len(s.notes))
-									tip := "展开生词推荐"
-									if s.notesExpanded {
-										btnText = fmt.Sprintf("收起生词 · %d", len(s.notes))
-										tip = "收起生词推荐"
-									}
-									btnNotes := ui.Button(c, "").Tooltip(tip).Height(HeightCompact).Padding(0, Space2).Radius(RadiusSM).Center()
-									bg := at.TintSurface
-									borderCol := at.TintBorder
-									if s.notesExpanded {
-										bg = at.AccentSoft
-										borderCol = at.AccentRing
-									}
-									if btnNotes.Hovered() {
-										bg = at.SurfaceHover
-									}
-									btnNotes.Background(bg).Border(1, borderCol)
-									btnNotes.Children(func() {
-										ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
-											ui.Icon(c, iconBookmark).Size(14, 14).TextColor(at.Accent)
-											ui.Text(c, btnText).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
-										})
-									})
-									if btnNotes.Clicked() {
-										a.mu.Lock()
-										a.notesExpanded = !a.notesExpanded
-										a.mu.Unlock()
-										a.fitHeight()
-									}
-								}
-							})
-						}
-					})
+					a.renderTranslationActionBar(c, t, cfg, s, false)
 				})
 			})
 		}
 	}
 	a.renderNotesSummary(c, t, cfg, s)
+}
+
+func (a *app) renderTranslationActionBar(c *ui.Context, t *ui.Theme, cfg Config, s snapshot, showEngineCaption bool) {
+	at := appTheme(t)
+	ui.Row(c).FillWidth().Gap(Space1).AlignItems(ui.Center).Children(func() {
+		copyIcon := iconCopy
+		copyTip := "复制译文"
+		if s.copiedMsg != "" {
+			copyIcon = iconCheck
+			copyTip = "译文已复制"
+		}
+		if renderIconButton(c, copyIcon, copyTip, 28, 14, false).Clicked() {
+			a.copyToClipboard(s.target)
+		}
+		spText, spLang, spTip := primarySpeechTarget(s.source, s.target)
+		if spText != "" {
+			if renderIconButton(c, iconSpeak, spTip, 28, 14, false).Clicked() {
+				PlaySpeechLang(spText, spLang, false)
+			}
+		}
+		a.renderLayoutMenu(c, cfg)
+		renderAIRefineControls(c, t, a, s)
+		ui.Spacer(c).Grow(1)
+		if showEngineCaption {
+			renderEngineCaptionWithAIState(c, t, s, cfg)
+		}
+		if cfg.ShowNotes && shouldExtractNotes(s.source) {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				switch notesViewPhase(s) {
+				case notesLoading:
+					ui.Box(c).Padding(0, Space1).Children(func() {
+						ui.Text(c, "发现生词中…").Font(fontUI).FontSize(FontHelper).TextColor(t.TextMuted)
+					})
+				case notesReady:
+					btnText := fmt.Sprintf("猜你想存 · %d", len(s.notes))
+					tip := "展开生词推荐"
+					if s.notesExpanded {
+						btnText = fmt.Sprintf("收起生词 · %d", len(s.notes))
+						tip = "收起生词推荐"
+					}
+					btnNotes := ui.Button(c, "").Tooltip(tip).Height(HeightCompact).Padding(0, Space2).Radius(RadiusSM).Center()
+					bg := at.TintSurface
+					borderCol := at.TintBorder
+					if s.notesExpanded {
+						bg = at.AccentSoft
+						borderCol = at.AccentRing
+					}
+					if btnNotes.Hovered() {
+						bg = at.SurfaceHover
+					}
+					btnNotes.Background(bg).Border(1, borderCol)
+					btnNotes.Children(func() {
+						ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, iconBookmark).Size(14, 14).TextColor(at.Accent)
+							ui.Text(c, btnText).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
+						})
+					})
+					if btnNotes.Clicked() {
+						a.mu.Lock()
+						a.notesExpanded = !a.notesExpanded
+						a.mu.Unlock()
+						a.fitHeight()
+					}
+				}
+			})
+		}
+	})
 }
 
 func containsCJK(s string) bool {

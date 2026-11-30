@@ -34,10 +34,6 @@ func splitGrammarSentences(text string) []string {
 	return grammar.SplitSentences(text)
 }
 
-func grammarParagraphs(text string) []string {
-	return grammar.Paragraphs(text)
-}
-
 func grammarAnalysisText(text string) string {
 	return grammar.AnalysisText(text)
 }

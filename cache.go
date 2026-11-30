@@ -106,7 +106,7 @@ func (c *queryCache) snapshotForPersist() queryCacheSnapshot {
 	if len(c.Translations) > 0 {
 		snap.Translations = make(map[string]cachedTranslation, len(c.Translations))
 		for k, v := range c.Translations {
-			snap.Translations[k] = v
+			snap.Translations[k] = cloneCachedTranslation(v)
 		}
 	}
 	if len(c.Notes) > 0 {

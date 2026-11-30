@@ -124,14 +124,14 @@ type settingsNavGroup struct {
 }
 
 var workbenchToolNavItems = []settingsNavEntry{
-	{"home", "词典", iconSearch},
 	{"split_translate", "翻译", iconTranslate},
+	{"home", "词典", iconSearch},
+	{"vocabulary", "生词本", iconBookmark},
 	{"split_grammar", "长难句", iconGrammar},
 	{"split_writing", "写作", iconPolish},
 }
 
 var workbenchLibraryNavItems = []settingsNavEntry{
-	{"vocabulary", "生词本", iconBookmark},
 	{"notebook", "句法笔记", iconLayout},
 }
 
@@ -258,15 +258,18 @@ func (a *app) settingsView(c *ui.Context) {
 	}
 
 	if c.Shortcut(ui.Ctrl, ui.Key1) {
-		a.page = "home"
-		a.settingsRefresh()
-	} else if c.Shortcut(ui.Ctrl, ui.Key2) {
 		a.page = "split_translate"
 		a.settingsRefresh()
-	} else if c.Shortcut(ui.Ctrl, ui.Key3) && isHomeTabEnabled(cfg, "grammar") {
+	} else if c.Shortcut(ui.Ctrl, ui.Key2) {
+		a.page = "home"
+		a.settingsRefresh()
+	} else if c.Shortcut(ui.Ctrl, ui.Key3) {
+		a.page = "vocabulary"
+		a.settingsRefresh()
+	} else if c.Shortcut(ui.Ctrl, ui.Key4) && isHomeTabEnabled(cfg, "grammar") {
 		a.page = "split_grammar"
 		a.settingsRefresh()
-	} else if c.Shortcut(ui.Ctrl, ui.Key4) && isHomeTabEnabled(cfg, "writing") {
+	} else if c.Shortcut(ui.Ctrl, ui.Key5) && isHomeTabEnabled(cfg, "writing") {
 		a.page = "split_writing"
 		a.settingsRefresh()
 	}
@@ -363,8 +366,6 @@ func (a *app) settingsView(c *ui.Context) {
 									})
 								}
 								switch a.page {
-								case "home":
-									a.pageHome(c, t, cfg)
 								case "general":
 									a.pageGeneral(c, t, cfg)
 								case "selection":
@@ -484,10 +485,6 @@ func canonicalHotkey(s string) string {
 	return strings.Join(orderedMods, "+")
 }
 
-func normalizeHotkey(s string) string {
-	return canonicalHotkey(s)
-}
-
 func checkHotkeyConflict(sel, inp, ocr string) string {
 	nSel := canonicalHotkey(sel)
 	nInp := canonicalHotkey(inp)
@@ -571,15 +568,39 @@ func (a *app) openAISettings() {
 	a.showMainWindow("ai")
 }
 
+func clampMainWindowSize(w, h int) (int, int) {
+	if w < 740 || w > 2400 {
+		w = 960
+	}
+	if h < 520 || h > 1600 {
+		h = 680
+	}
+	return w, h
+}
+
+func (a *app) saveMainWindowBounds(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	w, h := win.Size()
+	x, y := win.Position()
+	if w < 740 || h < 520 {
+		return
+	}
+	a.store.Update(func(c *Config) {
+		c.MainWinW = w
+		c.MainWinH = h
+		c.MainWinX = x
+		c.MainWinY = y
+		c.MainWinHasPos = true
+	})
+}
+
 func (a *app) showMainWindow(page string) {
 	if page != "" {
 		a.page = page
 	} else if a.page == "" {
-		a.page = "home"
-	}
-	if a.trayFlyout != nil && !a.trayFlyout.IsDestroyed() {
-		a.trayFlyout.Close()
-		a.trayFlyout = nil
+		a.page = "split_translate"
 	}
 	if a.cfgWin != nil && !a.cfgWin.IsDestroyed() {
 		a.resetVocabularyConfirmations()
@@ -598,17 +619,34 @@ func (a *app) showMainWindow(page string) {
 	a.loadAIModels()
 	a.resetVocabularyViewState()
 	a.resetNotebookViewState()
+	cfg := a.store.Get()
+	winW, winH := clampMainWindowSize(cfg.MainWinW, cfg.MainWinH)
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title:          appTitle,
-		Width:          960,
-		Height:         680,
+		Width:          winW,
+		Height:         winH,
 		MinWidth:       740,
 		MinHeight:      520,
 		TitleBarStyle:  mygo.TitleBarHidden,
 		TitleBarHeight: 34,
 		Content:        ui.View(safeView("settings", a.settingsView)),
 	})
+	if cfg.MainWinHasPos {
+		d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: cfg.MainWinX + winW/2, Y: cfg.MainWinY + winH/2})
+		wa := d.WorkArea
+		if wa.Width > 0 && wa.Height > 0 {
+			x, y := cfg.MainWinX, cfg.MainWinY
+			if x+100 > wa.X+wa.Width || x+winW-100 < wa.X {
+				x = wa.X + (wa.Width-winW)/2
+			}
+			if y+60 > wa.Y+wa.Height || y < wa.Y-20 {
+				y = wa.Y + (wa.Height-winH)/2
+			}
+			win.SetPosition(x, y)
+		}
+	}
 	win.OnClose(func(e *mygo.CloseEvent) {
+		a.saveMainWindowBounds(win)
 		if a.isQuitting.Load() {
 			return
 		}
@@ -624,15 +662,16 @@ func (a *app) showMainWindow(page string) {
 
 func (a *app) toggleMainWindow() {
 	if a.cfgWin != nil && !a.cfgWin.IsDestroyed() && a.mainWinVisible {
+		a.saveMainWindowBounds(a.cfgWin)
 		a.mainWinVisible = false
 		a.cfgWin.Hide()
 		return
 	}
-	a.showMainWindow("home")
+	a.showMainWindow("split_translate")
 }
 
 func (a *app) showSettings() {
-	if a.page == "" || a.page == "home" {
+	if a.page == "" || a.page == "home" || a.page == "split_translate" {
 		a.page = "general"
 	}
 	a.showMainWindow(a.page)

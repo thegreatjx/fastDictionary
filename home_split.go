@@ -39,8 +39,61 @@ func isWordLookupQuery(s string) bool {
 	return true
 }
 
-func (a *app) buildDictListRows(query string, now time.Time) []dictListRow {
+func (a *app) buildDictListRows(query, listTab string, now time.Time) []dictListRow {
 	q := strings.TrimSpace(query)
+	qLower := strings.ToLower(q)
+	if listTab == "history" {
+		a.mu.Lock()
+		recent := append([]string(nil), a.home.recent...)
+		a.mu.Unlock()
+		var rows []dictListRow
+		seen := make(map[string]bool)
+		for _, term := range recent {
+			t := strings.TrimSpace(term)
+			key := strings.ToLower(t)
+			if t == "" || seen[key] || len([]rune(t)) > 36 {
+				continue
+			}
+			if qLower != "" && !strings.Contains(key, qLower) {
+				continue
+			}
+			seen[key] = true
+			summary := ""
+			if e, ok := offline.Lookup(t); ok {
+				if ex := e.Explains(); len(ex) > 0 {
+					summary = ex[0]
+				}
+			}
+			rows = append(rows, dictListRow{Word: t, Summary: summary, Section: "查词历史"})
+		}
+		return rows
+	}
+	if listTab == "saved" {
+		vocabStore := GetVocabularyStore()
+		var rows []dictListRow
+		seen := make(map[string]bool)
+		for _, e := range vocabStore.List() {
+			t := strings.TrimSpace(e.Term)
+			key := strings.ToLower(t)
+			if t == "" || seen[key] || len([]rune(t)) > 36 {
+				continue
+			}
+			if qLower != "" && !strings.Contains(key, qLower) && !strings.Contains(strings.ToLower(e.Definition), qLower) {
+				continue
+			}
+			seen[key] = true
+			rows = append(rows, dictListRow{
+				Word:    t,
+				Summary: strings.TrimSpace(e.Definition),
+				EntryID: e.ID,
+				Section: "已收藏生词",
+			})
+			if len(rows) >= 40 {
+				break
+			}
+		}
+		return rows
+	}
 	if q != "" && isWordLookupQuery(q) {
 		matches := offline.PrefixSearch(q, 24)
 		rows := make([]dictListRow, 0, len(matches))
@@ -181,9 +234,21 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 	a.mu.Lock()
 	query := a.home.dictQuery
 	selected := a.home.dictSelected
+	listTab := a.home.dictListTab
 	a.mu.Unlock()
+	if listTab == "" {
+		listTab = "all"
+	}
 
-	rows := a.buildDictListRows(query, now)
+	if query != "" && c.Shortcut(0, ui.KeyEscape) {
+		a.mu.Lock()
+		a.home.dictQuery = ""
+		a.mu.Unlock()
+		a.settingsRefresh()
+		query = ""
+	}
+
+	rows := a.buildDictListRows(query, listTab, now)
 	activeIdx := 0
 	if selected != "" {
 		for i, r := range rows {
@@ -259,6 +324,18 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 					}
 				})
+				ui.Box(c).FillWidth().Padding(Space2, 0, 0, 0).Children(func() {
+					SegmentedControlMapped(c, true, listTab, func(next string) {
+						a.mu.Lock()
+						a.home.dictListTab = next
+						a.mu.Unlock()
+						a.settingsRefresh()
+					},
+						SegmentedOption[string]{Value: "all", Label: "联想"},
+						SegmentedOption[string]{Value: "history", Label: "历史"},
+						SegmentedOption[string]{Value: "saved", Label: "收藏"},
+					)
+				})
 			})
 
 			ui.Scroll(c).TrackScroll(&a.home.dictListScroll).Grow(1).FillWidth().
@@ -315,10 +392,18 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 
 		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
 			ui.Scroll(c).TrackScroll(&a.home.dictDetailScroll).Grow(1).FillWidth().
-				Padding(36, 48, 52, 44).ScrollbarInsets(0, 0, Space2).Children(func() {
+				Padding(36, 48, 36, 44).ScrollbarInsets(0, 0, Space2).Children(func() {
 				ui.Column(c).FillWidth().MaxWidth(600).Gap(Space4).Children(func() {
 					a.renderDictReadingPane(c, t, at, cfg, selected, rows, activeIdx)
 				})
+			})
+			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+			ui.Row(c).FillWidth().Height(32).Padding(0, Space6).AlignItems(ui.Center).
+				Background(at.Canvas.Alpha(0.45)).Gap(Space3).Children(func() {
+				ui.Text(c, "↑↓ 切词  ·  Space 朗读  ·  Esc 清空搜索").Font(fontUI).FontSize(FontHelper).
+					TextColor(at.TextMuted).SingleLine().Grow(1)
+				ui.Text(c, "离线词库即时响应").Font(fontUI).FontSize(FontHelper).
+					TextColor(at.TextMuted).SingleLine()
 			})
 		})
 	})
@@ -473,9 +558,47 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		})
 	}
 
-	ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
-		ui.Box(c).Width(32).Height(1.5).Radius(1).Background(at.Accent.Alpha(0.35))
-	})
+	dictSec := h.dictSection
+	if dictSec == "" {
+		dictSec = "all"
+	}
+	hasCollins := yd != nil && len(yd.Collins) > 0
+	hasPhrases := yd != nil && len(yd.Phrases) > 0
+	hasExamples := yd != nil && len(yd.Examples) > 0
+	if hasCollins || hasPhrases || hasExamples {
+		secOpts := []SegmentedOption[string]{{Value: "all", Label: "全部"}}
+		if hasCollins {
+			secOpts = append(secOpts, SegmentedOption[string]{Value: "collins", Label: "双解"})
+		}
+		if hasPhrases {
+			secOpts = append(secOpts, SegmentedOption[string]{Value: "phrases", Label: "搭配"})
+		}
+		if hasExamples {
+			secOpts = append(secOpts, SegmentedOption[string]{Value: "examples", Label: "例句"})
+		}
+		validSec := false
+		for _, opt := range secOpts {
+			if opt.Value == dictSec {
+				validSec = true
+				break
+			}
+		}
+		if !validSec {
+			dictSec = "all"
+		}
+		ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
+			SegmentedControlMapped(c, true, dictSec, func(next string) {
+				a.mu.Lock()
+				a.home.dictSection = next
+				a.mu.Unlock()
+				a.settingsRefresh()
+			}, secOpts...)
+		})
+	} else {
+		ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
+			ui.Box(c).Width(32).Height(1.5).Radius(1).Background(at.Accent.Alpha(0.35))
+		})
+	}
 
 	const hangRailWidth float32 = 44
 
@@ -485,7 +608,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	} else if hasOff {
 		explains = off.Explains()
 	}
-	if len(explains) > 0 {
+	if dictSec == "all" && len(explains) > 0 {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			for _, line := range explains {
 				pos, rest := splitPosPrefix(line)
@@ -511,7 +634,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		})
 	}
 
-	if yd != nil && len(yd.Collins) > 0 {
+	if (dictSec == "all" || dictSec == "collins") && hasCollins {
 		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
 			for i, col := range yd.Collins {
 				if i >= 3 {
@@ -523,7 +646,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 							ui.Text(c, "双解").Font(fontUI).FontSize(FontHelper).FontWeight(400).
 								TextColor(at.TextMuted).SingleLine()
 						} else {
-							ui.Textf(c, "%d.", i+1).Font(fontMono).FontFeatures("tnum").FontSize(FontHelper).
+							ui.Textf(c, "%d.", i+1).Font(fontUI).FontFeatures("tnum").FontSize(FontHelper).
 								FontWeight(400).TextColor(at.TextMuted).SingleLine()
 						}
 					})
@@ -544,7 +667,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		})
 	}
 
-	if yd != nil && len(yd.Phrases) > 0 {
+	if (dictSec == "all" || dictSec == "phrases") && hasPhrases {
 		ui.Column(c).FillWidth().Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
 			for i, ph := range yd.Phrases {
 				if i >= 5 {
@@ -568,12 +691,13 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		})
 	}
 
-	if yd != nil && len(yd.Examples) > 0 {
+	if (dictSec == "all" || dictSec == "examples") && hasExamples {
 		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
 			for i, ex := range yd.Examples {
 				if i >= 3 {
 					break
 				}
+				exEn := ex.En
 				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
 					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
 						if i == 0 {
@@ -591,6 +715,9 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 									LineHeight(1.55).TextColor(at.TextSec).Wrap()
 							}
 						})
+						if exEn != "" && IconButton(c, t, iconSpeak, "朗读例句").Size(24, 24).Clicked() {
+							PlaySpeechLang(exEn, a.speechLang(), false)
+						}
 					})
 				})
 			}

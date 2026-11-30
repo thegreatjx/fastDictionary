@@ -144,7 +144,6 @@ type app struct {
 	mainWinVisible bool
 	sourceHWND     uintptr
 	tray           *mygo.Tray
-	trayFlyout     *mygo.Window
 	isQuitting     atomic.Bool
 
 	// 悬浮窗内容与异步请求状态
@@ -180,7 +179,6 @@ type app struct {
 	translateGen         requestToken
 	inputText            string
 	inputTargetMode      popupMode
-	trayInput            string
 	pinned               bool
 	screenshotPinned     bool
 	sourceExpanded       bool
