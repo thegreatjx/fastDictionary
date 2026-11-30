@@ -669,11 +669,14 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 					ui.Textf(c, "%d.", i+1).Font(fontUI).FontFeatures("tnum").FontSize(14).FontWeight(400).
 						Width(22).TextColor(at.TextMuted).SingleLine().Shrink(0)
 					if pos != "" {
-						ui.Text(c, pos).Font(fontHeadword).FontSize(14).FontWeight(400).
-							TextColor(at.Accent).SingleLine().Shrink(0)
+						ui.RichText(c,
+							ui.Span{Text: pos + "  ", Font: fontHeadword, Size: 14, Italic: true, Color: at.Accent},
+							ui.Span{Text: rest, Font: fontUI, Size: 14.5, Color: at.Text},
+						).LineHeight(1.65).Wrap().Grow(1)
+					} else {
+						ui.Text(c, rest).Font(fontUI).FontSize(14.5).FontWeight(400).
+							LineHeight(1.65).TextColor(at.Text).Wrap().Grow(1)
 					}
-					ui.Text(c, rest).Font(fontUI).FontSize(14.5).FontWeight(400).
-						LineHeight(1.65).TextColor(at.Text).Wrap().Grow(1)
 				})
 			}
 		})
@@ -736,8 +739,9 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Children(func() {
 					ui.Box(c).Width(2.5).Radius(1.5).Background(at.BorderCtrl).Shrink(0)
 					ui.Column(c).Grow(1).Gap(4).Children(func() {
-						ui.Text(c, ex.En).Font(fontUI).FontSize(14).FontWeight(400).
-							LineHeight(1.62).TextColor(at.Text).Wrap()
+						ui.RichText(c, buildHighlightSpans(ex.En, word, at)...).
+							Font(fontUI).FontSize(14).FontWeight(400).
+							LineHeight(1.7).TextColor(at.Text).Wrap()
 						if ex.Zh != "" {
 							ui.Text(c, ex.Zh).Font(fontUI).FontSize(13).FontWeight(400).
 								LineHeight(1.55).TextColor(at.TextSec).Wrap()
@@ -784,6 +788,52 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 			}
 		}
 	})
+}
+
+func buildHighlightSpans(sentence, target string, at AppTheme) []ui.Span {
+	t := strings.TrimSpace(target)
+	if t == "" || sentence == "" {
+		return []ui.Span{{Text: sentence}}
+	}
+	lowerS := strings.ToLower(sentence)
+	lowerT := strings.ToLower(t)
+	var spans []ui.Span
+	pos := 0
+	for pos < len(sentence) {
+		idx := strings.Index(lowerS[pos:], lowerT)
+		if idx < 0 {
+			spans = append(spans, ui.Span{Text: sentence[pos:]})
+			break
+		}
+		abs := pos + idx
+		end := abs + len(lowerT)
+		for end < len(sentence) && ((sentence[end] >= 'a' && sentence[end] <= 'z') || (sentence[end] >= 'A' && sentence[end] <= 'Z')) {
+			end++
+		}
+		prevOK := abs == 0 || !((sentence[abs-1] >= 'a' && sentence[abs-1] <= 'z') || (sentence[abs-1] >= 'A' && sentence[abs-1] <= 'Z'))
+		if !prevOK {
+			spans = append(spans, ui.Span{Text: sentence[pos : abs+1]})
+			pos = abs + 1
+			continue
+		}
+		if abs > pos {
+			spans = append(spans, ui.Span{Text: sentence[pos:abs]})
+		}
+		spans = append(spans, ui.Span{
+			Text:       sentence[abs:end],
+			Color:      at.Accent,
+			Weight:     600,
+			Background: at.AccentSoft,
+			Radius:     5,
+			PaddingX:   5,
+			PaddingY:   1,
+		})
+		pos = end
+	}
+	if len(spans) == 0 {
+		return []ui.Span{{Text: sentence}}
+	}
+	return spans
 }
 
 func splitPosPrefix(line string) (pos, rest string) {

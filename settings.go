@@ -253,6 +253,96 @@ func (a *app) renderSettingsSubTabBar(c *ui.Context, t *ui.Theme, at AppTheme) {
 	})
 }
 
+func (a *app) renderTopShellBar(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config) {
+	type topTab struct {
+		id     string
+		label  string
+		active bool
+	}
+	tabs := []topTab{
+		{id: "split_translate", label: "双栏翻译", active: a.page == "split_translate"},
+		{id: "home", label: "分栏查词", active: a.page == "home"},
+		{id: "vocabulary", label: "生词复习", active: a.page == "vocabulary"},
+	}
+	if isHomeTabEnabled(cfg, "grammar") {
+		tabs = append(tabs, topTab{id: "split_grammar", label: "句法拆解", active: a.page == "split_grammar"})
+	}
+	if isHomeTabEnabled(cfg, "writing") {
+		tabs = append(tabs, topTab{id: "split_writing", label: "写作润色", active: a.page == "split_writing"})
+	}
+	tabs = append(tabs, topTab{id: "general", label: "设置", active: isSettingsSubPage(a.page)})
+
+	dotOrder := []string{"paper", "mint", "sky", "coral"}
+	curTheme := accentThemeChoice(cfg.AccentTheme).Value
+
+	ui.Row(c).FillWidth().Height(52).Background(at.Surface).Padding(0, Space4).
+		AlignItems(ui.Center).Gap(Space3).DragWindow().Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(Space2).Shrink(0).Children(func() {
+			ui.Box(c).Size(30, 30).Radius(RadiusTrack).Background(at.Accent).Center().Children(func() {
+				ui.Icon(c, iconDict).Size(16, 16).TextColor(at.AccentText)
+			})
+			ui.Text(c, appTitle).Font(fontUI).FontSize(15).FontWeight(700).TextColor(at.Text).SingleLine()
+		})
+
+		ui.Spacer(c).Grow(1)
+
+		ui.Row(c).Background(at.InputRecessed).Radius(RadiusTrack).Padding(3, 3).
+			AlignItems(ui.Center).Gap(2).Shrink(0).Children(func() {
+			for _, tb := range tabs {
+				id := tb.id
+				active := tb.active
+				btn := ui.ButtonBase(c).Key("toptab-"+id).Height(30).Radius(RadiusSM).
+					Padding(0, 14).Center()
+				fg := at.TextSec
+				weight := 500
+				if active {
+					btn.Background(at.Surface).Shadow(0, 1, 2, 0, at.ShadowColor)
+					fg = at.Text
+					weight = 600
+				} else if btn.Hovered() {
+					btn.Background(at.SurfaceHover)
+					fg = at.Text
+				} else {
+					btn.Background(ui.Transparent)
+				}
+				btn.Children(func() {
+					ui.Text(c, tb.label).Font(fontUI).FontSize(FontControl).FontWeight(weight).
+						TextColor(fg).SingleLine()
+				})
+				if btn.Clicked() && !active {
+					a.page = id
+					a.settingsRefresh()
+				}
+			}
+		})
+
+		ui.Spacer(c).Grow(1)
+
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
+			ui.Text(c, "主题").Font(fontUI).FontSize(FontHelper).FontWeight(400).
+				TextColor(at.TextMuted).SingleLine()
+			for _, key := range dotOrder {
+				ch := accentThemeChoice(key)
+				val := ch.Value
+				selected := curTheme == val
+				dotBtn := ui.ButtonBase(c).Key("themedot-"+val).Size(22, 22).Radius(11).
+					Background(ch.LightSoftBorder).Tooltip("切换主题：" + ch.Label).Center()
+				if selected {
+					dotBtn.Border(2, at.Accent)
+				} else if dotBtn.Hovered() {
+					dotBtn.Border(1.5, at.BorderHover)
+				} else {
+					dotBtn.Border(1, at.BorderSubtle)
+				}
+				if dotBtn.Clicked() && !selected {
+					a.store.Update(func(c *Config) { c.AccentTheme = val })
+					a.refreshThemeWindows()
+				}
+			}
+		})
+	})
+}
+
 func (a *app) settingsView(c *ui.Context) {
 	cfg := a.store.Get()
 	applyTheme(c, cfg.AccentTheme)
@@ -284,64 +374,62 @@ func (a *app) settingsView(c *ui.Context) {
 		a.settingsRefresh()
 	}
 
-	ui.Row(c).FillWidth().FillHeight().Background(at.Canvas).Children(func() {
-		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space1, 0, Space3, 0).
-			AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Box(c).Size(36, 34).Center().DragWindow().Tooltip(appTitle).Children(func() {
-				ui.Icon(c, iconDict).Size(20, 20).TextColor(at.Accent)
-			})
-			ui.Column(c).FillWidth().Gap(4).Padding(Space2, 0, 0, 0).Children(func() {
-				for _, item := range workbenchToolNavItems {
-					if item.id == "split_grammar" && !isHomeTabEnabled(cfg, "grammar") {
-						continue
+	ui.Column(c).FillWidth().FillHeight().Background(at.Canvas).Children(func() {
+		a.renderTopShellBar(c, t, at, cfg)
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+
+		ui.Row(c).FillWidth().Grow(1).Background(at.Canvas).Children(func() {
+			ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, 0, Space3, 0).
+				AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					for _, item := range workbenchToolNavItems {
+						if item.id == "split_grammar" && !isHomeTabEnabled(cfg, "grammar") {
+							continue
+						}
+						if item.id == "split_writing" && !isHomeTabEnabled(cfg, "writing") {
+							continue
+						}
+						a.settingsNavItem(c, t, at, item)
 					}
-					if item.id == "split_writing" && !isHomeTabEnabled(cfg, "writing") {
-						continue
+				})
+				ui.Box(c).Width(20).Height(1).Background(at.BorderCtrl).Padding(Space1, 0, Space1, 0)
+				ui.Column(c).FillWidth().Gap(4).Children(func() {
+					for _, item := range workbenchLibraryNavItems {
+						a.settingsNavItem(c, t, at, item)
 					}
-					a.settingsNavItem(c, t, at, item)
+				})
+				ui.Spacer(c).Grow(1)
+				a.settingsNavItem(c, t, at, settingsNavEntry{"general", "偏好设置", iconGear}, isSettingsSubPage(a.page))
+				paused := !a.selectionPausedUntil().IsZero()
+				dotCol := at.Accent
+				statusText := "划词监听中"
+				if paused {
+					dotCol = at.Warning
+					statusText = "划词已暂停"
+				} else if cfg.SelectionTrigger == "hotkey" {
+					dotCol = at.TextMuted
+					statusText = "快捷键划词"
+				}
+				if hk := strings.TrimSpace(cfg.HotkeySelection); hk != "" {
+					statusText += " · " + hk
+				}
+				statusBtn := ui.ButtonBase(c).Size(28, 28).Radius(RadiusSM).
+					Background(ui.Transparent).Center().Tooltip(statusText)
+				if statusBtn.Hovered() {
+					statusBtn.Background(at.Text.Alpha(0.05))
+				}
+				statusBtn.Children(func() {
+					ui.Box(c).Size(7, 7).Radius(4).Background(dotCol)
+				})
+				if statusBtn.Clicked() {
+					a.page = "selection"
+					a.settingsRefresh()
 				}
 			})
-			ui.Box(c).Width(20).Height(1).Background(at.BorderCtrl).Padding(Space1, 0, Space1, 0)
-			ui.Column(c).FillWidth().Gap(4).Children(func() {
-				for _, item := range workbenchLibraryNavItems {
-					a.settingsNavItem(c, t, at, item)
-				}
-			})
-			ui.Spacer(c).Grow(1)
-			a.settingsNavItem(c, t, at, settingsNavEntry{"general", "偏好设置", iconGear}, isSettingsSubPage(a.page))
-			paused := !a.selectionPausedUntil().IsZero()
-			dotCol := at.Accent
-			statusText := "划词监听中"
-			if paused {
-				dotCol = at.Warning
-				statusText = "划词已暂停"
-			} else if cfg.SelectionTrigger == "hotkey" {
-				dotCol = at.TextMuted
-				statusText = "快捷键划词"
-			}
-			if hk := strings.TrimSpace(cfg.HotkeySelection); hk != "" {
-				statusText += " · " + hk
-			}
-			statusBtn := ui.ButtonBase(c).Size(28, 28).Radius(RadiusSM).
-				Background(ui.Transparent).Center().Tooltip(statusText)
-			if statusBtn.Hovered() {
-				statusBtn.Background(at.Text.Alpha(0.05))
-			}
-			statusBtn.Children(func() {
-				ui.Box(c).Size(7, 7).Radius(4).Background(dotCol)
-			})
-			if statusBtn.Clicked() {
-				a.page = "selection"
-				a.settingsRefresh()
-			}
-		})
 
-		ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
+			ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
 
-		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-			ui.Box(c).FillWidth().Height(34).Background(at.Canvas).DragWindow()
-			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-			ui.Box(c).FillWidth().Grow(1).Background(at.Surface).Clip().Children(func() {
+			ui.Box(c).Grow(1).FillHeight().Background(at.Surface).Clip().Children(func() {
 				switch a.page {
 				case "home":
 					a.renderDictSplitView(c, t, cfg)
