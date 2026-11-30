@@ -1,5 +1,32 @@
 # 更新日志
 
+## 1.7.0 — 2026-11-30（MyGo 原生架构 · 白昼轻纸面提示气泡 · 跨平台音频/OCR/密钥 · 分栏工作台）
+
+### 变更
+
+- **MyGo 原生架构解耦（核心业务跨平台化，保留 Windows 底层划词/截屏高性能）**：
+  - **音频播放纯 MyGo 化（`audio.go`、`audio_tts_windows.go`、`audio_tts_other.go`）**：移除 `winmm.dll` MCI、`LockOSThread` 线程队列及 `golang.org/x/sys/windows` / `syscall` 依赖，全面切换至 `github.com/egoist/mygo/audio` + `github.com/egoist/mygo/audio/mp3` 跨平台流式播放与 48kHz 自动重采样；断网本地 TTS 兜底按构建标签隔离为 Windows SAPI 与非 Windows（macOS `say` / Linux `spd-say` / `espeak-ng`）。
+  - **OCR 跨平台解耦（`internal/ocr/indra.go`、`ocr.go`、`ocr_fallback_windows.go`、`ocr_fallback_other.go`）**：`RuntimeCandidates` 按 `runtime.GOOS` 自动匹配 `onnxruntime.dll` / `libonnxruntime.dylib` / `libonnxruntime.so`（保持禁止当前目录加载与生产包禁用 env 覆盖）；Windows.Media.Ocr PowerShell 兜底隔离至 `ocr_fallback_windows.go`，`ocr.go` 移除 `os/exec` 与 `syscall`。
+  - **跨平台密钥保险库（`secret_vault.go`、`secret_other.go`、`secret_vault_test.go`）**：非 Windows 平台接入 `mygo.Secrets` 托管 32 字节随机主密钥，配合 AES-256-GCM 随机 Nonce 封装 `v2:` 密文安全落盘；Windows 平台保持既有 DPAPI 密文零迁移成本向后兼容。
+- **划词悬浮条与全应用「白昼轻纸面 + 独立键帽」纯 MyGo 提示重构**：
+  - **告别黑底反色（`theme.go`、`selicon.go`、`popup_view.go`、`docs/DESIGN.md`）**：新增 `chipTipPalette`、`splitTooltipTitleShortcut` 与基于 `ui.TooltipBase` 的纯 MyGo `AppTooltip`，`IconButton`、`renderIconButton` 与划词条气泡统一采用 `SurfaceElev` 轻纸面 + `1px BorderWindow` 描边 + 原生轻柔投影（`Shadow: true`、`RadiusTrack(8)`、`28px` 高度、`FontWeight(400)`），自动拆出右侧独立等宽快捷键键帽，暖纸主题零纯白渗漏。
+  - **精准定位与一键复制**：`raiseChipTip` 改传按钮真实矩形 `Anchor` 交由 MyGo 原生居中与屏幕顶边自动翻转；划词悬浮条新增「复制选中文字」一键操作并精简悬停标题。
+- **原生分栏工作台与白昼辞书视觉收口（`6f66c8d`、`39c17ac`、`3f1e233`）**：
+  - 完成 `internal/` 模块化（离线 ECDICT 词典、语法、OCR、系统代理）、原生分栏词典与实时前缀联想、窄侧栏工作台、全套 SVG 图标精修、写作原地替换与自定义 OpenAI 兼容 TTS。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build -tags mygo_nowebview ./...`：全部通过（退出码 `0`）；`GOOS=linux` 与 `GOOS=darwin` 交叉编译 `./internal/...` 全部通过。
+- `go test -v -count=1 ./...`：`1045` 项测试及子测试通过，`9` 项跳过，`0` 失败（总耗时 `10.27s`）。
+- `go test -race -count=1 ./...`：5 个包全部 0 竞态通过。
+- 原生界面截图：`build/ui-evidence/20261130-170825-chip-light-sky`（划词条）、`build/ui-evidence/20261130-170827-home-light-sky`（主工作台）、`build/ui-evidence/20261130-170830-word-light-sky`（词卡弹窗），manifest 记录 e2e exe SHA256 `182895B5DBFFC6C4…`、主题 `light / sky`。
+
+### 分发
+
+- 源码提交：`3f1e233`（标签：`v1.7.0-mygo` · MyGo 原生架构）
+- 包名：`fastDictionary-v2026.11.30-win64.zip`（`44,086,576 bytes`；内含 `fastDictionary.exe` `18,240,512 bytes`）
+- SHA256：`069680E9552E74B79BC5CF327AD9CE6FACD0DB5E5F68AA7F20391A4481572608`
+
 ## 1.6.5 — 2026-11-29（安全加固 · Windows 系统代理 · ONNX 空闲回收 · 复习撤回与诊断工具）
 
 ### 变更
