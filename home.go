@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -222,7 +221,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 	}
 
 	if h.target != "" {
-		ui.Column(c).FillWidth().Gap(Space4).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 			ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 				for _, para := range splitDisplayParagraphs(h.target) {
 					ui.Text(c, para).Font(fontUI).FontSize(15).FontWeight(400).
@@ -230,43 +229,12 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 				}
 			})
 
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				spText, spLang, spTip := primarySpeechTarget(h.source, h.target)
-				if spText != "" {
-					if IconButton(c, t, iconSpeak, spTip).Clicked() {
-						PlaySpeechLang(spText, spLang, false)
-					}
-				}
-				if IconButton(c, t, iconCopy, "复制译文").Clicked() {
-					mygo.Clipboard.WriteText(h.target)
-					a.mu.Lock()
-					a.actionSavedMsg = "译文已复制到剪贴板 ✓"
-					a.mu.Unlock()
-					a.settingsRefresh()
-				}
-				if LoadingSecondaryButton(c, t, "AI 精翻", "精翻中…", h.aiRefining, iconSparkles).Height(HeightCompact).Clicked() {
-					a.homeRefineWithAI()
-				}
-				if !h.transSaved && !isWord(h.source) {
-					if SecondaryButton(c, t, "收藏", iconBookmark).Height(HeightCompact).Clicked() {
-						a.homeSaveTranslation()
-					}
-				} else if h.transSaved {
-					ui.Text(c, "已收藏").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
-				}
-
-				ui.Spacer(c).Grow(1)
-				capText := h.engine
-				if h.elapsed > 0 {
-					if capText != "" {
-						capText += " · "
-					}
-					capText += fmt.Sprintf("%.1fs", h.elapsed.Seconds())
-				}
-				if capText != "" {
-					ui.Text(c, capText).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
-				}
-			})
+			if h.aiRefining {
+				ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
+					ui.Spinner(c).Size(12, 12).TextColor(at.Accent)
+					ui.Text(c, "AI 精翻中…").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+				})
+			}
 
 			if h.aiRefineErr != "" {
 				ui.Text(c, h.aiRefineErr).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
@@ -553,6 +521,9 @@ func (a *app) homeTranslate(text string, fresh bool) {
 			a.home.gdict = cached.GDict
 			a.mu.Unlock()
 			a.settingsRefresh()
+			if !isWord(text) && cfg.AIEnabled && cfg.AISetupProblem() == "" && cfg.AIMode == "always" {
+				a.homeRefineWithAI()
+			}
 			return
 		}
 	}
@@ -617,6 +588,9 @@ func (a *app) homeTranslate(text string, fresh bool) {
 			qc.putTranslation(transKey, toCache)
 		}
 		a.settingsRefresh()
+		if r.Err == nil && !isWord(text) && cfg.AIEnabled && cfg.AISetupProblem() == "" && cfg.AIMode == "always" {
+			a.homeRefineWithAI()
+		}
 	}()
 }
 

@@ -82,7 +82,7 @@ func TestTargetLanguageMenuIsShort(t *testing.T) {
 	}, 920, 660)
 	tt.Frame()
 
-	if err := tt.Click("→ 简体中文"); err != nil {
+	if err := tt.Click("简体中文"); err != nil {
 		t.Fatalf("点不开语言选择器：%v", err)
 	}
 	labels := tt.Menu()

@@ -73,7 +73,7 @@ func TestGrammarObstaclesDaylightTheme(t *testing.T) {
 
 	texts := ttLight.Texts()
 	joined := strings.Join(texts, " ")
-	for _, expected := range []string{"语法难点", "倒装", "助动词"} {
+	for _, expected := range []string{"结构难点", "倒装", "助动词"} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("grammar card missing text %q: %v", expected, texts)
 		}

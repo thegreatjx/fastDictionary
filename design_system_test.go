@@ -174,18 +174,18 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 	tt.Frame()
 
 	labels := []string{"词典", "翻译", "长难句", "写作", "生词本", "句法笔记", "偏好设置"}
-	var wantX float32
+	var wantY float32
 	for i, label := range labels {
 		r, ok := tt.Find(label)
 		if !ok {
-			t.Fatalf("侧栏缺少 %q", label)
+			t.Fatalf("顶栏缺少 %q", label)
 		}
 		if i == 0 {
-			wantX = r.X
+			wantY = r.Y
 			continue
 		}
-		if diff := r.X - wantX; diff < -0.5 || diff > 0.5 {
-			t.Errorf("导航文本 %q 左缘 x=%v，应为 %v", label, r.X, wantX)
+		if diff := r.Y - wantY; diff < -1 || diff > 1 {
+			t.Errorf("顶栏导航 %q 顶缘 y=%v，应为 %v", label, r.Y, wantY)
 		}
 	}
 

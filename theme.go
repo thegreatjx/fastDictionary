@@ -114,33 +114,39 @@ type accentChoice struct {
 	LightPress      ui.Color
 	LightSoft       ui.Color
 	LightSoftBorder ui.Color
+	Swatch          ui.Color
 }
 
 var accentChoices = []accentChoice{
 	{
-		Value: "sky", Label: "晴蓝",
-		Light: ui.Hex("#2463EB"), LightHover: ui.Hex("#1D4ED8"), LightPress: ui.Hex("#1E40AF"),
-		LightSoft: ui.Hex("#E8F0FE"), LightSoftBorder: ui.Hex("#BFDBFE"),
+		Value: "sky", Label: "纸张银",
+		Light: ui.Hex("#1E4ED8"), LightHover: ui.Hex("#163DB0"), LightPress: ui.Hex("#112F8A"),
+		LightSoft: ui.Hex("#EBF0FD"), LightSoftBorder: ui.Hex("#C7D6FA"),
+		Swatch: ui.Hex("#DCE4F2"),
 	},
 	{
-		Value: "mint", Label: "松烟",
-		Light: ui.Hex("#2C5E4F"), LightHover: ui.Hex("#224B3E"), LightPress: ui.Hex("#18382E"),
-		LightSoft: ui.Hex("#EDF3F0"), LightSoftBorder: ui.Hex("#C5DBD3"),
+		Value: "mint", Label: "松烟墨",
+		Light: ui.Hex("#1D5E51"), LightHover: ui.Hex("#154A3F"), LightPress: ui.Hex("#0E362E"),
+		LightSoft: ui.Hex("#E7F1EF"), LightSoftBorder: ui.Hex("#BDD8D2"),
+		Swatch: ui.Hex("#D6E2DF"),
 	},
 	{
-		Value: "violet", Label: "墨堇",
-		Light: ui.Hex("#5B4BA6"), LightHover: ui.Hex("#4B3C8F"), LightPress: ui.Hex("#3B2E75"),
-		LightSoft: ui.Hex("#F3F1FB"), LightSoftBorder: ui.Hex("#D6CFF2"),
+		Value: "violet", Label: "美术馆白",
+		Light: ui.Hex("#111827"), LightHover: ui.Hex("#000000"), LightPress: ui.Hex("#000000"),
+		LightSoft: ui.Hex("#EFEFF1"), LightSoftBorder: ui.Hex("#D4D4D8"),
+		Swatch: ui.Hex("#E5E7EB"),
 	},
 	{
 		Value: "coral", Label: "暖陶",
-		Light: ui.Hex("#B5492B"), LightHover: ui.Hex("#993A20"), LightPress: ui.Hex("#7D2D17"),
-		LightSoft: ui.Hex("#FDF3F0"), LightSoftBorder: ui.Hex("#F2CEC2"),
+		Light: ui.Hex("#B1432C"), LightHover: ui.Hex("#8D2E1A"), LightPress: ui.Hex("#6A1A0B"),
+		LightSoft: ui.Hex("#FFE4DE"), LightSoftBorder: ui.Hex("#FEC9BD"),
+		Swatch: ui.Hex("#FEC9BD"),
 	},
 	{
 		Value: "paper", Label: "暖纸",
-		Light: ui.Hex("#8B5A2B"), LightHover: ui.Hex("#734820"), LightPress: ui.Hex("#5B3818"),
-		LightSoft: ui.Hex("#F5EFE6"), LightSoftBorder: ui.Hex("#DECBB2"),
+		Light: ui.Hex("#256155"), LightHover: ui.Hex("#1D4E44"), LightPress: ui.Hex("#163B33"),
+		LightSoft: ui.Hex("#E6F0ED"), LightSoftBorder: ui.Hex("#B7D4CC"),
+		Swatch: ui.Hex("#E8DFCC"),
 	},
 }
 
@@ -194,40 +200,89 @@ func accentSoftColors(accent ui.Color) (soft, border ui.Color) {
 func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
-	danger := ui.Hex("#B42318")
+	danger := ui.Hex("#C23B3B")
 	canvas := ui.Hex("#F3F6FA")
-	listPane := ui.Hex("#F8FAFC")
+	listPane := ui.Hex("#F6F8FB")
 	surface := ui.Hex("#FFFFFF")
 	surfaceElev := ui.Hex("#FFFFFF")
-	surfaceHover := ui.Hex("#EFF3F9")
+	surfaceHover := ui.Hex("#EDF1F6")
 	surfacePress := ui.Hex("#E2E8F0")
-	inputRecessed := ui.Hex("#F1F5F9")
-	text := ui.Hex("#18202C")
-	textSec := ui.Hex("#475569")
-	textMuted := ui.Hex("#58677C")
+	inputRecessed := ui.Hex("#F1F4F9")
+	text := ui.Hex("#0F1419")
+	textSec := ui.Hex("#3E4C5E")
+	textMuted := ui.Hex("#56657A")
 	borderHairline := ui.Hex("#E6EAF0")
 	borderSubtle := ui.Hex("#E6EAF0")
 	borderCtrl := ui.Hex("#CBD5E1")
 	borderHover := ui.Hex("#94A3B8")
 	borderWindow := ui.Hex("#CBD5E1")
 	sheetBorder := ui.Hex("#E6EAF0")
-	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
-		canvas = ui.Hex("#EFEAE0")
-		listPane = ui.Hex("#F5F1E8")
-		surface = ui.Hex("#FAF7F0")
+	switch {
+	case len(accentChoices) > 1 && accent == accentChoices[1].Light:
+		canvas = ui.Hex("#EBEEF0")
+		listPane = ui.Hex("#F4F7F6")
+		surface = ui.Hex("#FFFFFF")
+		surfaceHover = ui.Hex("#E7EEEC")
+		surfacePress = ui.Hex("#D6E2DF")
+		inputRecessed = ui.Hex("#EDF2F1")
+		text = ui.Hex("#142220")
+		textSec = ui.Hex("#3E524E")
+		textMuted = ui.Hex("#4B615C")
+		borderHairline = ui.Hex("#DCE5E3")
+		borderSubtle = ui.Hex("#DCE5E3")
+		borderCtrl = ui.Hex("#C4D4D0")
+		borderHover = ui.Hex("#9FB8B2")
+		borderWindow = ui.Hex("#C4D4D0")
+		sheetBorder = ui.Hex("#DCE5E3")
+	case len(accentChoices) > 2 && accent == accentChoices[2].Light:
+		canvas = ui.Hex("#F4F4F5")
+		listPane = ui.Hex("#FAFAFA")
+		surface = ui.Hex("#FFFFFF")
+		surfaceHover = ui.Hex("#F0F0F2")
+		surfacePress = ui.Hex("#E4E4E7")
+		inputRecessed = ui.Hex("#F4F4F5")
+		text = ui.Hex("#111827")
+		textSec = ui.Hex("#4B5563")
+		textMuted = ui.Hex("#525B69")
+		borderHairline = ui.Hex("#E5E7EB")
+		borderSubtle = ui.Hex("#E5E7EB")
+		borderCtrl = ui.Hex("#D1D5DB")
+		borderHover = ui.Hex("#9CA3AF")
+		borderWindow = ui.Hex("#D1D5DB")
+		sheetBorder = ui.Hex("#E5E7EB")
+	case len(accentChoices) > 3 && accent == accentChoices[3].Light:
+		canvas = ui.Hex("#FAF4F2")
+		listPane = ui.Hex("#FCF8F6")
+		surface = ui.Hex("#FFFFFF")
+		surfaceHover = ui.Hex("#F5E9E6")
+		surfacePress = ui.Hex("#FFE4DE")
+		inputRecessed = ui.Hex("#F8EEEB")
+		text = ui.Hex("#271917")
+		textSec = ui.Hex("#5C433D")
+		textMuted = ui.Hex("#6E534C")
+		borderHairline = ui.Hex("#EFE2DF")
+		borderSubtle = ui.Hex("#EFE2DF")
+		borderCtrl = ui.Hex("#E3CCC7")
+		borderHover = ui.Hex("#CEAFA8")
+		borderWindow = ui.Hex("#E3CCC7")
+		sheetBorder = ui.Hex("#EFE2DF")
+	case len(accentChoices) > 4 && accent == accentChoices[4].Light:
+		canvas = ui.Hex("#F5F2EB")
+		listPane = ui.Hex("#ECE8DF")
+		surface = ui.Hex("#FCFBF8")
 		surfaceElev = ui.Hex("#FCF9F2")
-		surfaceHover = ui.Hex("#EAE3D5")
-		surfacePress = ui.Hex("#E0D6C4")
-		inputRecessed = ui.Hex("#EDE6D9")
-		text = ui.Hex("#231F1A")
-		textSec = ui.Hex("#5C5449")
-		textMuted = ui.Hex("#635A4F")
-		borderHairline = ui.Hex("#E6DFD2")
-		borderSubtle = ui.Hex("#E6DFD2")
-		borderCtrl = ui.Hex("#D5C7B2")
-		borderHover = ui.Hex("#BEA98E")
-		borderWindow = ui.Hex("#DFD4C2")
-		sheetBorder = ui.Hex("#DFD4C2")
+		surfaceHover = ui.Hex("#EFEAE0")
+		surfacePress = ui.Hex("#E2DBC9")
+		inputRecessed = ui.Hex("#F0ECE2")
+		text = ui.Hex("#1F1C18")
+		textSec = ui.Hex("#4A443C")
+		textMuted = ui.Hex("#5E574E")
+		borderHairline = ui.Hex("#E5DFD3")
+		borderSubtle = ui.Hex("#E5DFD3")
+		borderCtrl = ui.Hex("#D4CBB8")
+		borderHover = ui.Hex("#BCB099")
+		borderWindow = ui.Hex("#D4CBB8")
+		sheetBorder = ui.Hex("#E5DFD3")
 	}
 	return AppTheme{
 		Canvas:         canvas,
@@ -255,10 +310,10 @@ func newAppTheme(accent ui.Color) AppTheme {
 		AccentRing:     ring,
 		AccentText:     white,
 		Danger:         danger,
-		DangerHoverBg:  danger.Alpha(0.08),
-		Success:        ui.Hex("#10B981"),
-		SuccessSoft:    ui.Hex("#10B981").Alpha(0.12),
-		Warning:        ui.Hex("#B45309"),
+		DangerHoverBg:  danger.Alpha(0.10),
+		Success:        ui.Hex("#445941"),
+		SuccessSoft:    ui.Hex("#445941").Alpha(0.12),
+		Warning:        ui.Hex("#6F4A03"),
 		ShadowColor:    text.Alpha(0.08),
 		SheetShadow:    text.Alpha(0.045),
 		BtnShadow:      text.Alpha(0.12),
@@ -690,8 +745,8 @@ func segmentedControlWithHeight(c *ui.Context, selected *int, height float32, la
 		pillX = parts.Track.AnimateTo("seg_x", offsets[sel], anim)
 		pillW = parts.Track.AnimateTo("seg_w", widths[sel], anim)
 	}
-	track := parts.Track.Height(height).Radius(RadiusTrack).Padding(pad).
-		AlignItems(ui.Center).AlignSelf(ui.Start).Shrink(0).
+	track := parts.Track.Width(total + pad*2).Height(height).Radius(RadiusTrack).Padding(pad).
+		AlignItems(ui.Center).Shrink(0).
 		Background(trackBg).Draw(func(p *ui.Painter, r ui.Rect) {
 		if n == 0 {
 			return
@@ -798,15 +853,16 @@ func noticeText(t *ui.Theme) ui.Color {
 }
 
 func cefrColors(t *ui.Theme, level string) (bg, fg ui.Color) {
-	at := appTheme(t)
-	fg = at.TextMuted
 	switch {
-	case strings.HasPrefix(level, "C"):
-		fg = at.Text
+	case strings.HasPrefix(level, "A"):
+		return ui.Hex("#EBFDE8"), ui.Hex("#445941")
 	case strings.HasPrefix(level, "B"):
-		fg = at.TextSec
+		return ui.Hex("#F0F8FE"), ui.Hex("#3071A1")
+	case strings.HasPrefix(level, "C"):
+		return ui.Hex("#FFF4F1"), ui.Hex("#B1432C")
 	}
-	return at.SurfaceSubtle, fg
+	at := appTheme(t)
+	return at.SurfaceSubtle, at.TextMuted
 }
 
 func memoryTipColors(t *ui.Theme) (bg, border, title, body ui.Color) {
@@ -985,29 +1041,28 @@ func AppTooltip(c *ui.Context, anchor ui.Element, tip string) {
 
 func grammarInkFor(t *ui.Theme) grammarInk {
 	at := appTheme(t)
-	accentName := activeAccentValue(t)
-	connText := ui.Hex("#177A53")
-	if accentName == "mint" {
-		connText = ui.Hex("#2A57C4")
+	connText := ui.Hex("#445941")
+	if activeAccentValue(t) == "mint" {
+		connText = ui.Hex("#3071A1")
 	}
 	return grammarInk{
 		body:           at.Text,
 		predicate:      at.Accent,
-		predicateLine:  at.Accent.Alpha(0.82),
+		predicateLine:  at.Accent.Alpha(0.85),
 		muted:          at.TextMuted,
 		connector:      at.TextSec,
-		clauseTint:     at.Accent.Alpha(0.15),
+		clauseTint:     ui.Hex("#3071A1").Alpha(0.12),
 		clauseText:     at.TextSec,
-		subjectLine:    ui.Hex("#475569"),
-		objectLine:     ui.Hex("#475569"),
-		complementLine: ui.Hex("#64748B"),
-		adverbialLine:  ui.Hex("#64748B").Alpha(0.75),
+		subjectLine:    ui.Hex("#5B7457"),
+		objectLine:     ui.Hex("#3071A1"),
+		complementLine: ui.Hex("#6B6F76"),
+		adverbialLine:  ui.Hex("#6B6F76").Alpha(0.75),
 		connectorText:  connText,
 		connectorRing:  connText.Alpha(0.82),
-		obstacleStar:   ui.Hex("#C43D27"),
-		highlightFill:  ui.Hex("#FDE047").Alpha(0.45),
-		targetPillBg:   connText.Alpha(0.15),
-		targetPillRing: connText.Alpha(0.55),
+		obstacleStar:   ui.Hex("#B1432C"),
+		highlightFill:  ui.Hex("#FFE7C7").Alpha(0.75),
+		targetPillBg:   connText.Alpha(0.14),
+		targetPillRing: connText.Alpha(0.50),
 		arrowStroke:    connText,
 	}
 }

@@ -28,8 +28,8 @@ func TestEmpiricalUIAudit_AllMainPagesAndNavHitTargets(t *testing.T) {
 				if r.W < 28 || r.H < 28 {
 					t.Errorf("size=%dx%d page=%q: nav %q hit target %.0fx%.0f < 28x28", sz[0], sz[1], p, label, r.W, r.H)
 				}
-				if r.X < 0 || r.X+r.W > float32(NavWidth)+1 {
-					t.Errorf("size=%dx%d page=%q: nav %q bounds %+v escape %dpx rail", sz[0], sz[1], p, label, r, NavWidth)
+				if r.Y < 0 || r.Y+r.H > 56 {
+					t.Errorf("size=%dx%d page=%q: nav %q bounds %+v escape 54px top bar", sz[0], sz[1], p, label, r)
 				}
 			}
 		}

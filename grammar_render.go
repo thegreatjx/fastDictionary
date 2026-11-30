@@ -95,14 +95,14 @@ func renderGrammarVisualCardEx(c *ui.Context, t *ui.Theme, origText string, res 
 	st.ClauseCount = len(res.Clauses)
 	st.PhraseCount = len(res.Phrases)
 
-	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
+	ui.Box(c).FillWidth().Padding(Space4, Space4).Radius(RadiusWindow).
 		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space4).Children(func() {
 			renderGrammarCardHeader(c, t, saved, st)
 
-			ui.Box(c).FillWidth().Padding(14, 14, 12, 14).Radius(RadiusSM).
-				Background(at.SurfaceHover).Children(func() {
-				ui.Column(c).FillWidth().Gap(10).Children(func() {
+			ui.Box(c).FillWidth().Padding(Space4, Space4).Radius(RadiusTrack).
+				Background(at.ListPane).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 					switch {
 					case len(res.Segments) == 0:
 						renderGrammarFallbackSentence(c, t, origText, res, st)
@@ -111,19 +111,30 @@ func renderGrammarVisualCardEx(c *ui.Context, t *ui.Theme, origText string, res 
 					default:
 						renderGrammarSentence(c, t, res, st)
 					}
+					if len(res.Segments) > 0 {
+						ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+						renderGrammarControls(c, t, ink, st)
+					}
 				})
 			})
 
-			if len(res.Segments) > 0 {
-				renderGrammarControls(c, t, ink, st)
-			}
-
-			if res.Translation != "" {
-				renderGrammarTranslation(c, t, at, res.Translation, st.Prefill)
-			}
-
-			if len(res.Difficulties) > 0 {
-				renderGrammarDifficulties(c, t, at, res.Difficulties)
+			hasLeft := res.Translation != "" || strings.TrimSpace(res.BackboneSummary) != ""
+			hasRight := len(res.Difficulties) > 0
+			switch {
+			case hasLeft && hasRight:
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space6).Padding(Space2, 0, 0, 0).Children(func() {
+					ui.Column(c).Grow(1).Gap(Space2).Children(func() {
+						renderGrammarBackboneAndTranslation(c, t, at, res.BackboneSummary, res.Translation, st.Prefill)
+					})
+					ui.Box(c).Width(1).Background(at.BorderHairline).Shrink(0)
+					ui.Column(c).Grow(1).Gap(Space2).Children(func() {
+						renderGrammarDifficultiesFlat(c, t, at, res.Difficulties)
+					})
+				})
+			case hasLeft:
+				renderGrammarBackboneAndTranslation(c, t, at, res.BackboneSummary, res.Translation, st.Prefill)
+			case hasRight:
+				renderGrammarDifficultiesFlat(c, t, at, res.Difficulties)
 			}
 		})
 	})
@@ -1354,6 +1365,50 @@ func grammarToggle(c *ui.Context, t *ui.Theme, label string, on bool, tip string
 		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(text)
 	})
 	return btn
+}
+
+func renderGrammarBackboneAndTranslation(c *ui.Context, t *ui.Theme, at AppTheme, backbone, translation string, prefill bool) {
+	head := "句子主干与译文"
+	if prefill {
+		head = "先看译文（语法分析生成中）"
+	}
+	ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+		ui.Text(c, head).Font(fontUI).FontSize(14).FontWeight(700).TextColor(at.Text).SingleLine()
+		if b := strings.TrimSpace(backbone); b != "" {
+			ui.Text(c, b).Font(fontHeadword).FontSize(14.5).FontWeight(400).
+				TextColor(at.Text).Wrap().LineHeight(1.6)
+		}
+		if tr := strings.TrimSpace(translation); tr != "" {
+			ui.Text(c, tr).Font(fontUI).FontSize(14).FontWeight(400).
+				TextColor(at.TextSec).Wrap().LineHeight(1.65)
+		}
+	})
+}
+
+func renderGrammarDifficultiesFlat(c *ui.Context, t *ui.Theme, at AppTheme, points []DifficultyPoint) {
+	if len(points) > 3 {
+		points = points[:3]
+	}
+	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
+		ui.Text(c, "结构难点").Font(fontUI).FontSize(14).FontWeight(700).TextColor(at.Text).SingleLine()
+		for _, point := range points {
+			ui.Column(c).FillWidth().Gap(3).Children(func() {
+				title := strings.TrimSpace(point.Title)
+				if title == "" {
+					title = "难点"
+				}
+				if sp := strings.TrimSpace(point.SpanText); sp != "" {
+					title += " · " + sp
+				}
+				ui.Text(c, title).Font(fontUI).FontSize(FontControl).FontWeight(600).
+					TextColor(at.Text).Wrap()
+				if exp := strings.TrimSpace(point.Explanation); exp != "" {
+					ui.Text(c, exp).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).
+						Wrap().LineHeight(1.55)
+				}
+			})
+		}
+	})
 }
 
 func renderGrammarTranslation(c *ui.Context, t *ui.Theme, at AppTheme, translation string, prefill bool) {

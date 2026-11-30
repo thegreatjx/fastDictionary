@@ -124,50 +124,54 @@ func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
 	at := appTheme(t)
 	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
 		ui.Row(c).FillWidth().MaxWidth(580).AlignItems(ui.Center).Gap(Space3).Children(func() {
-			ui.Text(c, "生词复习").Font(fontUI).FontSize(FontPageTitle).FontWeight(700).TextColor(at.Text).SingleLine()
+			ui.Text(c, "今日间隔复习").Font(fontUI).FontSize(FontPageTitle).FontWeight(700).TextColor(at.Text).SingleLine()
 			ui.Spacer(c).Grow(1)
-			ui.Textf(c, "剩余 %d / %d", total-a.vocabReviewIdx, total).Font(fontUI).FontFeatures("tnum").
+			ui.Textf(c, "%d / %d", a.vocabReviewIdx+1, total).Font(fontUI).FontFeatures("tnum").
 				FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 		})
 		ui.Box(c).FillWidth().MaxWidth(580).Children(func() {
 			ui.Progress(c, float64(a.vocabReviewIdx)/float64(total)).FillWidth()
 		})
 
-		ui.Box(c).FillWidth().MaxWidth(580).Padding(36, 40).Radius(RadiusSheet).Background(at.Surface).
-			Border(1, at.BorderSubtle).Children(func() {
+		cardTag := entry.Difficulty
+		if cardTag == "" {
+			cardTag = entry.PartOfSpeech
+		}
+		cardBtn := ui.ButtonBase(c).Key("vocab-review-card").FillWidth().MaxWidth(580).
+			Padding(28, 36).Radius(RadiusSheet).Background(at.ListPane).Border(1, at.BorderSubtle)
+		if !a.vocabReviewRevealed && cardBtn.Hovered() {
+			cardBtn.Background(at.SurfaceHover)
+		}
+		speakClicked := false
+		cardBtn.Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
-				ui.Text(c, entry.Term).Font(fontHeadword).FontSize(34).FontWeight(700).TextColor(at.Text).Wrap()
-				ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
-					if entry.Phonetic != "" {
-						ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontControl).TextColor(at.TextSec)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					if cardTag != "" {
+						ui.Text(c, cardTag).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 					}
-					if renderIconButton(c, iconSpeak, "朗读发音", 26, 13, false).Clicked() {
+					ui.Spacer(c).Grow(1)
+					if GhostButton(c, t, "朗读").Height(26).Padding(0, Space2).Label("朗读发音").Clicked() {
+						speakClicked = true
 						PlaySpeechLang(entry.Term, "", false)
 					}
 				})
-				if entry.PartOfSpeech != "" || entry.Difficulty != "" {
-					ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-						if entry.PartOfSpeech != "" {
-							ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(at.AccentSoft).Children(func() {
-								ui.Text(c, entry.PartOfSpeech).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
-							})
-						}
-						if entry.Difficulty != "" {
-							d := entry.Difficulty
-							bg, fg := cefrColors(t, d)
-							ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(bg).Children(func() {
-								ui.Text(c, d).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(fg)
-							})
-						}
-					})
-				}
+
+				ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space4, 0, Space4, 0).Children(func() {
+					ui.Text(c, entry.Term).Font(fontHeadword).FontSize(38).FontWeight(700).TextColor(at.Text).Wrap()
+					if entry.Phonetic != "" {
+						ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontControl).TextColor(at.TextMuted).SingleLine()
+					}
+				})
 
 				if !a.vocabReviewRevealed {
-					ui.Text(c, "先回想释义，按 Space 或点击下方按钮翻面").Font(fontUI).FontSize(FontControl).TextColor(at.TextMuted)
-					if PrimaryButton(c, t, "显示答案").Height(36).Padding(0, 24).Clicked() {
-						a.vocabReviewRevealed = true
-						a.settingsRefresh()
-					}
+					ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(Space2, 0, 0, 0).Children(func() {
+						ui.Text(c, "点击卡片或按").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+						ui.Box(c).Padding(2, 7).Radius(5).Background(at.Surface).Border(1, at.BorderCtrl).Children(func() {
+							ui.Text(c, "Space").Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(at.TextSec).SingleLine()
+						})
+						ui.Text(c, "查看释义").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+					})
+					ui.Text(c, "先在脑中回想词义").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 					return
 				}
 
@@ -194,21 +198,32 @@ func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
 						ui.Text(c, entry.MemoryTips).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap()
 					})
 				}
-
-				ui.Row(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
-					if SecondaryButton(c, t, "忘记").Grow(1).Height(36).Clicked() {
-						a.gradeVocabReview(reviewAgain)
-					}
-					if SecondaryButton(c, t, "模糊").Grow(1).Height(36).Clicked() {
-						a.gradeVocabReview(reviewHard)
-					}
-					if PrimaryButton(c, t, "记得").Grow(1).Height(36).Clicked() {
-						a.gradeVocabReview(reviewGood)
-					}
-				})
 				ui.Text(c, "1：10 分钟后 · 2：小幅延长 · 3：间隔翻倍 · R 朗读").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
 			})
 		})
+		if !a.vocabReviewRevealed && !speakClicked && cardBtn.Clicked() {
+			a.vocabReviewRevealed = true
+			a.settingsRefresh()
+		}
+
+		if !a.vocabReviewRevealed {
+			if PrimaryButton(c, t, "显示答案").FillWidth().MaxWidth(580).Height(44).Radius(RadiusWindow).Clicked() {
+				a.vocabReviewRevealed = true
+				a.settingsRefresh()
+			}
+		} else {
+			ui.Row(c).FillWidth().MaxWidth(580).Gap(Space2).AlignItems(ui.Center).Children(func() {
+				if SecondaryButton(c, t, "1 忘记").Grow(1).Height(40).Clicked() {
+					a.gradeVocabReview(reviewAgain)
+				}
+				if SecondaryButton(c, t, "2 模糊").Grow(1).Height(40).Clicked() {
+					a.gradeVocabReview(reviewHard)
+				}
+				if PrimaryButton(c, t, "3 记得").Grow(1).Height(40).Clicked() {
+					a.gradeVocabReview(reviewGood)
+				}
+			})
+		}
 
 		ui.Row(c).FillWidth().MaxWidth(580).AlignItems(ui.Center).Gap(Space2).Children(func() {
 			if GhostButton(c, t, "结束本轮复习").Height(HeightCompact).Clicked() {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"fastDictionary/internal/offline"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	lobechoice "github.com/lobehub/lobe-mygo/pkg/choice"
@@ -15,44 +17,45 @@ import (
 )
 
 func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "通用", "白昼纸墨外观、透明度与窗口行为。改动即时保存。")
+	PageTitle(c, t, "偏好设置", "所有修改即时生效，无需手动保存。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
-		SettingCard(c, t, "外观", func(sc *settingCard) {
-			sc.Row("主题色", "同步改变主色、胶囊高亮与焦点边框。", func() {
-				at := appTheme(t)
-				current := accentThemeChoice(cfg.AccentTheme).Value
-				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					for _, choice := range accentChoices {
-						selected := choice.Value == current
-						b := ui.ButtonBase(c).Height(HeightCompact).Radius(14).
-							Padding(0, 10).Gap(6).Center().Label(choice.Label)
-						textCol := at.TextSec
-						weight := 500
-						if selected {
-							b.Background(at.AccentSoft).Border(1, at.AccentRing)
-							textCol = at.Accent
-							weight = 600
-						} else if b.Hovered() {
-							b.Background(at.SurfaceHover).Border(1, at.BorderHover)
-							textCol = at.Text
-						} else {
-							b.Background(at.Surface).Border(1, at.BorderCtrl)
-						}
-						dot := choice.Light
-						b.Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Box(c).Size(10, 10).Radius(5).Background(dot).Shrink(0)
-								ui.Text(c, choice.Label).Font(fontUI).FontSize(FontHelper).
-									FontWeight(weight).TextColor(textCol).SingleLine()
-							})
-						})
-						value := choice.Value
-						if b.Clicked() {
-							a.store.Update(func(c *Config) { c.AccentTheme = value })
-							a.refreshThemeWindows()
-						}
+		SettingCard(c, t, "白昼外观主题", func(sc *settingCard) {
+			at := appTheme(t)
+			current := accentThemeChoice(cfg.AccentTheme).Value
+			themeOrder := []string{"sky", "violet", "mint", "paper"}
+			ui.Row(c).FillWidth().Padding(Space4, Space4).Gap(Space3).Children(func() {
+				for _, key := range themeOrder {
+					choice := accentThemeChoice(key)
+					selected := choice.Value == current
+					card := ui.ButtonBase(c).Key("theme-card-"+choice.Value).Grow(1).Radius(RadiusWindow).
+						Padding(Space3, Space3).Label(choice.Label)
+					if selected {
+						card.Background(at.AccentSoft).Border(1, at.AccentRing)
+					} else if card.Hovered() {
+						card.Background(at.SurfaceHover).Border(1, at.BorderHover)
+					} else {
+						card.Background(at.Surface).Border(1, at.BorderSubtle)
 					}
-				})
+					card.Children(func() {
+						ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+							ui.Box(c).FillWidth().Height(32).Radius(RadiusSM).
+								Background(choice.Swatch).Border(1, choice.LightSoftBorder)
+							weight := 500
+							txtCol := at.TextSec
+							if selected {
+								weight = 700
+								txtCol = at.Text
+							}
+							ui.Text(c, choice.Label).Font(fontUI).FontSize(FontControl).
+								FontWeight(weight).TextColor(txtCol).SingleLine()
+						})
+					})
+					value := choice.Value
+					if card.Clicked() {
+						a.store.Update(func(c *Config) { c.AccentTheme = value })
+						a.refreshThemeWindows()
+					}
+				}
 			})
 			op := cfg.WindowOpacity
 			if op <= 0 {
@@ -67,6 +70,44 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 					})
 				})
+		})
+
+		SettingCard(c, t, "核心偏好", func(sc *settingCard) {
+			at := appTheme(t)
+			trig := cfg.SelectionTrigger
+			if trig == "" {
+				trig = "icon"
+			}
+			sc.Row("划词触发方式", "选中其他窗口文字后的响应方式。", func() {
+				SegmentedControlMapped(c, true, trig, func(v string) {
+					a.store.Update(func(c *Config) { c.SelectionTrigger = v })
+				},
+					SegmentedOption[string]{Value: "icon", Label: "显示图标"},
+					SegmentedOption[string]{Value: "auto", Label: "直接翻译"},
+					SegmentedOption[string]{Value: "hotkey", Label: "仅快捷键"},
+				)
+			})
+			sc.Row("查词自动朗读", "打开单词浮窗时自动播放发音。", func() {
+				autoSpeak := cfg.AutoPronounce != "" && cfg.AutoPronounce != "off"
+				lobechoice.Switch(c, &autoSpeak, lobechoice.SwitchProps{}).OnChange(func() {
+					a.store.Update(func(c *Config) {
+						if autoSpeak {
+							c.AutoPronounce = "word"
+						} else {
+							c.AutoPronounce = "off"
+						}
+					})
+				})
+			})
+			sc.Row("离线词库", "断网可秒查与前缀联想，本地即时响应。", func() {
+				status := "未加载"
+				col := at.TextMuted
+				if offline.Available() {
+					status = "已就绪"
+					col = at.Accent
+				}
+				ui.Text(c, status).Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(col).SingleLine()
+			})
 		})
 
 		SettingCard(c, t, "弹窗行为", func(sc *settingCard) {
