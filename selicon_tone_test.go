@@ -13,6 +13,7 @@ func chipTestTips(t *testing.T, a *app) []string {
 	cfg := a.store.Get()
 	tips := []string{
 		"划词翻译（" + cfg.HotkeySelection + "）",
+		"复制选中文字",
 		"朗读选中文字",
 		"截图翻译（" + cfg.HotkeyScreenshot + "）",
 	}
@@ -24,7 +25,7 @@ func chipTestTips(t *testing.T, a *app) []string {
 
 func chipTestTones() []chipTone {
 	return []chipTone{
-		chipTonePrimary, chipToneInk, chipToneInk,
+		chipTonePrimary, chipToneInk, chipToneInk, chipToneInk,
 		chipToneInk, chipToneInk, chipToneInk,
 		chipToneInk,
 	}

@@ -105,14 +105,69 @@ func TestChipSpendsColourOnlyOnThePrimaryAction(t *testing.T) {
 	}
 }
 
-func TestChipTipInvertsTheChip(t *testing.T) {
-	theme := chipThemeForTest(t)
-	bg, fg := chipTipColors(theme)
-	if got := contrastRatio(fg, bg); got < 4.5 {
-		t.Errorf("label text contrast %.2f:1 on its plate, want at least 4.5:1", got)
+func TestChipTipUsesDaylightPaperPlate(t *testing.T) {
+	for _, accentName := range []string{"sky", "mint", "violet", "coral", "paper"} {
+		th := cachedUITheme(accentForTheme(accentName))
+		at := appTheme(th)
+		p := chipTipPalette(th)
+		if p.bg != at.SurfaceElev {
+			t.Errorf("theme %s: tip bg %v, want elevated daylight surface %v", accentName, p.bg, at.SurfaceElev)
+		}
+		if p.border != at.BorderWindow {
+			t.Errorf("theme %s: tip border %v, want %v", accentName, p.border, at.BorderWindow)
+		}
+		if accentName == "paper" && p.bg == ui.Hex("#FFFFFF") {
+			t.Error("paper theme tip plate leaked pure #FFFFFF")
+		}
+		if got := contrastRatio(p.fg, p.bg); got < 7.0 {
+			t.Errorf("theme %s: title contrast %.2f:1 on tip plate, want at least 7:1", accentName, got)
+		}
+		if got := contrastRatio(p.kbdFg, p.kbdBg); got < 4.5 {
+			t.Errorf("theme %s: keycap contrast %.2f:1 on keycap fill, want at least 4.5:1", accentName, got)
+		}
 	}
-	if got := contrastRatio(bg, chipSurface(theme)); got < 3.0 {
-		t.Errorf("label plate contrast %.2f:1 against the chip, want at least 3:1", got)
+}
+
+func TestChipTipPartsAndKeycapSplitting(t *testing.T) {
+	cases := []struct {
+		in           string
+		wantTitle    string
+		wantShortcut string
+	}{
+		{"划词翻译（Alt+T）", "翻译", "Alt+T"},
+		{"复制选中文字", "复制", ""},
+		{"朗读选中文字", "朗读", ""},
+		{"截图翻译（Ctrl+Alt+A）", "截图翻译", "Ctrl+Alt+A"},
+		{"复制与更多功能", "更多", ""},
+		{"长难句分析", "长难句分析", ""},
+		{"关闭（Esc）", "关闭", "Esc"},
+		{"朗读发音 (Space)", "朗读发音", "Space"},
+		{"重新翻译（Ctrl+R / F5）", "重新翻译", "Ctrl+R / F5"},
+		{"清空当前所有句法与写作笔记（会先确认）", "清空当前所有句法与写作笔记（会先确认）", ""},
+	}
+	for _, tc := range cases {
+		gotTitle, gotShortcut := chipTipParts(tc.in)
+		if gotTitle != tc.wantTitle || gotShortcut != tc.wantShortcut {
+			t.Errorf("chipTipParts(%q) = (%q, %q), want (%q, %q)",
+				tc.in, gotTitle, gotShortcut, tc.wantTitle, tc.wantShortcut)
+		}
+	}
+}
+
+func TestChipTipViewRendersTitleAndKeycap(t *testing.T) {
+	a := newTestApp()
+	a.chipTip.mu.Lock()
+	a.chipTip.label = "划词翻译（Alt+T）"
+	a.chipTip.mu.Unlock()
+
+	w := chipTipWidth("划词翻译（Alt+T）")
+	tt := ui.NewTester(a.chipTipView, w, chipTipHeight)
+	tt.Frame()
+	if !tt.HasText("翻译") || !tt.HasText("Alt+T") {
+		t.Fatalf("chipTipView missing concise title or keycap: %q", tt.Texts())
+	}
+	if tt.HasText("划词翻译（Alt+T）") {
+		t.Fatalf("chipTipView still renders unsplit verbose label: %q", tt.Texts())
 	}
 }
 
@@ -126,8 +181,11 @@ func TestChipTipNamesEveryButton(t *testing.T) {
 			t.Errorf("label %q sizes to %dpx, below the minimum plate width", tip, w)
 		}
 	}
-	if chipTipWidth("复制与更多功能") <= chipTipWidth("写作改进") {
+	if chipTipWidth("长难句分析") <= chipTipWidth("写作改进") {
 		t.Error("the plate does not grow with the label")
+	}
+	if chipTipWidth("划词翻译（Alt+T）") <= chipTipWidth("复制选中文字") {
+		t.Error("a label with a shortcut keycap should be wider than a bare verb")
 	}
 }
 
@@ -220,13 +278,20 @@ func TestChipLabelNeverTakesTheKeyboard(t *testing.T) {
 	body := src[start : start+end]
 	for _, want := range []string{
 		"mygo.NewFlyout(mygo.FlyoutOptions{",
-		"Focusable: false",
-		"Placement: mygo.PlacementTop",
-		"Parent:    chipWin",
+		"Focusable:",
+		"Placement:",
+		"mygo.PlacementTop",
+		"Parent:",
+		"chipWin",
+		"Shadow:",
+		"CornerRadius:",
 	} {
 		if !containsText(body, want) {
 			t.Errorf("the label surface lost %q", want)
 		}
+	}
+	if containsText(body, "Focusable:    true") || containsText(body, "Focusable: true") {
+		t.Error("the label surface must remain non-focusable")
 	}
 	if !containsText(body, "win.ShowInactive()") {
 		t.Error("the label is shown with something other than ShowInactive")

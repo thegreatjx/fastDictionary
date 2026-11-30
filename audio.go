@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,65 +13,19 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"syscall"
 	"time"
-	"unsafe"
 
-	"golang.org/x/sys/windows"
+	"github.com/egoist/mygo/audio"
+	_ "github.com/egoist/mygo/audio/mp3"
 )
-
-type mciTask struct {
-	fn   func() error
-	done chan error
-}
 
 var (
-	winmm         = windows.NewLazySystemDLL("winmm.dll")
-	procMCISend   = winmm.NewProc("mciSendStringW")
-	curAlias      string
-	mciPlaying    atomic.Bool
-	mciWorkerOnce sync.Once
-	mciTasks      = make(chan mciTask, 8)
+	audioPlayerMu     sync.Mutex
+	activeAudioPlayer *audio.Player
 )
-
-func runOnMCIThread(fn func() error) error {
-	mciWorkerOnce.Do(func() {
-		go func() {
-			runtime.LockOSThread()
-			defer runtime.UnlockOSThread()
-			for task := range mciTasks {
-				var err error
-				func() {
-					defer recoverLog("audio.go:mciWorker")
-					err = task.fn()
-				}()
-				task.done <- err
-			}
-		}()
-	})
-	done := make(chan error, 1)
-	mciTasks <- mciTask{fn: fn, done: done}
-	return <-done
-}
-
-func mciCall(cmd string) error {
-	cmdPtr, err := syscall.UTF16PtrFromString(cmd)
-	if err != nil {
-		return err
-	}
-	ret, _, _ := procMCISend.Call(uintptr(unsafe.Pointer(cmdPtr)), 0, 0, 0)
-	if ret != 0 {
-		return fmt.Errorf("mci %q: code %d", cmd, ret)
-	}
-	return nil
-}
 
 func playbackVolume() int {
 	v := GetConfigVolume()
@@ -86,59 +39,56 @@ func playbackVolume() int {
 }
 
 func playMP3(path string) error {
-	return runOnMCIThread(func() error {
-		if curAlias != "" {
-			mciCall("stop " + curAlias)
-			mciCall("close " + curAlias)
-			curAlias = ""
-			mciPlaying.Store(false)
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	p, err := audio.OpenStream(f)
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	p.SetVolume(float64(playbackVolume()) / 1000.0)
+	p.OnEnd(func() {
+		audioPlayerMu.Lock()
+		if activeAudioPlayer == p {
+			activeAudioPlayer = nil
 		}
-		const alias = "fastDictionary_snd"
-		if err := mciCall(fmt.Sprintf("open \"%s\" alias %s type mpegvideo", path, alias)); err != nil {
-			return err
-		}
-		curAlias = alias
-		mciPlaying.Store(true)
-		mciCall(fmt.Sprintf("setaudio %s volume to %d", alias, playbackVolume()))
-		if err := mciCall("play " + alias); err != nil {
-			mciCall("close " + alias)
-			curAlias = ""
-			mciPlaying.Store(false)
-			return err
-		}
-		return nil
+		audioPlayerMu.Unlock()
+		p.Close()
 	})
+
+	audioPlayerMu.Lock()
+	prev := activeAudioPlayer
+	activeAudioPlayer = p
+	audioPlayerMu.Unlock()
+	if prev != nil {
+		prev.Close()
+	}
+	p.Play()
+	return nil
 }
 
 func stopMP3Playback() {
-	if !mciPlaying.Load() {
-		return
+	audioPlayerMu.Lock()
+	prev := activeAudioPlayer
+	activeAudioPlayer = nil
+	audioPlayerMu.Unlock()
+	if prev != nil {
+		prev.Close()
 	}
-	_ = runOnMCIThread(func() error {
-		if curAlias != "" {
-			mciCall("stop " + curAlias)
-			mciCall("close " + curAlias)
-			curAlias = ""
-		}
-		mciPlaying.Store(false)
-		return nil
-	})
 }
 
 func stopAudio() {
 	speakMu.Lock()
 	speakGeneration++
-	cmd := speakCmd
-	speakCmd = nil
 	prevCancel := speakCancel
 	speakCancel = nil
 	speakMu.Unlock()
 	if prevCancel != nil {
 		prevCancel()
 	}
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
-	}
+	stopOfflineTTS()
 	stopMP3Playback()
 }
 
@@ -158,7 +108,6 @@ func playSpeechMP3(gen int, path string) error {
 var (
 	speakMu         sync.Mutex
 	speakGeneration int
-	speakCmd        *exec.Cmd
 	speakCancel     context.CancelFunc
 )
 
@@ -176,8 +125,6 @@ func PlaySpeechLang(text, lang string, us bool) {
 	speakMu.Lock()
 	speakGeneration++
 	gen := speakGeneration
-	prev := speakCmd
-	speakCmd = nil
 	prevCancel := speakCancel
 	speakCancel = cancel
 	speakMu.Unlock()
@@ -185,9 +132,7 @@ func PlaySpeechLang(text, lang string, us bool) {
 	if prevCancel != nil {
 		prevCancel()
 	}
-	if prev != nil && prev.Process != nil {
-		_ = prev.Process.Kill()
-	}
+	stopOfflineTTS()
 	stopMP3Playback()
 	if playbackVolume() <= 0 {
 		cancel()
@@ -260,7 +205,7 @@ func PlaySpeechLang(text, lang string, us bool) {
 		current := gen == speakGeneration
 		speakMu.Unlock()
 		if current {
-			speakWithSAPI(text, speechLang, gen)
+			speakOfflineTTS(text, speechLang, gen)
 		}
 	}()
 }
@@ -283,83 +228,7 @@ func resolveSpeechLang(ctx context.Context, text, lang string) string {
 	return "en"
 }
 
-const (
-	maxAudioDownloadBytes = 8 << 20
-	sapiPowerShellScript  = `$raw = ([Console]::In.ReadToEnd()).Trim()
-if (-not $raw) { exit 0 }
-$text = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($raw))
-$s = New-Object -ComObject SAPI.SpVoice
-$vol = 80
-if ([int]::TryParse($env:FD_SAPI_VOLUME, [ref]$vol)) {
-  if ($vol -lt 0) { $vol = 0 }
-  if ($vol -gt 100) { $vol = 100 }
-  $s.Volume = $vol
-}
-$want = $env:FD_SAPI_LANG
-$hit = $null
-if ($want) {
-  $pat = '(?i)(^|[_\-])' + [regex]::Escape($want) + '([_\-]|$)'
-  $hit = $s.GetVoices() | Where-Object { $_.Id -match $pat } | Select-Object -First 1
-} else {
-  $hit = $s.GetVoices() | Select-Object -First 1
-}
-if (-not $hit) { exit 3 }
-$s.Voice = $hit
-$s.Speak($text)`
-)
-
-func buildSAPICommand(text, lang string, volumePct int) *exec.Cmd {
-	clean := strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " ")
-	if volumePct < 0 {
-		volumePct = 0
-	}
-	if volumePct > 100 {
-		volumePct = 100
-	}
-	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", sapiPowerShellScript)
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	c.Stdin = strings.NewReader(base64.StdEncoding.EncodeToString([]byte(clean)))
-	c.Env = append(os.Environ(),
-		"FD_SAPI_LANG="+langPrefix(lang),
-		"FD_SAPI_VOLUME="+strconv.Itoa(volumePct),
-	)
-	return c
-}
-
-func speakWithSAPI(text, lang string, gen int) {
-	defer recoverLog("audio.go:speakWithSAPI")
-	volPct := playbackVolume() / 10
-	if volPct <= 0 {
-		return
-	}
-	c := buildSAPICommand(text, lang, volPct)
-	if err := c.Start(); err != nil {
-		return
-	}
-	speakMu.Lock()
-	if gen != speakGeneration {
-		speakMu.Unlock()
-		_ = c.Process.Kill()
-		go func() {
-			defer recoverLog("audio.go:speakWithSAPI.wait")
-			_ = c.Wait()
-		}()
-		return
-	}
-	speakCmd = c
-	speakMu.Unlock()
-	go func() {
-		defer recoverLog("audio.go:speakWithSAPI.wait")
-		if err := c.Wait(); err != nil {
-			speakMu.Lock()
-			stale := gen != speakGeneration
-			speakMu.Unlock()
-			if !stale {
-				log.Printf("fastDictionary: SAPI playback failed (lang=%q): %v", lang, err)
-			}
-		}
-	}()
-}
+const maxAudioDownloadBytes = 8 << 20
 
 func shouldUseYoudaoAudio(text, lang string) bool {
 	if !isWord(text) {

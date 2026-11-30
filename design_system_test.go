@@ -192,7 +192,7 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 	tt := ui.NewTester(a.settingsView, 920, 660)
 	tt.Frame()
 
-	labels := []string{"词典查词", "翻译对照", "生词本", "句法笔记", "偏好设置"}
+	labels := []string{"词典", "翻译", "长难句", "写作", "生词本", "句法笔记", "偏好设置"}
 	var wantX float32
 	for i, label := range labels {
 		r, ok := tt.Find(label)

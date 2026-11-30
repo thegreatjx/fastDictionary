@@ -17,7 +17,7 @@ func TestSelectionChipStaysIconOnly(t *testing.T) {
 	}
 
 	cfg := a.store.Get()
-	want := 4 + len(cfg.GetEnabledActions())
+	want := 5 + len(cfg.GetEnabledActions())
 	if got := len(tt.Texts()); got != want {
 		t.Errorf("chip renders %d text nodes, want %d button labels: %q", got, want, tt.Texts())
 	}
@@ -36,6 +36,7 @@ func TestSelectionChipButtonsAreComfortableHitTargets(t *testing.T) {
 	cfg := a.store.Get()
 	tips := []string{
 		"划词翻译（" + cfg.HotkeySelection + "）",
+		"复制选中文字",
 		"朗读选中文字",
 		"截图翻译（" + cfg.HotkeyScreenshot + "）",
 	}

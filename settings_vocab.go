@@ -237,64 +237,89 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 	PageTitle(c, t, "生词本", "管理收藏的生词与例句，支持间隔复习与导出；长难句与写作请至「句法笔记」。")
 
 	if due := vocabStore.DueCount(time.Now()); due > 0 {
-		SurfaceCard(c, t).Padding(0, 0).Clip().Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Stretch).Children(func() {
-				ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-				ui.Box(c).Grow(1).Padding(Space3, Space4).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
-						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Textf(c, "今日有 %d 条待复习", due).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text)
-							ui.Text(c, "按记忆曲线巩固收藏的生词与短语").Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec)
-						})
-						if PrimaryButton(c, t, "开始复习").Height(HeightCompact).
-							Tooltip("按间隔重复复习到期生词").Clicked() {
-							a.startVocabReview()
-						}
-					})
+		ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).Background(at.AccentSoft).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Textf(c, "今日有 %d 条待复习", due).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "按记忆曲线巩固收藏的生词与短语").Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec)
 				})
+				if PrimaryButton(c, t, "开始复习").Height(HeightCompact).
+					Tooltip("按间隔重复复习到期生词").Clicked() {
+					a.startVocabReview()
+				}
 			})
 		})
 	}
 
-	ui.Box(c).FillWidth().Padding(Space3, Space3).Radius(RadiusTrack).Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-			cAll, cWords, cSentences, _ := vocabStore.CategoryCounts()
-			if a.vocabCategoryIdx < 0 || a.vocabCategoryIdx > 2 {
-				a.vocabCategoryIdx = 0
-			}
-			catNames := []string{
-				fmt.Sprintf("全部 (%d)", cAll),
-				fmt.Sprintf("生词 (%d)", cWords),
-				fmt.Sprintf("例句 (%d)", cSentences),
-			}
-			SegmentedControlCompact(c, &a.vocabCategoryIdx, catNames...).
-				OnChange(func() { a.resetVocabularyViewState() })
+	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
+		cAll, cWords, cSentences, _ := vocabStore.CategoryCounts()
+		if a.vocabCategoryIdx < 0 || a.vocabCategoryIdx > 2 {
+			a.vocabCategoryIdx = 0
+		}
+		catNames := []string{
+			fmt.Sprintf("全部 (%d)", cAll),
+			fmt.Sprintf("生词 (%d)", cWords),
+			fmt.Sprintf("例句 (%d)", cSentences),
+		}
+		SegmentedControlCompact(c, &a.vocabCategoryIdx, catNames...).
+			OnChange(func() { a.resetVocabularyViewState() })
 
-			lobefield.SearchBar(c, &a.vocabSearchQuery, lobefield.SearchBarProps{
-				Placeholder: "搜索生词、例句或笔记…",
-				ShortKey:    "mod+f",
-			}).Label("搜索生词本").FillWidth().
-				OnChange(func() { a.resetVocabularyViewState() })
+		lobefield.SearchBar(c, &a.vocabSearchQuery, lobefield.SearchBarProps{
+			Placeholder: "搜索生词、例句或笔记…",
+			ShortKey:    "mod+f",
+		}).Label("搜索生词本").FillWidth().
+			OnChange(func() { a.resetVocabularyViewState() })
 
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				if a.lastDeletedVocab != nil {
-					btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedVocab.Term, 10)+"」").
-						Height(HeightCompact).Tooltip("恢复刚刚删除的生词条目")
-					if btnUndo.Clicked() {
-						vocabStore.Add(*a.lastDeletedVocab)
-						if err := vocabStore.LastSaveError(); err != nil {
-							a.setActionSavedMsg("恢复失败: " + err.Error())
-						} else {
-							a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
-							a.lastDeletedVocab = nil
-						}
-						a.settingsRefresh()
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			if a.lastDeletedVocab != nil {
+				btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedVocab.Term, 10)+"」").
+					Height(HeightCompact).Tooltip("恢复刚刚删除的生词条目")
+				if btnUndo.Clicked() {
+					vocabStore.Add(*a.lastDeletedVocab)
+					if err := vocabStore.LastSaveError(); err != nil {
+						a.setActionSavedMsg("恢复失败: " + err.Error())
+					} else {
+						a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
+						a.lastDeletedVocab = nil
 					}
+					a.settingsRefresh()
 				}
+			}
 
-				btnImport := SecondaryButton(c, t, "导入").Height(HeightCompact).
-					Tooltip("从外部 JSON/CSV/TXT 导入生词")
-				if btnImport.Clicked() {
+			btnImport := SecondaryButton(c, t, "导入").Height(HeightCompact).
+				Tooltip("从外部 JSON/CSV/TXT 导入生词")
+			if btnImport.Clicked() {
+				go func() {
+					defer recoverLog("settings_vocab.go:pageVocabulary")
+					if !a.tryBeginVocabJob() {
+						return
+					}
+					defer a.settingsRefresh()
+					defer endVocabJob()
+					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+						Title:   "导入生词文件",
+						Filters: []mygo.FileFilter{{Name: "生词文件 (*.json, *.csv, *.txt)", Extensions: []string{"json", "csv", "txt"}}},
+					})
+					if err == nil && len(paths) > 0 {
+						setVocabJobLabel("正在导入生词…")
+						a.settingsRefresh()
+						n, err := vocabStore.ImportFile(paths[0])
+						a.mu.Lock()
+						if err == nil {
+							a.actionSavedMsg = fmt.Sprintf("成功导入 %d 条生词 ✓", n)
+						} else {
+							a.actionSavedMsg = "导入失败: " + err.Error()
+						}
+						a.mu.Unlock()
+						if a.cfgWin != nil {
+							a.cfgWin.Update(func() {})
+						}
+					}
+				}()
+			}
+
+			btnExport := ui.MenuButton(c, "导出", func(m *ui.Menu) {
+				if m.Item("导出 CSV 表格").Chosen() {
 					go func() {
 						defer recoverLog("settings_vocab.go:pageVocabulary")
 						if !a.tryBeginVocabJob() {
@@ -302,109 +327,30 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 						defer a.settingsRefresh()
 						defer endVocabJob()
-						paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-							Title:   "导入生词文件",
-							Filters: []mygo.FileFilter{{Name: "生词文件 (*.json, *.csv, *.txt)", Extensions: []string{"json", "csv", "txt"}}},
+						path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+							Title:       "导出生词库 CSV",
+							DefaultPath: "fast词典_生词库.csv",
+							Filters:     []mygo.FileFilter{{Name: "CSV 表格", Extensions: []string{"csv"}}},
 						})
-						if err == nil && len(paths) > 0 {
-							setVocabJobLabel("正在导入生词…")
+						if err == nil && path != "" {
+							setVocabJobLabel("正在导出 CSV…")
 							a.settingsRefresh()
-							n, err := vocabStore.ImportFile(paths[0])
-							a.mu.Lock()
-							if err == nil {
-								a.actionSavedMsg = fmt.Sprintf("成功导入 %d 条生词 ✓", n)
+							if err := vocabStore.ExportCSV(path); err == nil {
+								a.mu.Lock()
+								a.actionSavedMsg = "已成功导出 CSV 表格 ✓"
+								a.mu.Unlock()
 							} else {
-								a.actionSavedMsg = "导入失败: " + err.Error()
+								a.mu.Lock()
+								a.actionSavedMsg = "导出 CSV 失败: " + err.Error()
+								a.mu.Unlock()
 							}
-							a.mu.Unlock()
 							if a.cfgWin != nil {
 								a.cfgWin.Update(func() {})
 							}
 						}
 					}()
 				}
-
-				btnExport := ui.MenuButton(c, "导出", func(m *ui.Menu) {
-					if m.Item("导出 CSV 表格").Chosen() {
-						go func() {
-							defer recoverLog("settings_vocab.go:pageVocabulary")
-							if !a.tryBeginVocabJob() {
-								return
-							}
-							defer a.settingsRefresh()
-							defer endVocabJob()
-							path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-								Title:       "导出生词库 CSV",
-								DefaultPath: "fast词典_生词库.csv",
-								Filters:     []mygo.FileFilter{{Name: "CSV 表格", Extensions: []string{"csv"}}},
-							})
-							if err == nil && path != "" {
-								setVocabJobLabel("正在导出 CSV…")
-								a.settingsRefresh()
-								if err := vocabStore.ExportCSV(path); err == nil {
-									a.mu.Lock()
-									a.actionSavedMsg = "已成功导出 CSV 表格 ✓"
-									a.mu.Unlock()
-								} else {
-									a.mu.Lock()
-									a.actionSavedMsg = "导出 CSV 失败: " + err.Error()
-									a.mu.Unlock()
-								}
-								if a.cfgWin != nil {
-									a.cfgWin.Update(func() {})
-								}
-							}
-						}()
-					}
-					if m.Item("导出 Anki 卡片").Chosen() {
-						go func() {
-							defer recoverLog("settings_vocab.go:pageVocabulary")
-							if !a.tryBeginVocabJob() {
-								return
-							}
-							defer a.settingsRefresh()
-							defer endVocabJob()
-							path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-								Title:       "导出 Anki 记忆卡片",
-								DefaultPath: "fast词典_生词库_Anki.txt",
-								Filters:     []mygo.FileFilter{{Name: "Anki 卡片 (*.txt)", Extensions: []string{"txt"}}},
-							})
-							if err == nil && path != "" {
-								setVocabJobLabel("正在导出 Anki…")
-								a.settingsRefresh()
-								if err := vocabStore.ExportAnki(path); err == nil {
-									a.mu.Lock()
-									a.actionSavedMsg = fmt.Sprintf("已成功导出 %d 张 Anki 记忆卡片 ✓", vocabStore.Count())
-									a.mu.Unlock()
-								} else {
-									a.mu.Lock()
-									a.actionSavedMsg = "导出 Anki 失败: " + err.Error()
-									a.mu.Unlock()
-								}
-								if a.cfgWin != nil {
-									a.cfgWin.Update(func() {})
-								}
-							}
-						}()
-					}
-					if m.Item("浏览器网页版").Chosen() {
-						if path, err := vocabStore.ExportHTML(); err == nil {
-							go mygo.Shell.OpenExternal(path)
-						}
-					}
-				}).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space3).
-					Font(fontUI).FontSize(FontControl).
-					Background(at.Surface).Border(1, at.BorderCtrl).TextColor(at.Text).
-					Disabled(vocabStore.Count() == 0).
-					Tooltip("导出生词本为 CSV、Anki 卡片或在浏览器中查看")
-				if vocabStore.Count() > 0 && btnExport.Hovered() {
-					btnExport.Background(at.SurfaceHover).Border(1, at.BorderHover)
-				}
-
-				btnEnrich := SecondaryButton(c, t, "补全").Height(HeightCompact).
-					Disabled(vocabStore.Count() == 0).
-					Tooltip("为生词自动补全音标、CEFR 难度、例句与记忆技巧")
-				if btnEnrich.Clicked() {
+				if m.Item("导出 Anki 卡片").Chosen() {
 					go func() {
 						defer recoverLog("settings_vocab.go:pageVocabulary")
 						if !a.tryBeginVocabJob() {
@@ -412,60 +358,108 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 						defer a.settingsRefresh()
 						defer endVocabJob()
-						setVocabJobLabel("正在补全生词数据…")
-						a.settingsRefresh()
-						n, err := vocabStore.EnrichAll()
-						a.mu.Lock()
-						if err != nil {
-							a.actionSavedMsg = "补全失败: " + err.Error()
-						} else {
-							a.actionSavedMsg = fmt.Sprintf("已智能补全 %d 条生词数据 ✓", n)
-						}
-						a.mu.Unlock()
-						if a.cfgWin != nil {
-							a.cfgWin.Update(func() {})
+						path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+							Title:       "导出 Anki 记忆卡片",
+							DefaultPath: "fast词典_生词库_Anki.txt",
+							Filters:     []mygo.FileFilter{{Name: "Anki 卡片 (*.txt)", Extensions: []string{"txt"}}},
+						})
+						if err == nil && path != "" {
+							setVocabJobLabel("正在导出 Anki…")
+							a.settingsRefresh()
+							if err := vocabStore.ExportAnki(path); err == nil {
+								a.mu.Lock()
+								a.actionSavedMsg = fmt.Sprintf("已成功导出 %d 张 Anki 记忆卡片 ✓", vocabStore.Count())
+								a.mu.Unlock()
+							} else {
+								a.mu.Lock()
+								a.actionSavedMsg = "导出 Anki 失败: " + err.Error()
+								a.mu.Unlock()
+							}
+							if a.cfgWin != nil {
+								a.cfgWin.Update(func() {})
+							}
 						}
 					}()
 				}
-
-				if vocabStore.Count() > 0 {
-					if a.confirmClearVocab {
-						btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部生词，无法恢复")
-						if btnYes.Clicked() {
-							if err := vocabStore.Clear(); err != nil {
-								a.setActionSavedMsg("清空失败: " + err.Error())
-							} else {
-								a.setActionSavedMsg("生词本已清空")
-							}
-							a.confirmClearVocab = false
-							a.settingsRefresh()
-						}
-						btnNo := SecondaryButton(c, t, "取消").Height(HeightCompact)
-						if btnNo.Clicked() {
-							a.confirmClearVocab = false
-							a.settingsRefresh()
-						}
-					} else {
-						btnClear := DangerGhostButton(c, t, "清空").Tooltip("清空当前所有笔记（会先确认）")
-						if btnClear.Clicked() {
-							a.confirmClearVocab = true
-							a.settingsRefresh()
-						}
+				if m.Item("浏览器网页版").Chosen() {
+					if path, err := vocabStore.ExportHTML(); err == nil {
+						go mygo.Shell.OpenExternal(path)
 					}
 				}
-			})
+			}).Height(HeightCompact).Radius(RadiusSM).Padding(0, Space3).
+				Font(fontUI).FontSize(FontControl).
+				Background(at.Surface).Border(1, at.BorderCtrl).TextColor(at.Text).
+				Disabled(vocabStore.Count() == 0).
+				Tooltip("导出生词本为 CSV、Anki 卡片或在浏览器中查看")
+			if vocabStore.Count() > 0 && btnExport.Hovered() {
+				btnExport.Background(at.SurfaceHover).Border(1, at.BorderHover)
+			}
 
-			if running, jobLabel := vocabJobStatus(); running {
-				if jobLabel == "" {
-					jobLabel = "正在处理词库任务…"
+			btnEnrich := SecondaryButton(c, t, "补全").Height(HeightCompact).
+				Disabled(vocabStore.Count() == 0).
+				Tooltip("为生词自动补全音标、CEFR 难度、例句与记忆技巧")
+			if btnEnrich.Clicked() {
+				go func() {
+					defer recoverLog("settings_vocab.go:pageVocabulary")
+					if !a.tryBeginVocabJob() {
+						return
+					}
+					defer a.settingsRefresh()
+					defer endVocabJob()
+					setVocabJobLabel("正在补全生词数据…")
+					a.settingsRefresh()
+					n, err := vocabStore.EnrichAll()
+					a.mu.Lock()
+					if err != nil {
+						a.actionSavedMsg = "补全失败: " + err.Error()
+					} else {
+						a.actionSavedMsg = fmt.Sprintf("已智能补全 %d 条生词数据 ✓", n)
+					}
+					a.mu.Unlock()
+					if a.cfgWin != nil {
+						a.cfgWin.Update(func() {})
+					}
+				}()
+			}
+
+			if vocabStore.Count() > 0 {
+				if a.confirmClearVocab {
+					btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部生词，无法恢复")
+					if btnYes.Clicked() {
+						if err := vocabStore.Clear(); err != nil {
+							a.setActionSavedMsg("清空失败: " + err.Error())
+						} else {
+							a.setActionSavedMsg("生词本已清空")
+						}
+						a.confirmClearVocab = false
+						a.settingsRefresh()
+					}
+					btnNo := SecondaryButton(c, t, "取消").Height(HeightCompact)
+					if btnNo.Clicked() {
+						a.confirmClearVocab = false
+						a.settingsRefresh()
+					}
+				} else {
+					btnClear := DangerGhostButton(c, t, "清空").Tooltip("清空当前所有笔记（会先确认）")
+					if btnClear.Clicked() {
+						a.confirmClearVocab = true
+						a.settingsRefresh()
+					}
 				}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space1, 0, 0, 0).Children(func() {
-					ui.Spinner(c).Size(13, 13).TextColor(at.Accent)
-					ui.Text(c, jobLabel).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec)
-				})
 			}
 		})
+
+		if running, jobLabel := vocabJobStatus(); running {
+			if jobLabel == "" {
+				jobLabel = "正在处理词库任务…"
+			}
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space1, 0, 0, 0).Children(func() {
+				ui.Spinner(c).Size(13, 13).TextColor(at.Accent)
+				ui.Text(c, jobLabel).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec)
+			})
+		}
 	})
+	ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
 	catKey := "all"
 	switch a.vocabCategoryIdx {
@@ -522,157 +516,127 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 	list := ui.List(c, &a.vocabList, len(entries), func(i int) {
 		entry := entries[i]
 		expanded := a.vocabExpandedID == entry.ID
-		ui.Box(c).FillWidth().Padding(Space3, Space3+2).Radius(RadiusTrack).
-			Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						srcLabel := "生词"
+		isWordEntry := entry.Source != "grammar" && entry.Source != "writing" && len(strings.Fields(entry.Term)) <= 2
+		ui.Column(c).FillWidth().Padding(Space3, 2, Space4, 2).Gap(Space2).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(Space3).Children(func() {
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Grow(1).Wrap().Children(func() {
+					font := fontUI
+					size := float32(15)
+					if isWordEntry {
+						font = fontHeadword
+						size = 18
+					}
+					ui.Text(c, entry.Term).Font(font).FontSize(size).FontWeight(700).TextColor(at.Text).Wrap()
+					if renderIconButton(c, iconSpeak, "朗读", 22, 13, false).Clicked() {
+						PlaySpeechLang(entry.Term, "", false)
+					}
+					if !expanded {
+						if entry.Phonetic != "" {
+							ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+						}
+						var meta []string
 						switch classifyVocabEntry(entry) {
 						case vocabCategorySentences:
-							srcLabel = "长难句"
+							meta = append(meta, "长难句")
 						case vocabCategoryWriting:
-							srcLabel = "写作"
+							meta = append(meta, "写作")
 						}
-						ui.Box(c).Padding(1, 6).Radius(4).Background(at.SurfaceHover).Children(func() {
-							ui.Text(c, srcLabel).FontSize(11).FontWeight(600).TextColor(at.Accent)
-						})
-
-						if !expanded {
-							if entry.Phonetic != "" {
-								ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontIPASize).TextColor(at.TextMuted)
-							}
-
-							if entry.PartOfSpeech != "" {
-								ui.Box(c).Padding(1, 6).Radius(4).Background(t.SurfaceHover).Children(func() {
-									ui.Text(c, entry.PartOfSpeech).Font(fontMono).FontSize(10).FontWeight(700).TextColor(t.Accent)
-								})
-							}
-
-							if entry.Difficulty != "" {
-								d := strings.ToUpper(strings.TrimSpace(entry.Difficulty))
-								bg, fg := cefrColors(t, d)
-								ui.Box(c).Padding(1, 6).Radius(10).Background(bg).Children(func() {
-									ui.Text(c, d).FontSize(10).FontWeight(700).TextColor(fg)
-								})
-							}
+						if entry.PartOfSpeech != "" {
+							meta = append(meta, entry.PartOfSpeech)
 						}
-					})
-
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, entry.CreatedAt.Format("2006-01-02 15:04")).FontSize(11).TextColor(t.TextMuted)
-
-						isWordEntry := entry.Source != "grammar" && entry.Source != "writing" && len(strings.Fields(entry.Term)) <= 2
-						if isWordEntry {
-							btnExpand := ui.Button(c, "").Height(22).Padding(1, 8).Radius(4).Tooltip("展开完整词卡")
-							btnExpand.Children(func() {
-								ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-									if expanded {
-										ui.Icon(c, iconChevronUp).Size(11, 11).TextColor(t.TextMuted)
-									} else {
-										ui.Icon(c, iconChevronDown).Size(11, 11).TextColor(t.TextMuted)
-									}
-									label := "词卡"
-									if expanded {
-										label = "收起"
-									}
-									ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
-								})
-							})
-							if btnExpand.Clicked() {
-								if expanded {
-									a.vocabExpandedID = ""
-								} else {
-									a.vocabExpandedID = entry.ID
-								}
-								a.settingsRefresh()
-							}
+						if entry.Difficulty != "" {
+							meta = append(meta, strings.ToUpper(strings.TrimSpace(entry.Difficulty)))
 						}
-
-						if a.vocabConfirmDeleteID == entry.ID {
-							btnConfirm := DangerConfirmButton(c, t, "确认删除").Height(22).Padding(0, 8).Radius(4).
-								Tooltip("确认从生词本删除此条目")
-							if btnConfirm.Clicked() {
-								entryCopy := entry
-								if vocabStore.Delete(entry.ID) {
-									a.lastDeletedVocab = &entryCopy
-									if err := vocabStore.LastSaveError(); err != nil {
-										a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
-									} else {
-										a.setActionSavedMsg("已删除「" + entry.Term + "」")
-									}
-								}
-								if a.vocabExpandedID == entry.ID {
-									a.vocabExpandedID = ""
-								}
-								a.vocabConfirmDeleteID = ""
-								a.settingsRefresh()
-							}
-							btnCancel := ui.Button(c, "取消").Height(22).Padding(1, 6).Radius(4).Tooltip("取消删除")
-							if btnCancel.Clicked() {
-								a.vocabConfirmDeleteID = ""
-								a.settingsRefresh()
-							}
-						} else {
-							btnDel := ui.Button(c, "删除").Height(22).Padding(1, 8).Radius(4).
-								TextColor(t.TextMuted).Tooltip("从生词本删除此条目（点击后需二次确认）")
-							if btnDel.Clicked() {
-								a.vocabConfirmDeleteID = entry.ID
-								a.settingsRefresh()
-							}
+						if len(meta) > 0 {
+							ui.Text(c, strings.Join(meta, " · ")).Font(fontUI).FontSize(FontHelper).
+								FontWeight(400).TextColor(at.Accent).SingleLine()
 						}
-					})
+					}
 				})
 
-				isWordEntry := entry.Source != "grammar" && entry.Source != "writing" && len(strings.Fields(entry.Term)) <= 2
-				if expanded && isWordEntry {
-					renderVocabWordCard(c, t, entry)
-				} else {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						font := fontUI
-						if isWordEntry {
-							font = fontHeadword
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Text(c, entry.CreatedAt.Format("2006-01-02")).Font(fontMono).FontFeatures("tnum").
+						FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+					if isWordEntry {
+						label := "词卡"
+						if expanded {
+							label = "收起"
 						}
-						ui.Text(c, entry.Term).Font(font).FontSize(16).FontWeight(700).TextColor(t.Text).Wrap()
-						if renderIconButton(c, iconSpeak, "朗读", 22, 12, false).Clicked() {
-							PlaySpeechLang(entry.Term, "", false)
+						if GhostButton(c, t, label).Height(24).Padding(0, 6).Tooltip("展开完整词卡").Clicked() {
+							if expanded {
+								a.vocabExpandedID = ""
+							} else {
+								a.vocabExpandedID = entry.ID
+							}
+							a.settingsRefresh()
 						}
-					})
-
-					if entry.Definition != "" {
-						ui.Text(c, entry.Definition).FontSize(13.5).FontWeight(500).TextColor(t.Text).Wrap()
 					}
 
-					if entry.Context != "" {
-						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
-							Background(at.SurfaceHover).Clip().Children(func() {
-							ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-							ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
-								ui.Column(c).FillWidth().Gap(3).Children(func() {
-									ui.Text(c, entry.Context).FontSize(12).FontWeight(500).TextColor(t.Text).Wrap()
-									if entry.ContextTranslation != "" {
-										ui.Text(c, entry.ContextTranslation).FontSize(11.5).TextColor(t.TextMuted).Wrap()
-									}
-								})
-							})
-						})
+					if a.vocabConfirmDeleteID == entry.ID {
+						btnConfirm := DangerConfirmButton(c, t, "确认删除").Height(24).Padding(0, 8).Radius(4).
+							Tooltip("确认从生词本删除此条目")
+						if btnConfirm.Clicked() {
+							entryCopy := entry
+							if vocabStore.Delete(entry.ID) {
+								a.lastDeletedVocab = &entryCopy
+								if err := vocabStore.LastSaveError(); err != nil {
+									a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
+								} else {
+									a.setActionSavedMsg("已删除「" + entry.Term + "」")
+								}
+							}
+							if a.vocabExpandedID == entry.ID {
+								a.vocabExpandedID = ""
+							}
+							a.vocabConfirmDeleteID = ""
+							a.settingsRefresh()
+						}
+						if GhostButton(c, t, "取消").Height(24).Padding(0, 6).Tooltip("取消删除").Clicked() {
+							a.vocabConfirmDeleteID = ""
+							a.settingsRefresh()
+						}
+					} else {
+						if DangerGhostButton(c, t, "删除").Height(24).Padding(0, 6).
+							Tooltip("从生词本删除此条目（点击后需二次确认）").Clicked() {
+							a.vocabConfirmDeleteID = entry.ID
+							a.settingsRefresh()
+						}
 					}
-
-					if entry.MemoryTips != "" {
-						tipBg, _, _, tipBody := memoryTipColors(t)
-						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusXS).
-							Background(tipBg).Clip().Children(func() {
-							ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-							ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
-								ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Start).Children(func() {
-									ui.Icon(c, iconInfo).Size(12, 12).TextColor(tipBody)
-									ui.Text(c, entry.MemoryTips).FontSize(12).TextColor(tipBody).Wrap().Grow(1)
-								})
-							})
-						})
-					}
-				}
+				})
 			})
+
+			if expanded && isWordEntry {
+				renderVocabWordCard(c, t, entry)
+			} else {
+				if entry.Definition != "" {
+					ui.Text(c, entry.Definition).Font(fontUI).FontSize(14).FontWeight(400).
+						LineHeight(1.65).TextColor(at.Text).Wrap()
+				}
+
+				if entry.Context != "" {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(2, 0, 0, 0).Children(func() {
+						ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
+						ui.Column(c).Grow(1).Gap(2).Children(func() {
+							ui.Text(c, entry.Context).Font(fontUI).FontSize(13).FontWeight(400).
+								LineHeight(1.55).TextColor(at.TextSec).Wrap()
+							if entry.ContextTranslation != "" {
+								ui.Text(c, entry.ContextTranslation).Font(fontUI).FontSize(FontHelper).
+									LineHeight(1.5).TextColor(at.TextMuted).Wrap()
+							}
+						})
+					})
+				}
+
+				if entry.MemoryTips != "" {
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Start).Padding(2, 0, 0, 0).Children(func() {
+						ui.Icon(c, iconInfo).Size(12, 12).TextColor(at.Accent)
+						ui.Text(c, entry.MemoryTips).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+							LineHeight(1.5).TextColor(at.TextSec).Wrap().Grow(1)
+					})
+				}
+			}
+
+			ui.Box(c).FillWidth().Height(1).Padding(Space2, 0, 0, 0).Background(at.BorderHairline)
 		})
 	})
 	list.FillWidth()

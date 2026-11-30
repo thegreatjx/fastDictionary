@@ -89,8 +89,8 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 			}
 		})
 
-		search := ui.Box(c).FillWidth().Height(HeightSearch).Radius(RadiusSM).
-			Background(at.Surface).Border(1, at.BorderCtrl).Padding(0, Space3)
+		search := ui.Box(c).FillWidth().Height(HeightSearch).Radius(RadiusTrack).
+			Background(at.InputRecessed).BorderWidth(0).Padding(0, Space3)
 		search.Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
 				ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
@@ -105,7 +105,7 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 					}
 				})
 				if input.Focused() {
-					search.Border(1, at.AccentRing)
+					search.Background(at.Surface).Border(1, at.AccentRing).Shadow(0, 0, 0, 2, at.AccentSoft)
 				}
 				if strings.TrimSpace(a.trayInput) != "" {
 					clear := IconButton(c, t, iconClose, "清空").
@@ -149,10 +149,16 @@ func (a *app) trayFlyoutView(c *ui.Context) {
 			)
 		})
 
-		ui.Box(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(at.BorderSubtle).
+		ui.Box(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(at.BorderHairline).
 			Padding(Space2, 0, 0, 0).Children(func() {
+			dotCol := at.Accent
+			if !a.selectionPausedUntil().IsZero() {
+				dotCol = at.Warning
+			} else if cfg.SelectionTrigger == "hotkey" {
+				dotCol = at.TextMuted
+			}
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(RadiusXS).Background(at.Success).Shrink(0)
+				ui.Box(c).Size(6, 6).Radius(RadiusXS).Background(dotCol).Shrink(0)
 				ui.Text(c, trayStatusText(cfg)).Font(fontUI).FontSize(FontHelper).
 					TextColor(at.TextMuted).Grow(1).SingleLine()
 				if DangerGhostButton(c, t, "退出应用").Clicked() {

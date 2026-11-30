@@ -2,12 +2,10 @@
 
 package main
 
-import "errors"
-
-func protectSecret(string) (string, error) {
-	return "", errors.New("当前平台不支持 DPAPI，密钥只在本次运行有效")
+func protectSecret(plain string) (string, error) {
+	return defaultSecretVault.protect(plain)
 }
 
-func unprotectSecret(string) (string, error) {
-	return "", errors.New("当前平台不支持 DPAPI")
+func unprotectSecret(encoded string) (string, error) {
+	return defaultSecretVault.unprotect(encoded)
 }

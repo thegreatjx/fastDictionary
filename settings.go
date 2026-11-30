@@ -123,11 +123,16 @@ type settingsNavGroup struct {
 	items []settingsNavEntry
 }
 
-var workbenchNavItems = []settingsNavEntry{
-	{"home", "词典查词", iconDict},
-	{"split_translate", "翻译对照", iconTranslate},
+var workbenchToolNavItems = []settingsNavEntry{
+	{"home", "词典", iconSearch},
+	{"split_translate", "翻译", iconTranslate},
+	{"split_grammar", "长难句", iconGrammar},
+	{"split_writing", "写作", iconPolish},
+}
+
+var workbenchLibraryNavItems = []settingsNavEntry{
 	{"vocabulary", "生词本", iconBookmark},
-	{"notebook", "句法笔记", iconGrammar},
+	{"notebook", "句法笔记", iconLayout},
 }
 
 var settingsSubTabs = []settingsNavEntry{
@@ -143,7 +148,7 @@ var settingsSubTabs = []settingsNavEntry{
 
 func isSettingsSubPage(page string) bool {
 	switch page {
-	case "home", "split_translate", "vocabulary", "notebook":
+	case "home", "split_translate", "split_grammar", "split_writing", "vocabulary", "notebook":
 		return false
 	default:
 		return true
@@ -155,51 +160,49 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 	if len(forceActive) > 0 {
 		active = forceActive[0]
 	}
-	b := ui.ButtonBase(c).Key(item.id).Height(32).Radius(RadiusSM).
-		Role(ui.RoleTreeItem).Focusable().FillWidth().
-		Padding(0, Space2, 0, 6).Gap(Space2).Justify(ui.Start).AlignItems(ui.Center)
-	if active {
-		b.Background(at.Text.Alpha(0.065))
-	} else if b.Hovered() {
-		b.Background(at.Text.Alpha(0.03))
-	} else {
-		b.Background(ui.Transparent)
-	}
-	iconCol := at.TextMuted
-	textCol := at.TextSec
-	weight := 400
-	if active {
-		iconCol, textCol, weight = at.Accent, at.Text, 600
-	} else if b.Hovered() {
-		iconCol, textCol = at.TextSec, at.Text
-	}
-	count := 0
+	tip := item.label
 	switch item.id {
 	case "vocabulary":
-		count = GetVocabularyStore().Count()
+		if n := GetVocabularyStore().Count(); n > 0 {
+			tip = fmt.Sprintf("%s (%d)", item.label, n)
+		}
 	case "notebook":
-		count = GetNotebookStore().Count()
+		if n := GetNotebookStore().Count(); n > 0 {
+			tip = fmt.Sprintf("%s (%d)", item.label, n)
+		}
 	}
-	b.Children(func() {
-		indCol := ui.Transparent
+	indCol := ui.Transparent
+	if active {
+		indCol = at.Accent
+	}
+	ui.Row(c).FillWidth().Height(36).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Width(2.5).Height(16).Radius(1.5).Background(indCol).Shrink(0)
+		ui.Spacer(c).Grow(1)
+		b := ui.ButtonBase(c).Key(item.id).Size(36, 36).Radius(RadiusTrack).
+			Role(ui.RoleTreeItem).Focusable().Label(item.label).Tooltip(tip).Center()
 		if active {
-			indCol = at.Accent
+			b.Background(at.Text.Alpha(0.075))
+		} else if b.Hovered() {
+			b.Background(at.Text.Alpha(0.04))
+		} else {
+			b.Background(ui.Transparent)
 		}
-		ui.Box(c).Width(2.5).Height(14).Radius(1.5).Background(indCol).Shrink(0)
-		ui.Box(c).Width(IconSize).Height(IconSize).Shrink(0).Center().Children(func() {
-			ui.Icon(c, item.icon).Size(15, 15).TextColor(iconCol)
+		iconCol := at.TextMuted
+		if active {
+			iconCol = at.Accent
+		} else if b.Hovered() {
+			iconCol = at.Text
+		}
+		b.Children(func() {
+			ui.Icon(c, item.icon).Size(19, 19).TextColor(iconCol)
 		})
-		ui.Text(c, item.label).Font(fontUI).FontSize(FontControl).
-			FontWeight(weight).TextColor(textCol).SingleLine().Grow(1)
-		if count > 0 {
-			ui.Text(c, fmt.Sprintf("%d", count)).Font(fontMono).FontFeatures("tnum").
-				FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+		if b.Clicked() && !active {
+			a.page = item.id
+			a.settingsRefresh()
 		}
+		ui.Spacer(c).Grow(1)
+		ui.Box(c).Width(2.5).Shrink(0)
 	})
-	if b.Clicked() && !active {
-		a.page = item.id
-		a.settingsRefresh()
-	}
 }
 
 func (a *app) renderSettingsSubTabBar(c *ui.Context, t *ui.Theme, at AppTheme) {
@@ -254,16 +257,40 @@ func (a *app) settingsView(c *ui.Context) {
 		a.settingsScroll.Y = 0
 	}
 
-	ui.Row(c).FillWidth().FillHeight().Children(func() {
-		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space3, Space2, Space3, Space2).Gap(Space2).
-			Background(at.Canvas).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(4, Space2, Space2, Space2).DragWindow().Children(func() {
-				ui.Icon(c, iconDict).Size(18, 18).TextColor(at.Accent)
-				ui.Text(c, appTitle).Font(fontUI).FontSize(FontSection).FontWeight(600).
-					TextColor(at.Text).SingleLine().Grow(1)
+	if c.Shortcut(ui.Ctrl, ui.Key1) {
+		a.page = "home"
+		a.settingsRefresh()
+	} else if c.Shortcut(ui.Ctrl, ui.Key2) {
+		a.page = "split_translate"
+		a.settingsRefresh()
+	} else if c.Shortcut(ui.Ctrl, ui.Key3) && isHomeTabEnabled(cfg, "grammar") {
+		a.page = "split_grammar"
+		a.settingsRefresh()
+	} else if c.Shortcut(ui.Ctrl, ui.Key4) && isHomeTabEnabled(cfg, "writing") {
+		a.page = "split_writing"
+		a.settingsRefresh()
+	}
+
+	ui.Row(c).FillWidth().FillHeight().Background(at.Canvas).Children(func() {
+		ui.Column(c).Width(NavWidth).FillHeight().Padding(Space1, 0, Space3, 0).
+			AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Box(c).Size(36, 34).Center().DragWindow().Tooltip(appTitle).Children(func() {
+				ui.Icon(c, iconDict).Size(20, 20).TextColor(at.Accent)
 			})
-			ui.Column(c).FillWidth().Gap(2).Children(func() {
-				for _, item := range workbenchNavItems {
+			ui.Column(c).FillWidth().Gap(4).Padding(Space2, 0, 0, 0).Children(func() {
+				for _, item := range workbenchToolNavItems {
+					if item.id == "split_grammar" && !isHomeTabEnabled(cfg, "grammar") {
+						continue
+					}
+					if item.id == "split_writing" && !isHomeTabEnabled(cfg, "writing") {
+						continue
+					}
+					a.settingsNavItem(c, t, at, item)
+				}
+			})
+			ui.Box(c).Width(20).Height(1).Background(at.BorderCtrl).Padding(Space1, 0, Space1, 0)
+			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				for _, item := range workbenchLibraryNavItems {
 					a.settingsNavItem(c, t, at, item)
 				}
 			})
@@ -271,99 +298,101 @@ func (a *app) settingsView(c *ui.Context) {
 			a.settingsNavItem(c, t, at, settingsNavEntry{"general", "偏好设置", iconGear}, isSettingsSubPage(a.page))
 			paused := !a.selectionPausedUntil().IsZero()
 			dotCol := at.Accent
-			statusText := "监听中"
+			statusText := "划词监听中"
 			if paused {
 				dotCol = at.Warning
-				statusText = "已暂停"
+				statusText = "划词已暂停"
 			} else if cfg.SelectionTrigger == "hotkey" {
 				dotCol = at.TextMuted
-				statusText = "快捷键"
+				statusText = "快捷键划词"
 			}
-			statusBtn := ui.ButtonBase(c).FillWidth().Radius(RadiusSM).Padding(6, Space2).
-				Background(ui.Transparent).Justify(ui.Start).AlignItems(ui.Center)
+			if hk := strings.TrimSpace(cfg.HotkeySelection); hk != "" {
+				statusText += " · " + hk
+			}
+			statusBtn := ui.ButtonBase(c).Size(28, 28).Radius(RadiusSM).
+				Background(ui.Transparent).Center().Tooltip(statusText)
 			if statusBtn.Hovered() {
-				statusBtn.Background(at.Text.Alpha(0.04))
+				statusBtn.Background(at.Text.Alpha(0.05))
 			}
 			statusBtn.Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(dotCol).Shrink(0)
-					ui.Text(c, statusText).Font(fontUI).FontSize(FontHelper).FontWeight(400).
-						TextColor(at.TextMuted).SingleLine().Grow(1)
-					if hk := strings.TrimSpace(cfg.HotkeySelection); hk != "" {
-						ui.Text(c, hk).Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).
-							TextColor(at.TextMuted).SingleLine()
-					}
-				})
+				ui.Box(c).Size(7, 7).Radius(4).Background(dotCol)
 			})
 			if statusBtn.Clicked() {
 				a.page = "selection"
 				a.settingsRefresh()
 			}
 		})
-		ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
 
-		if a.page == "home" {
-			a.renderDictSplitView(c, t, cfg)
-		} else if a.page == "split_translate" {
-			a.renderTranslateSplitView(c, t, cfg)
-		} else {
-			ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-				ui.Box(c).FillWidth().Height(34).DragWindow()
-				ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillWidth().
-					Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
-					ui.Row(c).FillWidth().Children(func() {
-						ui.Spacer(c).Grow(1)
-						ui.Column(c).FillWidth().MaxWidth(820).Gap(Space6).Children(func() {
-							if isSettingsSubPage(a.page) {
-								a.renderSettingsSubTabBar(c, t, at)
-							}
-							if saveErr := a.store.LastSaveError(); saveErr != nil {
-								SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-									ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-										ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
-										HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
-											TextColor(t.Danger).Grow(1)
-										if SecondaryButton(c, t, "重试").Clicked() {
-											a.retryConfigSave()
-										}
-										if SecondaryButton(c, t, "查看日志").Clicked() {
-											a.copyToClipboard(settingsLogPath())
-											a.setActionSavedMsg("日志路径已复制到剪贴板")
-											a.settingsRefresh()
-										}
+		ui.Column(c).Grow(1).FillHeight().Padding(0, Space2, Space2, 0).Children(func() {
+			ui.Box(c).FillWidth().Height(34).DragWindow()
+			ui.Box(c).FillWidth().Grow(1).Radius(RadiusSheet).Background(at.Surface).
+				Border(1, at.SheetBorder).Shadow(0, 2, 12, 0, at.SheetShadow).Clip().Children(func() {
+				switch a.page {
+				case "home":
+					a.renderDictSplitView(c, t, cfg)
+				case "split_translate":
+					a.renderTranslateSplitView(c, t, cfg)
+				case "split_grammar":
+					a.renderStudioVerticalView(c, t, cfg, "grammar")
+				case "split_writing":
+					a.renderStudioVerticalView(c, t, cfg, "writing")
+				default:
+					ui.Scroll(c).TrackScroll(&a.settingsScroll).FillWidth().FillHeight().
+						Padding(Space6, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
+						ui.Row(c).FillWidth().Children(func() {
+							ui.Spacer(c).Grow(1)
+							ui.Column(c).FillWidth().MaxWidth(820).Gap(Space6).Children(func() {
+								if isSettingsSubPage(a.page) {
+									a.renderSettingsSubTabBar(c, t, at)
+								}
+								if saveErr := a.store.LastSaveError(); saveErr != nil {
+									SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
+										ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+											ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
+											HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
+												TextColor(t.Danger).Grow(1)
+											if SecondaryButton(c, t, "重试").Clicked() {
+												a.retryConfigSave()
+											}
+											if SecondaryButton(c, t, "查看日志").Clicked() {
+												a.copyToClipboard(settingsLogPath())
+												a.setActionSavedMsg("日志路径已复制到剪贴板")
+												a.settingsRefresh()
+											}
+										})
 									})
-								})
-							}
-							switch a.page {
-							case "home":
-								a.pageHome(c, t, cfg)
-							case "general":
-								a.pageGeneral(c, t, cfg)
-							case "selection":
-								a.pageSelection(c, t, cfg)
-							case "actions":
-								a.pageCustomActions(c, t, cfg)
-							case "vocabulary":
-								a.pageVocabulary(c, t, cfg)
-							case "notebook":
-								a.pageNotebook(c, t, cfg)
-							case "translate":
-								a.pageTranslate(c, t, cfg)
-							case "dict":
-								a.pageDict(c, t, cfg)
-							case "ai":
-								a.pageAI(c, t, cfg)
-							case "hotkey":
-								a.pageHotkey(c, t, cfg)
-							default:
-								a.pageAbout(c, t, cfg)
-							}
+								}
+								switch a.page {
+								case "home":
+									a.pageHome(c, t, cfg)
+								case "general":
+									a.pageGeneral(c, t, cfg)
+								case "selection":
+									a.pageSelection(c, t, cfg)
+								case "actions":
+									a.pageCustomActions(c, t, cfg)
+								case "vocabulary":
+									a.pageVocabulary(c, t, cfg)
+								case "notebook":
+									a.pageNotebook(c, t, cfg)
+								case "translate":
+									a.pageTranslate(c, t, cfg)
+								case "dict":
+									a.pageDict(c, t, cfg)
+								case "ai":
+									a.pageAI(c, t, cfg)
+								case "hotkey":
+									a.pageHotkey(c, t, cfg)
+								default:
+									a.pageAbout(c, t, cfg)
+								}
+							})
+							ui.Spacer(c).Grow(1)
 						})
-						ui.Spacer(c).Grow(1)
 					})
-				})
+				}
 			})
-		}
+		})
 	})
 
 	a.mu.Lock()

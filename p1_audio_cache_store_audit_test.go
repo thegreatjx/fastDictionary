@@ -15,10 +15,17 @@ import (
 	"time"
 )
 
-func TestAudioUsesDedicatedMCIThreadAndCancelsInFlightRequest(t *testing.T) {
+func TestAudioUsesCrossPlatformMyGoAudioAndCancelsInFlightRequest(t *testing.T) {
 	src := readSourceFile(t, "audio.go")
-	if !strings.Contains(src, "runtime.LockOSThread()") || !strings.Contains(src, "func runOnMCIThread(") {
-		t.Fatal("audio.go must route WinMM MCI calls through a single LockOSThread worker")
+	for _, want := range []string{`"github.com/egoist/mygo/audio"`, `_ "github.com/egoist/mygo/audio/mp3"`, "audio.OpenStream("} {
+		if !strings.Contains(src, want) {
+			t.Errorf("audio.go missing cross-platform mygo/audio wiring %q", want)
+		}
+	}
+	for _, forbidden := range []string{`"golang.org/x/sys/windows"`, `"syscall"`, "winmm.dll", "mciSendStringW"} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("audio.go still depends on Windows-only %q", forbidden)
+		}
 	}
 	playBody := sourceFuncBody(t, src, "func PlaySpeechLang(")
 	for _, want := range []string{"stopMP3Playback()", "prevCancel()", "speakCancel = cancel"} {

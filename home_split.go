@@ -81,8 +81,10 @@ func (a *app) buildDictListRows(query string, now time.Time) []dictListRow {
 		}
 		seen[key] = true
 		def := strings.TrimSpace(e.Definition)
-		if pos := strings.TrimSpace(e.PartOfSpeech); pos != "" && def != "" && !strings.HasPrefix(def, pos) {
-			def = pos + " " + def
+		if pos := strings.TrimSpace(e.PartOfSpeech); pos != "" && def != "" {
+			if existingPos, _ := splitPosPrefix(def); existingPos == "" && !strings.HasPrefix(def, pos) {
+				def = pos + " " + def
+			}
 		}
 		rows = append(rows, dictListRow{
 			Word:    e.Term,
@@ -163,11 +165,12 @@ func (a *app) selectDictWord(word string) {
 	changed := !strings.EqualFold(a.home.dictSelected, w)
 	a.home.dictSelected = w
 	a.home.dictDetailScroll.Y = 0
+	if changed {
+		a.home.source = w
+	}
 	a.mu.Unlock()
 	if changed {
-		a.home.tab = "translate"
-		a.home.input = w
-		a.homeSubmit(w)
+		a.homeTranslate(w, false)
 	}
 }
 
@@ -193,7 +196,11 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 		selected = rows[0].Word
 		a.mu.Lock()
 		a.home.dictSelected = selected
+		needFetch := a.home.source == "" && !a.home.busy
 		a.mu.Unlock()
+		if needFetch {
+			a.homeTranslate(selected, false)
+		}
 	}
 
 	if len(rows) > 0 {
@@ -212,16 +219,15 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 		}
 	}
 
-	ui.Row(c).Grow(1).FillHeight().Children(func() {
+	ui.Row(c).FillWidth().FillHeight().Children(func() {
 		ui.Column(c).Width(ListPaneWidth).FillHeight().Background(at.ListPane).Children(func() {
-			ui.Box(c).FillWidth().Height(34).DragWindow()
-			ui.Box(c).FillWidth().Padding(0, Space3, Space2, Space3).Children(func() {
-				searchBox := ui.Row(c).FillWidth().Height(HeightControl).Radius(RadiusSM).
-					Background(at.Surface).Border(1, at.BorderCtrl).
-					Padding(0, Space2).AlignItems(ui.Center).Gap(6)
+			ui.Box(c).FillWidth().Padding(Space3, Space3, Space2, Space3).Children(func() {
+				searchBox := ui.Row(c).FillWidth().Height(HeightSearch).Radius(RadiusTrack).
+					Background(at.InputRecessed).BorderWidth(0).
+					Padding(0, 10).AlignItems(ui.Center).Gap(6)
 				searchBox.Children(func() {
 					ui.Icon(c, iconSearch).Size(14, 14).TextColor(at.TextMuted)
-					ti := ui.TextInput(c, &a.home.dictQuery).Grow(1).Height(HeightControl - 4).
+					ti := ui.TextInput(c, &a.home.dictQuery).Grow(1).Height(HeightSearch - 4).
 						BorderWidth(0).Background(ui.Transparent).FocusRing(false).
 						FontSize(FontControl).Placeholder("查词或粘贴句子…").
 						OnSubmit(func() {
@@ -240,7 +246,8 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 							}
 						})
 					if ti.Focused() {
-						searchBox.Border(1, at.AccentRing)
+						searchBox.Background(at.Surface).Border(1, at.AccentRing).
+							Shadow(0, 0, 0, 2, at.AccentSoft)
 					} else if selected != "" && c.Shortcut(0, ui.KeySpace) {
 						PlaySpeechLang(selected, a.speechLang(), false)
 					}
@@ -260,33 +267,40 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 					lastSec := ""
 					for i, row := range rows {
 						if row.Section != lastSec {
-							topPad := Space2
+							topPad := Space3
 							if lastSec == "" {
-								topPad = 2
+								topPad = Space1
 							}
 							lastSec = row.Section
 							ui.Text(c, row.Section).Font(fontUI).FontSize(FontHelper).FontWeight(400).
-								Padding(topPad, Space2, 4, Space2).TextColor(at.TextMuted).SingleLine()
+								Padding(topPad, 10, 4, 10).TextColor(at.TextMuted).SingleLine()
 						}
 						r := row
 						isSel := i == activeIdx && strings.EqualFold(r.Word, selected)
-						item := ui.ButtonBase(c).Key("dictrow-"+r.Word).FillWidth().Radius(RadiusSM).
-							Padding(Space2, Space2+2).Justify(ui.Start).AlignItems(ui.Start)
+						item := ui.ButtonBase(c).Key("dictrow-"+r.Word).FillWidth().Height(52).Radius(RadiusTrack).
+							Padding(0, 10, 0, 6).Justify(ui.Start).AlignItems(ui.Center)
 						if isSel {
-							item.Background(at.Text.Alpha(0.065))
+							item.Background(at.Text.Alpha(0.055))
 						} else if item.Hovered() {
-							item.Background(at.Text.Alpha(0.03))
+							item.Background(at.Text.Alpha(0.028))
 						} else {
 							item.Background(ui.Transparent)
 						}
 						item.Children(func() {
-							ui.Column(c).FillWidth().Gap(2).Children(func() {
-								ui.Text(c, r.Word).Font(fontUI).FontSize(13.5).FontWeight(600).
-									TextColor(at.Text).SingleLine()
-								if r.Summary != "" {
-									ui.Text(c, TruncateEllipsis(r.Summary, 26)).Font(fontUI).FontSize(FontHelper).
-										FontWeight(400).TextColor(at.TextMuted).SingleLine()
-								}
+							indCol := ui.Transparent
+							if isSel {
+								indCol = at.Accent
+							}
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+								ui.Box(c).Width(2.5).Height(16).Radius(1.5).Background(indCol).Shrink(0)
+								ui.Column(c).Grow(1).Gap(2).Children(func() {
+									ui.Text(c, r.Word).Font(fontUI).FontSize(13.5).FontWeight(600).
+										TextColor(at.Text).SingleLine()
+									if r.Summary != "" {
+										ui.Text(c, TruncateEllipsis(r.Summary, 24)).Font(fontUI).FontSize(FontHelper).
+											FontWeight(400).TextColor(at.TextMuted).SingleLine()
+									}
+								})
 							})
 						})
 						if item.Clicked() {
@@ -300,10 +314,9 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
 
 		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-			ui.Box(c).FillWidth().Height(34).DragWindow()
 			ui.Scroll(c).TrackScroll(&a.home.dictDetailScroll).Grow(1).FillWidth().
-				Padding(Space2, Space8, Space8+Space4, Space8).ScrollbarInsets(0, 0, Space2).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(620).Gap(Space4).Children(func() {
+				Padding(36, 48, 52, 44).ScrollbarInsets(0, 0, Space2).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(600).Gap(Space4).Children(func() {
 					a.renderDictReadingPane(c, t, at, cfg, selected, rows, activeIdx)
 				})
 			})
@@ -360,8 +373,8 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	}
 
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-		ui.Text(c, word).Font(fontHeadword).FontSize(28).FontWeight(700).
-			LineHeight(1.2).TextColor(at.Text).SingleLine().Grow(1)
+		ui.Text(c, word).Font(fontHeadword).FontSize(34).FontWeight(700).
+			LineHeight(1.15).TextColor(at.Text).SingleLine().Grow(1)
 		if IconButton(c, t, iconCopy, "复制单词").Clicked() {
 			a.copyToClipboard(word)
 			a.setActionSavedMsg("已复制「" + word + "」")
@@ -374,7 +387,11 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		if inVocab {
 			starTip = "已在生词本中"
 		}
-		if IconButton(c, t, iconBookmark, starTip).Clicked() && !inVocab {
+		starBtn := IconButton(c, t, iconBookmark, starTip)
+		if inVocab {
+			starBtn.Background(at.AccentSoft).TextColor(at.Accent)
+		}
+		if starBtn.Clicked() && !inVocab {
 			def := ""
 			ph := ""
 			if yd != nil {
@@ -408,37 +425,14 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	var pbtns []phoneticBtn
 	if yd != nil {
 		if yd.UKPhone != "" {
-			pbtns = append(pbtns, phoneticBtn{label: "英 /" + yd.UKPhone + "/", us: false})
+			pbtns = append(pbtns, phoneticBtn{label: "UK /" + yd.UKPhone + "/", us: false})
 		}
 		if yd.USPhone != "" {
-			pbtns = append(pbtns, phoneticBtn{label: "美 /" + yd.USPhone + "/", us: true})
+			pbtns = append(pbtns, phoneticBtn{label: "US /" + yd.USPhone + "/", us: true})
 		}
 	} else if hasOff && off.Phonetic != "" {
 		pbtns = append(pbtns, phoneticBtn{label: "/" + off.Phonetic + "/", us: false})
 	}
-	if len(pbtns) > 0 {
-		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			for _, pb := range pbtns {
-				us := pb.us
-				btn := ui.ButtonBase(c).Height(26).Radius(RadiusSM).Padding(0, Space2).
-					Background(at.Canvas).Center().Tooltip("点击朗读发音")
-				if btn.Hovered() {
-					btn.Background(at.SurfaceHover)
-				}
-				btn.Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-						ui.Text(c, pb.label).Font(fontIPA).FontSize(FontHelper).FontWeight(400).
-							TextColor(at.TextSec).SingleLine()
-						ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.Accent)
-					})
-				})
-				if btn.Clicked() {
-					PlaySpeechLang(word, a.speechLang(), us)
-				}
-			}
-		})
-	}
-
 	var metaTags []string
 	if hasOff {
 		if tl := off.TagLabel(); tl != "" {
@@ -448,12 +442,42 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 			metaTags = append(metaTags, el)
 		}
 	}
-	if len(metaTags) > 0 {
-		ui.Text(c, strings.Join(metaTags, "  ·  ")).Font(fontUI).FontSize(FontHelper).
-			FontWeight(400).TextColor(at.TextMuted).Wrap()
+	if len(pbtns) > 0 || len(metaTags) > 0 {
+		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+			if len(pbtns) > 0 {
+				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
+					for _, pb := range pbtns {
+						us := pb.us
+						btn := ui.ButtonBase(c).Height(26).Radius(RadiusSM).Padding(0, 9).
+							Background(at.InputRecessed).Center().Tooltip("点击朗读发音")
+						if btn.Hovered() {
+							btn.Background(at.SurfaceHover)
+						}
+						btn.Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+								ui.Text(c, pb.label).Font(fontIPA).FontSize(FontHelper).FontWeight(400).
+									TextColor(at.TextSec).SingleLine()
+								ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.Accent)
+							})
+						})
+						if btn.Clicked() {
+							PlaySpeechLang(word, a.speechLang(), us)
+						}
+					}
+				})
+			}
+			if len(metaTags) > 0 {
+				ui.Text(c, strings.Join(metaTags, "  ·  ")).Font(fontUI).FontSize(FontHelper).
+					FontWeight(400).TextColor(at.TextMuted).Wrap()
+			}
+		})
 	}
 
-	ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+	ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
+		ui.Box(c).Width(32).Height(1.5).Radius(1).Background(at.Accent.Alpha(0.35))
+	})
+
+	const hangRailWidth float32 = 44
 
 	var explains []string
 	if yd != nil && len(yd.Explains) > 0 {
@@ -462,58 +486,57 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		explains = off.Explains()
 	}
 	if len(explains) > 0 {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+		ui.Column(c).FillWidth().Gap(10).Children(func() {
 			for _, line := range explains {
 				pos, rest := splitPosPrefix(line)
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space2).Children(func() {
-					if pos != "" {
-						ui.Text(c, pos).Font(fontHeadword).FontSize(13.5).FontWeight(400).
-							TextColor(at.Accent).Width(42).SingleLine()
-					}
-					ui.Text(c, rest).Font(fontUI).FontSize(14.5).FontWeight(400).
-						LineHeight(1.65).TextColor(at.Text).Wrap().Grow(1)
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
+					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(3, 0, 0, 0).Shrink(0).Children(func() {
+						if pos != "" {
+							ui.Text(c, pos).Font(fontHeadword).FontSize(13).FontWeight(400).
+								TextColor(at.Accent).SingleLine()
+						}
+					})
+					ui.Text(c, rest).Font(fontUI).FontSize(15).FontWeight(400).
+						LineHeight(1.72).TextColor(at.Text).Wrap().Grow(1)
 				})
 			}
 		})
 	} else if h.busy && strings.EqualFold(h.source, word) {
-		ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
-			ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
-			ui.Text(c, "正在查询在线词典…").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextMuted)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
+			ui.Box(c).Width(hangRailWidth).Shrink(0)
+			ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
+				ui.Text(c, "正在查询在线词典…").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextMuted)
+			})
 		})
 	}
 
-	if yd != nil && len(yd.Phrases) > 0 {
-		ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
-			ui.Text(c, "常用词组").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.TextMuted)
-			for i, ph := range yd.Phrases {
-				if i >= 5 {
-					break
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space3).Children(func() {
-					ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13.5).FontWeight(600).
-						TextColor(at.Text).SingleLine()
-					ui.Text(c, ph.Meaning).Font(fontUI).FontSize(13.5).FontWeight(400).
-						TextColor(at.TextSec).Wrap().Grow(1)
-				})
-			}
-		})
-	}
-
-	if yd != nil && len(yd.Examples) > 0 {
-		ui.Column(c).FillWidth().Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
-			ui.Text(c, "双语例句").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.TextMuted)
-			for i, ex := range yd.Examples {
+	if yd != nil && len(yd.Collins) > 0 {
+		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
+			for i, col := range yd.Collins {
 				if i >= 3 {
 					break
 				}
-				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Children(func() {
-					ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
-					ui.Column(c).Grow(1).Gap(3).Children(func() {
-						ui.Text(c, ex.En).Font(fontUI).FontSize(13.5).FontWeight(400).
-							LineHeight(1.55).TextColor(at.Text).Wrap()
-						if ex.Zh != "" {
-							ui.Text(c, ex.Zh).Font(fontUI).FontSize(13).FontWeight(400).
-								LineHeight(1.5).TextColor(at.TextSec).Wrap()
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
+					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
+						if i == 0 {
+							ui.Text(c, "双解").Font(fontUI).FontSize(FontHelper).FontWeight(400).
+								TextColor(at.TextMuted).SingleLine()
+						} else {
+							ui.Textf(c, "%d.", i+1).Font(fontMono).FontFeatures("tnum").FontSize(FontHelper).
+								FontWeight(400).TextColor(at.TextMuted).SingleLine()
+						}
+					})
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						body := col.Meaning
+						if col.POS != "" {
+							body = col.POS + " · " + body
+						}
+						ui.Text(c, body).Font(fontUI).FontSize(14).FontWeight(400).
+							LineHeight(1.65).TextColor(at.Text).Wrap()
+						if col.Example != "" {
+							ui.Text(c, col.Example).Font(fontUI).FontSize(13).FontWeight(400).
+								LineHeight(1.55).TextColor(at.TextSec).Wrap()
 						}
 					})
 				})
@@ -521,40 +544,97 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		})
 	}
 
-	if strings.EqualFold(h.source, word) && strings.TrimSpace(h.wordDetail) != "" {
-		ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
-			ui.Text(c, "AI 详释").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
-			ui.Text(c, h.wordDetail).Font(fontUI).FontSize(14).FontWeight(400).
-				LineHeight(1.65).TextColor(at.Text).Wrap()
+	if yd != nil && len(yd.Phrases) > 0 {
+		ui.Column(c).FillWidth().Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+			for i, ph := range yd.Phrases {
+				if i >= 5 {
+					break
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
+					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
+						if i == 0 {
+							ui.Text(c, "搭配").Font(fontUI).FontSize(FontHelper).FontWeight(400).
+								TextColor(at.TextMuted).SingleLine()
+						}
+					})
+					ui.Row(c).Grow(1).AlignItems(ui.Start).Gap(Space3).Children(func() {
+						ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13.5).FontWeight(600).
+							TextColor(at.Text).SingleLine()
+						ui.Text(c, ph.Meaning).Font(fontUI).FontSize(13.5).FontWeight(400).
+							TextColor(at.TextSec).Wrap().Grow(1)
+					})
+				})
+			}
 		})
 	}
 
-	ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-
-	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-		if cfg.AIEnabled && cfg.AISetupProblem() == "" {
-			if LoadingSecondaryButton(c, t, "AI 详释", "生成中…", h.wordDetailBusy && strings.EqualFold(h.source, word), iconSparkles).Height(HeightCompact).Clicked() {
-				a.home.source = word
-				a.homeFetchWordDetail(word, cfg.TargetLang, false)
+	if yd != nil && len(yd.Examples) > 0 {
+		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
+			for i, ex := range yd.Examples {
+				if i >= 3 {
+					break
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
+					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
+						if i == 0 {
+							ui.Text(c, "例句").Font(fontUI).FontSize(FontHelper).FontWeight(400).
+								TextColor(at.TextMuted).SingleLine()
+						}
+					})
+					ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(Space3).Children(func() {
+						ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
+						ui.Column(c).Grow(1).Gap(3).Children(func() {
+							ui.Text(c, ex.En).Font(fontUI).FontSize(14).FontWeight(400).
+								LineHeight(1.62).TextColor(at.Text).Wrap()
+							if ex.Zh != "" {
+								ui.Text(c, ex.Zh).Font(fontUI).FontSize(13).FontWeight(400).
+									LineHeight(1.55).TextColor(at.TextSec).Wrap()
+							}
+						})
+					})
+				})
 			}
-		}
-		if SecondaryButton(c, t, "去翻译对照").Height(HeightCompact).Clicked() {
-			a.home.input = word
-			a.home.tab = "translate"
-			a.page = "split_translate"
-			a.homeSubmit(word)
-			a.settingsRefresh()
-		}
-		if dueEntryID != "" {
-			ui.Spacer(c).Grow(1)
-			if PrimaryButton(c, t, "已记牢 ✓").Height(HeightCompact).Clicked() {
-				vocabStore.ApplyReview(dueEntryID, reviewGood, time.Now())
-				a.mu.Lock()
-				a.home.dictSelected = ""
-				a.mu.Unlock()
+		})
+	}
+
+	if strings.EqualFold(h.source, word) && strings.TrimSpace(h.wordDetail) != "" {
+		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Padding(Space3, 0, 0, 0).Children(func() {
+			ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(3, 0, 0, 0).Shrink(0).Children(func() {
+				ui.Text(c, "详释").Font(fontUI).FontSize(FontHelper).FontWeight(600).
+					TextColor(at.Accent).SingleLine()
+			})
+			ui.Text(c, h.wordDetail).Font(fontUI).FontSize(14).FontWeight(400).
+				LineHeight(1.7).TextColor(at.Text).Wrap().Grow(1)
+		})
+	}
+
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Padding(Space4, 0, 0, 0).Children(func() {
+		ui.Box(c).Width(hangRailWidth).Shrink(0)
+		ui.Row(c).Grow(1).Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			if cfg.AIEnabled && cfg.AISetupProblem() == "" {
+				if LoadingSecondaryButton(c, t, "AI 详释", "生成中…", h.wordDetailBusy && strings.EqualFold(h.source, word), iconSparkles).Height(HeightCompact).Clicked() {
+					a.home.source = word
+					a.homeFetchWordDetail(word, cfg.TargetLang, false)
+				}
+			}
+			if SecondaryButton(c, t, "去翻译对照").Height(HeightCompact).Clicked() {
+				a.home.input = word
+				a.home.tab = "translate"
+				a.page = "split_translate"
+				a.homeSubmit(word)
 				a.settingsRefresh()
 			}
-		}
+			if dueEntryID != "" {
+				ui.Spacer(c).Grow(1)
+				if PrimaryButton(c, t, "已记牢 ✓").Height(HeightCompact).Clicked() {
+					vocabStore.ApplyReview(dueEntryID, reviewGood, time.Now())
+					a.mu.Lock()
+					a.home.dictSelected = ""
+					a.mu.Unlock()
+					a.settingsRefresh()
+				}
+			}
+		})
 	})
 }
 
@@ -574,42 +654,18 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 	h := a.home
 	a.mu.Unlock()
 
-	if h.tab == "" || !isHomeTabEnabled(cfg, h.tab) {
-		h.tab = "translate"
-	}
-	if c.Shortcut(ui.Ctrl, ui.Key1) {
-		a.homeSwitchTab("translate")
-	} else if c.Shortcut(ui.Ctrl, ui.Key2) {
-		a.homeSwitchTab("grammar")
-	} else if c.Shortcut(ui.Ctrl, ui.Key3) {
-		a.homeSwitchTab("writing")
-	}
-
 	placeholder := "输入或粘贴需要翻译的段落 · 回车即译 · Shift+回车换行"
-	submitLabel := "翻译"
-	switch h.tab {
-	case "grammar":
-		placeholder = "粘贴英文长难句 · 回车生成手绘句法结构图"
-		submitLabel = "拆解"
-	case "writing":
-		placeholder = "输入英文句子 · 回车润色与语法纠错"
-		submitLabel = "润色"
+	hasInput := strings.TrimSpace(a.home.input) != ""
+	showResult := hasInput && strings.EqualFold(strings.TrimSpace(h.source), strings.TrimSpace(a.home.input))
+	targetLabel := langLabels[cfg.TargetLang]
+	if targetLabel == "" {
+		targetLabel = "简体中文"
 	}
 
-	ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
-		ui.Box(c).FillWidth().Height(34).DragWindow()
-		ui.Row(c).FillWidth().Height(44).Padding(0, Space6).AlignItems(ui.Center).Gap(Space3).Children(func() {
-			tabs := enabledHomeTabs(cfg)
-			if len(tabs) > 1 {
-				SegmentedControlMapped(c, true, h.tab, func(tab string) {
-					a.homeSwitchTab(tab)
-				}, tabs...)
-			}
+	ui.Column(c).FillWidth().FillHeight().Background(at.Surface).Children(func() {
+		ui.Row(c).FillWidth().Height(46).Padding(0, Space6).AlignItems(ui.Center).Gap(Space3).Children(func() {
+			ui.Text(c, "翻译对照").Font(fontUI).FontSize(15).FontWeight(600).TextColor(at.Text).SingleLine()
 			ui.Spacer(c).Grow(1)
-			targetLabel := langLabels[cfg.TargetLang]
-			if targetLabel == "" {
-				targetLabel = "简体中文"
-			}
 			ui.Text(c, "自动检测").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 			ui.MenuButton(c, "→ "+targetLabel, func(m *ui.Menu) {
 				buildLangMenu(m, cfg.TargetLang, func(code string) {
@@ -635,6 +691,7 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 							if txt := CleanSelectionText(k.Text()); txt != "" {
 								a.home.input = k.Text()
+								a.home.tab = "translate"
 								a.homeSubmit(txt)
 							}
 							return true
@@ -649,19 +706,21 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 					if GhostButton(c, t, "粘贴").Height(HeightCompact).Clicked() {
 						if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
 							a.home.input = clip
+							a.home.tab = "translate"
 							a.homeSubmit(clip)
 						}
 					}
 					if GhostButton(c, t, "截图").Height(HeightCompact).Clicked() {
 						a.TriggerScreenshotOCR()
 					}
-					if strings.TrimSpace(a.home.input) != "" || h.source != "" {
+					if hasInput {
 						if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
 							a.homeClear()
 						}
 					}
 					ui.Spacer(c).Grow(1)
-					if PrimaryButton(c, t, submitLabel, strings.TrimSpace(a.home.input) == "").Height(HeightCompact).Clicked() {
+					if PrimaryButton(c, t, "翻译", !hasInput).Height(HeightCompact).Clicked() {
+						a.home.tab = "translate"
 						a.homeSubmit(a.home.input)
 					}
 				})
@@ -673,22 +732,121 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 				ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(1).FillWidth().
 					Padding(Space6, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
 					ui.Column(c).FillWidth().Gap(Space4).Children(func() {
-						if strings.TrimSpace(h.source) == "" && !h.busy {
-							ui.Text(c, "在左侧输入文本并按回车，译文、句法结构图或写作润色将在此处水平对照呈现。").
+						if !showResult && !h.busy {
+							ui.Text(c, "在左侧输入或粘贴段落并按回车，译文将在此处水平对照呈现，方便逐句核对。").
 								Font(fontUI).FontSize(14).FontWeight(400).LineHeight(1.65).
 								TextColor(at.TextMuted).Wrap()
 							return
 						}
-						switch h.tab {
-						case "grammar":
-							a.renderHomeGrammarTab(c, t, at, cfg, h)
-						case "writing":
-							a.renderHomeWritingTab(c, t, at, cfg, h)
-						default:
-							a.renderHomeTranslateTab(c, t, at, cfg, h)
-						}
+						a.renderHomeTranslateTab(c, t, at, cfg, h)
 					})
 				})
+			})
+		})
+	})
+}
+
+func (a *app) renderStudioVerticalView(c *ui.Context, t *ui.Theme, cfg Config, mode string) {
+	at := appTheme(t)
+	a.mu.Lock()
+	h := a.home
+	a.mu.Unlock()
+
+	headerTitle := "长难句拆解"
+	headerHint := "全宽手绘句法画布 · 主干 / 从句 / 非谓语标注"
+	placeholder := "粘贴英文长难句（建议 1~2 句），回车在下方全宽画布生成手绘句法结构图…"
+	submitLabel := "拆解句法"
+	sample1 := "Although the proposal was initially met with skepticism, its remarkable clarity eventually won over the entire committee."
+	sample2 := "What distinguishes great tools from merely functional ones is the quiet restraint with which they respect human attention."
+	if mode == "writing" {
+		headerTitle = "写作润色"
+		headerHint = "英文语病纠错与地道润色对比"
+		placeholder = "输入需要润色或检查语法的英文草稿，回车生成红绿对照修改建议…"
+		submitLabel = "润色改错"
+		sample1 = "I am very agree with your opinion because it make a lot of sense for our team to improve efficiency."
+		sample2 = "Despite we faced many difficulties last quarter, the project was finished on time by us."
+	}
+
+	hasInput := strings.TrimSpace(a.home.input) != ""
+	showResult := hasInput && strings.EqualFold(strings.TrimSpace(h.source), strings.TrimSpace(a.home.input))
+
+	ui.Column(c).FillWidth().FillHeight().Background(at.Surface).Children(func() {
+		ui.Row(c).FillWidth().Height(46).Padding(0, Space6).AlignItems(ui.Center).Gap(Space3).Children(func() {
+			ui.Text(c, headerTitle).Font(fontUI).FontSize(15).FontWeight(600).TextColor(at.Text).SingleLine()
+			ui.Spacer(c).Grow(1)
+			ui.Text(c, headerHint).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+		})
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+		ui.Column(c).FillWidth().Background(at.ListPane).Padding(Space3, Space6, Space3, Space6).Gap(Space2).Children(func() {
+			ui.Box(c).FillWidth().Height(74).Radius(RadiusTrack).Background(at.Surface).
+				Border(1, at.BorderSubtle).Padding(Space2, Space3).Children(func() {
+				ui.TextArea(c, &a.home.input).FillWidth().FillHeight().
+					BorderWidth(0).Background(ui.Transparent).FocusRing(false).
+					FontSize(14).LineHeight(1.55).Placeholder(placeholder).
+					OnTextKey(func(k ui.TextKey) bool {
+						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+							if txt := CleanSelectionText(k.Text()); txt != "" {
+								a.home.input = k.Text()
+								a.home.tab = mode
+								a.homeSubmit(txt)
+							}
+							return true
+						}
+						return false
+					})
+			})
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+				if GhostButton(c, t, "粘贴").Height(HeightCompact).Clicked() {
+					if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
+						a.home.input = clip
+						a.home.tab = mode
+						a.homeSubmit(clip)
+					}
+				}
+				if GhostButton(c, t, "填入示例句").Height(HeightCompact).Clicked() {
+					pick := sample1
+					if strings.TrimSpace(a.home.input) == sample1 {
+						pick = sample2
+					}
+					a.home.input = pick
+					a.home.tab = mode
+					a.homeSubmit(pick)
+				}
+				if hasInput {
+					if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
+						a.homeClear()
+					}
+				}
+				ui.Spacer(c).Grow(1)
+				if PrimaryButton(c, t, submitLabel, !hasInput).Height(HeightCompact).Clicked() {
+					a.home.tab = mode
+					a.homeSubmit(a.home.input)
+				}
+			})
+		})
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+
+		ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(1).FillWidth().
+			Padding(Space6, Space6, Space8, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(820).Gap(Space4).Children(func() {
+				if !showResult && !(h.aiBusy && h.aiBusyTab == mode) {
+					ui.Column(c).FillWidth().Gap(Space3).Padding(Space4, 0, 0, 0).Children(func() {
+						title := "全宽句法拆解画布"
+						desc := "在上方输入英文长难句，系统会在整幅宽屏上绘制主语单横线、谓语波浪线、宾语双横线与从句弧括号，避免窄栏频繁折行。"
+						if mode == "writing" {
+							title = "英文写作润色与纠错"
+							desc = "在上方输入你的英文句子或段落，系统会给出逐处红绿对照改动、语病说明与一键复制版本。"
+						}
+						ui.Text(c, title).Font(fontUI).FontSize(16).FontWeight(600).TextColor(at.Text)
+						ui.Text(c, desc).Font(fontUI).FontSize(13.5).FontWeight(400).LineHeight(1.65).TextColor(at.TextSec).Wrap()
+					})
+					return
+				}
+				if mode == "writing" {
+					a.renderHomeWritingTab(c, t, at, cfg, h)
+				} else {
+					a.renderHomeGrammarTab(c, t, at, cfg, h)
+				}
 			})
 		})
 	})

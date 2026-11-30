@@ -376,184 +376,174 @@ func formatShortcutHints(items ...shortcutHint) string {
 
 func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config, h homeState) {
 	if h.busy {
-		SurfaceCard(c, t).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space2, 0).Children(func() {
-				ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
-				ui.Text(c, "正在查询与翻译…").Font(fontUI).FontSize(FontControl).TextColor(at.TextMuted)
-			})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space2, 0).Children(func() {
+			ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
+			ui.Text(c, "正在查询与翻译…").Font(fontUI).FontSize(FontControl).TextColor(at.TextMuted)
 		})
 		return
 	}
 
 	if h.dict != nil || h.gdict != nil {
-		SurfaceCard(c, t).Children(func() {
-			ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-					ui.Text(c, strings.TrimSpace(h.source)).Font(fontHeadword).FontSize(22).FontWeight(700).TextColor(at.Text).Grow(1)
-					if IconButton(c, t, iconCopy, "复制单词").Clicked() {
-						mygo.Clipboard.WriteText(h.source)
-						a.mu.Lock()
-						a.actionSavedMsg = "已复制到剪贴板 ✓"
-						a.mu.Unlock()
-						a.settingsRefresh()
-					}
-					if h.wordSaved {
-						ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.TextMuted)
-							ui.Text(c, "已存入生词本").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
-						})
-					} else if PrimaryButton(c, t, "存生词本").Height(HeightCompact).Clicked() {
-						a.homeSaveWord()
-					}
-				})
-
-				hasPhones := (h.dict != nil && (h.dict.UKPhone != "" || h.dict.USPhone != "")) || (h.gdict != nil && h.gdict.Pron != "")
-				if hasPhones {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Wrap().Children(func() {
-						if h.dict != nil && h.dict.UKPhone != "" {
-							renderHomePhonePill(c, at, "UK", h.dict.UKPhone, func() {
-								PlaySpeechLang(h.source, h.detected, false)
-							})
-						}
-						if h.dict != nil && h.dict.USPhone != "" {
-							renderHomePhonePill(c, at, "US", h.dict.USPhone, func() {
-								PlaySpeechLang(h.source, h.detected, true)
-							})
-						} else if h.gdict != nil && h.gdict.Pron != "" {
-							renderHomePhonePill(c, at, "", h.gdict.Pron, func() {
-								PlaySpeechLang(h.source, h.detected, false)
-							})
-						}
-					})
+		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Text(c, strings.TrimSpace(h.source)).Font(fontHeadword).FontSize(28).FontWeight(700).TextColor(at.Text).Grow(1)
+				if IconButton(c, t, iconCopy, "复制单词").Clicked() {
+					mygo.Clipboard.WriteText(h.source)
+					a.mu.Lock()
+					a.actionSavedMsg = "已复制到剪贴板 ✓"
+					a.mu.Unlock()
+					a.settingsRefresh()
 				}
-
-				ui.Divider(c).FillWidth()
-
-				renderDictExplains(c, t, h.dict, h.gdict, Space2)
-
-				if h.target != "" {
-					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).Background(at.SurfaceHover).Clip().Children(func() {
-						ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-						ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-								ui.Text(c, "速译").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).SingleLine()
-								ui.Text(c, flattenTranslation(h.target)).Font(fontUI).FontSize(13.5).FontWeight(500).TextColor(at.TextSec).Wrap().Grow(1)
-								if IconButton(c, t, iconCopy, "复制译文").Clicked() {
-									mygo.Clipboard.WriteText(h.target)
-									a.mu.Lock()
-									a.actionSavedMsg = "译文已复制到剪贴板 ✓"
-									a.mu.Unlock()
-									a.settingsRefresh()
-								}
-							})
-						})
+				if h.wordSaved {
+					ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.TextMuted)
+						ui.Text(c, "已存入生词本").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
 					})
-				}
-
-				if h.wordDetail != "" || h.wordDetailBusy || h.wordDetailErr != "" {
-					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).Background(at.TintSurface).Clip().Children(func() {
-						ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-						ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
-							ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-									ui.Text(c, "AI 详释").Font(fontUI).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
-									ui.Spacer(c).Grow(1)
-									if h.wordDetail != "" {
-										if IconButton(c, t, iconCopy, "复制详释").Clicked() {
-											mygo.Clipboard.WriteText(h.wordDetail)
-											a.mu.Lock()
-											a.actionSavedMsg = "详释已复制到剪贴板 ✓"
-											a.mu.Unlock()
-											a.settingsRefresh()
-										}
-									}
-								})
-								switch {
-								case h.wordDetail != "":
-									ui.Text(c, h.wordDetail).Font(fontUI).FontSize(13.5).LineHeight(1.6).TextColor(at.Text).Wrap().Selectable()
-								case h.wordDetailBusy:
-									ui.Text(c, "正在生成详细释义与口语用法…").Font(fontUI).FontSize(13).TextColor(at.TextMuted)
-								case h.wordDetailErr != "":
-									ui.Text(c, h.wordDetailErr).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
-								}
-							})
-						})
-					})
-				} else if cfg.AISetupProblem() == "" {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						if SecondaryButton(c, t, "AI 详释（口语/俚语）", iconSparkles).Clicked() {
-							_, to := translateLangs(cfg, h.source)
-							a.homeFetchWordDetail(h.source, to, false)
-						}
-					})
+				} else if PrimaryButton(c, t, "存生词本").Height(HeightCompact).Clicked() {
+					a.homeSaveWord()
 				}
 			})
+
+			hasPhones := (h.dict != nil && (h.dict.UKPhone != "" || h.dict.USPhone != "")) || (h.gdict != nil && h.gdict.Pron != "")
+			if hasPhones {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Wrap().Children(func() {
+					if h.dict != nil && h.dict.UKPhone != "" {
+						renderHomePhonePill(c, at, "UK", h.dict.UKPhone, func() {
+							PlaySpeechLang(h.source, h.detected, false)
+						})
+					}
+					if h.dict != nil && h.dict.USPhone != "" {
+						renderHomePhonePill(c, at, "US", h.dict.USPhone, func() {
+							PlaySpeechLang(h.source, h.detected, true)
+						})
+					} else if h.gdict != nil && h.gdict.Pron != "" {
+						renderHomePhonePill(c, at, "", h.gdict.Pron, func() {
+							PlaySpeechLang(h.source, h.detected, false)
+						})
+					}
+				})
+			}
+
+			ui.Box(c).Width(32).Height(1.5).Radius(1).Background(at.Accent.Alpha(0.35))
+
+			renderDictExplains(c, t, h.dict, h.gdict, Space2)
+
+			if h.target != "" {
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(Space1, 0, 0, 0).Children(func() {
+					ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
+					ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(Space2).Children(func() {
+						ui.Text(c, "速译").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.TextMuted).SingleLine()
+						ui.Text(c, flattenTranslation(h.target)).Font(fontUI).FontSize(13.5).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1)
+						if IconButton(c, t, iconCopy, "复制译文").Clicked() {
+							mygo.Clipboard.WriteText(h.target)
+							a.mu.Lock()
+							a.actionSavedMsg = "译文已复制到剪贴板 ✓"
+							a.mu.Unlock()
+							a.settingsRefresh()
+						}
+					})
+				})
+			}
+
+			if h.wordDetail != "" || h.wordDetailBusy || h.wordDetailErr != "" {
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).Background(at.TintSurface).Clip().Children(func() {
+					ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+					ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
+						ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+								ui.Text(c, "AI 详释").Font(fontUI).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
+								ui.Spacer(c).Grow(1)
+								if h.wordDetail != "" {
+									if IconButton(c, t, iconCopy, "复制详释").Clicked() {
+										mygo.Clipboard.WriteText(h.wordDetail)
+										a.mu.Lock()
+										a.actionSavedMsg = "详释已复制到剪贴板 ✓"
+										a.mu.Unlock()
+										a.settingsRefresh()
+									}
+								}
+							})
+							switch {
+							case h.wordDetail != "":
+								ui.Text(c, h.wordDetail).Font(fontUI).FontSize(13.5).LineHeight(1.6).TextColor(at.Text).Wrap().Selectable()
+							case h.wordDetailBusy:
+								ui.Text(c, "正在生成详细释义与口语用法…").Font(fontUI).FontSize(13).TextColor(at.TextMuted)
+							case h.wordDetailErr != "":
+								ui.Text(c, h.wordDetailErr).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
+							}
+						})
+					})
+				})
+			} else if cfg.AISetupProblem() == "" {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					if SecondaryButton(c, t, "AI 详释（口语/俚语）", iconSparkles).Height(HeightCompact).Clicked() {
+						_, to := translateLangs(cfg, h.source)
+						a.homeFetchWordDetail(h.source, to, false)
+					}
+				})
+			}
 		})
 		return
 	}
 
 	if h.target != "" {
-		SurfaceCard(c, t).Children(func() {
-			ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-					for _, para := range splitDisplayParagraphs(h.target) {
-						ui.Text(c, para).Font(fontUI).FontSize(15.5).FontWeight(500).
-							TextColor(at.Text).LineHeight(1.6).Wrap()
-					}
-				})
-
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-					spText, spLang, spTip := primarySpeechTarget(h.source, h.target)
-					if spText != "" {
-						if IconButton(c, t, iconSpeak, spTip).Clicked() {
-							PlaySpeechLang(spText, spLang, false)
-						}
-					}
-					if IconButton(c, t, iconCopy, "复制译文").Clicked() {
-						mygo.Clipboard.WriteText(h.target)
-						a.mu.Lock()
-						a.actionSavedMsg = "译文已复制到剪贴板 ✓"
-						a.mu.Unlock()
-						a.settingsRefresh()
-					}
-					if LoadingSecondaryButton(c, t, "AI 精翻", "精翻中…", h.aiRefining, iconSparkles).Clicked() {
-						a.homeRefineWithAI()
-					}
-					if !h.transSaved && !isWord(h.source) {
-						if SecondaryButton(c, t, "收藏", iconBookmark).Clicked() {
-							a.homeSaveTranslation()
-						}
-					} else if h.transSaved {
-						ui.Text(c, "已收藏").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
-					}
-
-					ui.Spacer(c).Grow(1)
-					capText := h.engine
-					if h.elapsed > 0 {
-						if capText != "" {
-							capText += " · "
-						}
-						capText += fmt.Sprintf("%.1fs", h.elapsed.Seconds())
-					}
-					if capText != "" {
-						ui.Text(c, capText).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
-					}
-				})
-
-				if h.aiRefineErr != "" {
-					ui.Text(c, h.aiRefineErr).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
+		ui.Column(c).FillWidth().Gap(Space4).Children(func() {
+			ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+				for _, para := range splitDisplayParagraphs(h.target) {
+					ui.Text(c, para).Font(fontUI).FontSize(15).FontWeight(400).
+						TextColor(at.Text).LineHeight(1.7).Wrap()
 				}
 			})
+
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+				spText, spLang, spTip := primarySpeechTarget(h.source, h.target)
+				if spText != "" {
+					if IconButton(c, t, iconSpeak, spTip).Clicked() {
+						PlaySpeechLang(spText, spLang, false)
+					}
+				}
+				if IconButton(c, t, iconCopy, "复制译文").Clicked() {
+					mygo.Clipboard.WriteText(h.target)
+					a.mu.Lock()
+					a.actionSavedMsg = "译文已复制到剪贴板 ✓"
+					a.mu.Unlock()
+					a.settingsRefresh()
+				}
+				if LoadingSecondaryButton(c, t, "AI 精翻", "精翻中…", h.aiRefining, iconSparkles).Height(HeightCompact).Clicked() {
+					a.homeRefineWithAI()
+				}
+				if !h.transSaved && !isWord(h.source) {
+					if SecondaryButton(c, t, "收藏", iconBookmark).Height(HeightCompact).Clicked() {
+						a.homeSaveTranslation()
+					}
+				} else if h.transSaved {
+					ui.Text(c, "已收藏").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
+				}
+
+				ui.Spacer(c).Grow(1)
+				capText := h.engine
+				if h.elapsed > 0 {
+					if capText != "" {
+						capText += " · "
+					}
+					capText += fmt.Sprintf("%.1fs", h.elapsed.Seconds())
+				}
+				if capText != "" {
+					ui.Text(c, capText).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+				}
+			})
+
+			if h.aiRefineErr != "" {
+				ui.Text(c, h.aiRefineErr).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
+			}
 		})
 	}
 
 	if h.target == "" && h.dict == nil && h.gdict == nil {
-		SurfaceCard(c, t).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
-				ui.Text(c, "这次没有取到译文，换一段文字或点「翻译」再试一次。").
-					Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
-			})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
+			ui.Text(c, "这次没有取到译文，换一段文字或点「翻译」再试一次。").
+				Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
 		})
 	}
 }
@@ -763,10 +753,16 @@ func (a *app) homeSwitchTab(tab string) {
 	}
 	a.mu.Lock()
 	a.home.tab = tab
-	src := a.home.source
-	needGrammar := tab == "grammar" && a.home.grammarResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "grammar")
-	needWriting := tab == "writing" && a.home.writingResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "writing")
-	needTrans := tab == "translate" && a.home.target == "" && !a.home.busy
+	src := strings.TrimSpace(a.home.input)
+	if src == "" {
+		src = strings.TrimSpace(a.home.source)
+	}
+	if (tab == "grammar" || tab == "writing") && isWordLookupQuery(src) {
+		src = ""
+	}
+	needGrammar := tab == "grammar" && src != "" && a.home.grammarResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "grammar")
+	needWriting := tab == "writing" && src != "" && a.home.writingResult == nil && !(a.home.aiBusy && a.home.aiBusyTab == "writing")
+	needTrans := tab == "translate" && src != "" && a.home.target == "" && !a.home.busy
 	a.mu.Unlock()
 	a.settingsRefresh()
 	if src == "" {

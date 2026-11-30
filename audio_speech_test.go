@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -114,5 +117,48 @@ func TestSpeechPlaybackSerializesWithNewerRequest(t *testing.T) {
 	defer mu.Unlock()
 	if len(order) != 2 || order[0] != "old.mp3" || order[1] != "new.mp3" {
 		t.Fatalf("播放顺序 = %v，want [old.mp3 new.mp3]：新请求必须排在已在播的旧请求之后", order)
+	}
+}
+
+func TestPlayMP3AndStopUsesMyGoAudioAndReleasesFile(t *testing.T) {
+	// Build a minimal valid silent 16-bit mono 16kHz PCM WAV file (supported by mygo/audio).
+	const (
+		sampleRate = 16000
+		numSamples = 800 // 50ms
+		dataBytes  = numSamples * 2
+	)
+	wav := make([]byte, 44+dataBytes)
+	copy(wav[0:4], "RIFF")
+	binary.LittleEndian.PutUint32(wav[4:8], uint32(36+dataBytes))
+	copy(wav[8:12], "WAVE")
+	copy(wav[12:16], "fmt ")
+	binary.LittleEndian.PutUint32(wav[16:20], 16)
+	binary.LittleEndian.PutUint16(wav[20:22], 1)
+	binary.LittleEndian.PutUint16(wav[22:24], 1)
+	binary.LittleEndian.PutUint32(wav[24:28], sampleRate)
+	binary.LittleEndian.PutUint32(wav[28:32], sampleRate*2)
+	binary.LittleEndian.PutUint16(wav[32:34], 2)
+	binary.LittleEndian.PutUint16(wav[34:36], 16)
+	copy(wav[36:40], "data")
+	binary.LittleEndian.PutUint32(wav[40:44], dataBytes)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "silence.wav")
+	if err := os.WriteFile(path, wav, 0o644); err != nil {
+		t.Fatalf("write wav: %v", err)
+	}
+
+	if err := playMP3(path); err != nil {
+		t.Fatalf("playMP3(valid audio): %v", err)
+	}
+	stopMP3Playback()
+
+	// Invalid file should return error cleanly without panicking or holding an active player.
+	badPath := filepath.Join(dir, "corrupt.mp3")
+	if err := os.WriteFile(badPath, []byte("not audio data"), 0o644); err != nil {
+		t.Fatalf("write corrupt: %v", err)
+	}
+	if err := playMP3(badPath); err == nil {
+		t.Fatal("playMP3 accepted corrupt audio file")
 	}
 }

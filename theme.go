@@ -21,6 +21,7 @@ const (
 	RadiusSM     float32 = 6
 	RadiusTrack  float32 = 8
 	RadiusWindow float32 = 10
+	RadiusSheet  float32 = 12
 
 	HeightCompact float32 = 28
 	HeightControl float32 = 32
@@ -43,8 +44,8 @@ const (
 	ControlColumn   float32 = 520
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
-	NavWidth                = 168
-	ListPaneWidth           = 252
+	NavWidth                = 56
+	ListPaneWidth           = 240
 	TrayWidth               = 300
 	TrayHeight              = 248
 
@@ -69,6 +70,7 @@ type AppTheme struct {
 	SurfaceElev   ui.Color
 	SurfaceHover  ui.Color
 	SurfacePress  ui.Color
+	InputRecessed ui.Color
 
 	Text         ui.Color
 	TextSec      ui.Color
@@ -80,6 +82,7 @@ type AppTheme struct {
 	BorderCtrl     ui.Color
 	BorderHover    ui.Color
 	BorderWindow   ui.Color
+	SheetBorder    ui.Color
 
 	Accent        ui.Color
 	AccentHover   ui.Color
@@ -94,6 +97,8 @@ type AppTheme struct {
 	Warning       ui.Color
 
 	ShadowColor ui.Color
+	SheetShadow ui.Color
+	BtnShadow   ui.Color
 	InsetColor  ui.Color
 	TintSurface ui.Color
 	TintBorder  ui.Color
@@ -192,12 +197,13 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
-	canvas := ui.Hex("#F5F5F4")
-	listPane := ui.Hex("#FAFAFA")
+	canvas := ui.Hex("#F1F1EE")
+	listPane := ui.Hex("#FBFBFA")
 	surface := ui.Hex("#FFFFFF")
 	surfaceElev := ui.Hex("#FFFFFF")
-	surfaceHover := ui.Hex("#F0F0EE")
+	surfaceHover := ui.Hex("#F0F0ED")
 	surfacePress := ui.Hex("#E7E6E3")
+	inputRecessed := ui.Hex("#F0F0ED")
 	text := ui.Hex("#18181B")
 	textSec := ui.Hex("#52525B")
 	textMuted := ui.Hex("#686870")
@@ -206,6 +212,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 	borderCtrl := ui.Hex("#DCDCD8")
 	borderHover := ui.Hex("#C6C6C0")
 	borderWindow := ui.Hex("#D4D4CE")
+	sheetBorder := text.Alpha(0.065)
 	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
 		canvas = ui.Hex("#EFEAE0")
 		listPane = ui.Hex("#F5F1E8")
@@ -213,6 +220,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		surfaceElev = ui.Hex("#FCF9F2")
 		surfaceHover = ui.Hex("#EAE3D5")
 		surfacePress = ui.Hex("#E0D6C4")
+		inputRecessed = ui.Hex("#EDE6D9")
 		text = ui.Hex("#231F1A")
 		textSec = ui.Hex("#5C5449")
 		textMuted = ui.Hex("#635A4F")
@@ -221,6 +229,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		borderCtrl = ui.Hex("#D5C7B2")
 		borderHover = ui.Hex("#BEA98E")
 		borderWindow = ui.Hex("#DFD4C2")
+		sheetBorder = ui.Hex("#DFD4C2")
 	}
 	return AppTheme{
 		Canvas:         canvas,
@@ -230,6 +239,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		SurfaceElev:    surfaceElev,
 		SurfaceHover:   surfaceHover,
 		SurfacePress:   surfacePress,
+		InputRecessed:  inputRecessed,
 		Text:           text,
 		TextSec:        textSec,
 		TextMuted:      textMuted,
@@ -239,6 +249,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		BorderCtrl:     borderCtrl,
 		BorderHover:    borderHover,
 		BorderWindow:   borderWindow,
+		SheetBorder:    sheetBorder,
 		Accent:         accent,
 		AccentHover:    accentHoverFor(accent),
 		AccentPress:    accentPressFor(accent),
@@ -251,6 +262,8 @@ func newAppTheme(accent ui.Color) AppTheme {
 		SuccessSoft:    ui.Hex("#10B981").Alpha(0.12),
 		Warning:        ui.Hex("#B45309"),
 		ShadowColor:    text.Alpha(0.08),
+		SheetShadow:    text.Alpha(0.045),
+		BtnShadow:      text.Alpha(0.12),
 		InsetColor:     ui.Transparent,
 		TintSurface:    soft,
 		TintBorder:     ring,
@@ -399,11 +412,12 @@ func PrimaryButton(c *ui.Context, t *ui.Theme, label string, disabled ...bool) u
 	}
 	b := ui.ButtonBase(c).Height(HeightControl).Radius(RadiusSM).
 		Padding(0, Space3).Gap(Space2).Center().
-		Background(at.Accent).BorderWidth(0).TextColor(at.AccentText)
+		Background(at.Accent).Border(1, at.AccentHover).
+		Shadow(0, 1, 2, 0, at.BtnShadow).TextColor(at.AccentText)
 	if b.Pressed() {
-		b.Background(at.AccentPress)
+		b.Background(at.AccentPress).Border(1, at.AccentPress)
 	} else if b.Hovered() {
-		b.Background(at.AccentHover)
+		b.Background(at.AccentHover).Border(1, at.AccentPress)
 	}
 	b.Children(func() { buttonLabel(c, at, label, at.AccentText) })
 	return b
@@ -512,8 +526,7 @@ func DangerConfirmButton(c *ui.Context, t *ui.Theme, label string) ui.Element {
 func IconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tip string) ui.Element {
 	at := appTheme(t)
 	b := ui.ButtonBase(c).Height(HeightIconMd).Width(HeightIconMd).
-		Radius(RadiusSM).Center().Background(ui.Transparent).BorderWidth(0).
-		Tooltip(tip)
+		Radius(RadiusSM).Center().Background(ui.Transparent).BorderWidth(0)
 	fg := at.TextSec
 	if b.Hovered() {
 		b.Background(at.SurfaceHover)
@@ -526,6 +539,7 @@ func IconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tip string) ui.Element
 	b.Children(func() {
 		ui.Icon(c, icon).Size(IconSize, IconSize).TextColor(fg)
 	})
+	AppTooltip(c, b, tip)
 	return b
 }
 
@@ -587,14 +601,14 @@ func SettingRow(c *ui.Context, t *ui.Theme, label, desc string, control func()) 
 	at := appTheme(t)
 	ui.Box(c).FillWidth().Padding(Space4, Space4).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
-			ui.Column(c).Grow(1).Gap(Space1).Children(func() {
-				ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(500).
+			ui.Column(c).Grow(1).MinWidth(240).Gap(Space1).Children(func() {
+				ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(600).
 					TextColor(at.Text)
 				if desc != "" {
 					HelperText(c, t, desc).MaxWidth(420)
 				}
 			})
-			control()
+			ui.Box(c).Shrink(0).Children(control)
 		})
 	})
 }
@@ -854,14 +868,14 @@ const (
 	chipToneInk
 )
 
-const (
-	chipSurfaceLight = "#FFFFFF"
-	chipBorderLight  = "#E5EAF2"
-	chipInkLight     = "#475569"
-	chipInkHoverL    = "#0F172A"
-	chipTipBgLight   = "#0F172A"
-	chipTipFgLight   = "#F8FAFC"
-)
+type chipTipStyle struct {
+	bg        ui.Color
+	border    ui.Color
+	fg        ui.Color
+	kbdBg     ui.Color
+	kbdBorder ui.Color
+	kbdFg     ui.Color
+}
 
 func chipSurface(t *ui.Theme) ui.Color {
 	return appTheme(t).Surface
@@ -883,9 +897,110 @@ func chipIconHover(t *ui.Theme) ui.Color {
 	return appTheme(t).Text
 }
 
-func chipTipColors(t *ui.Theme) (bg, fg ui.Color) {
+func chipTipPalette(t *ui.Theme) chipTipStyle {
 	at := appTheme(t)
-	return at.Text, at.Surface
+	return chipTipStyle{
+		bg:        at.SurfaceElev,
+		border:    at.BorderWindow,
+		fg:        at.Text,
+		kbdBg:     at.SurfaceHover,
+		kbdBorder: at.BorderCtrl,
+		kbdFg:     at.TextSec,
+	}
+}
+
+func chipTipColors(t *ui.Theme) (bg, fg ui.Color) {
+	p := chipTipPalette(t)
+	return p.bg, p.fg
+}
+
+func isTooltipShortcut(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 28 {
+		return false
+	}
+	hasAlphaNum := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch < 0x20 || ch > 0x7E {
+			return false
+		}
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+			hasAlphaNum = true
+		}
+	}
+	if !hasAlphaNum {
+		return false
+	}
+	if strings.ContainsAny(s, "+/") {
+		return true
+	}
+	switch strings.ToLower(s) {
+	case "esc", "escape", "enter", "return", "space", "tab",
+		"up", "down", "left", "right", "home", "end",
+		"f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
+		return true
+	}
+	return false
+}
+
+func splitTooltipTitleShortcut(tip string) (title, shortcut string) {
+	tip = strings.TrimSpace(tip)
+	if tip == "" {
+		return "", ""
+	}
+	type pair struct{ open, close string }
+	for _, p := range []pair{{"（", "）"}, {"(", ")"}} {
+		if !strings.HasSuffix(tip, p.close) {
+			continue
+		}
+		idx := strings.LastIndex(tip, p.open)
+		if idx <= 0 {
+			continue
+		}
+		cand := strings.TrimSpace(tip[idx+len(p.open) : len(tip)-len(p.close)])
+		head := strings.TrimSpace(tip[:idx])
+		if head != "" && isTooltipShortcut(cand) {
+			return head, cand
+		}
+	}
+	return tip, ""
+}
+
+func renderTipLabelRow(c *ui.Context, title, shortcut string, p chipTipStyle) {
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+		ui.Text(c, title).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+			TextColor(p.fg).SingleLine().MaxLines(1)
+		if shortcut != "" {
+			ui.Box(c).Radius(RadiusXS).Padding(1, 5).
+				Background(p.kbdBg).Border(1, p.kbdBorder).
+				Children(func() {
+					ui.Text(c, shortcut).Font(fontMono).FontFeatures("tnum").
+						FontSize(FontMicro).FontWeight(400).LineHeight(1.25).
+						TextColor(p.kbdFg).SingleLine().MaxLines(1)
+				})
+		}
+	})
+}
+
+func AppTooltip(c *ui.Context, anchor ui.Element, tip string) {
+	if tip == "" {
+		return
+	}
+	anchor.Description(tip)
+	title, shortcut := splitTooltipTitleShortcut(tip)
+	t := c.Theme()
+	p := chipTipPalette(t)
+	at := appTheme(t)
+	ui.TooltipBase(c, anchor, func(el ui.Element) {
+		el.Padding(5, 9).Radius(RadiusSM).
+			Background(p.bg).Border(1, p.border).
+			Shadow(0, 4, 12, 0, at.ShadowColor).
+			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, 6, 0).
+			Children(func() {
+				renderTipLabelRow(c, title, shortcut, p)
+			})
+	})
 }
 
 func grammarInkFor(t *ui.Theme) grammarInk {

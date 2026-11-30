@@ -12,7 +12,7 @@ import (
 func renderIconButton(c *ui.Context, icon *ui.SVG, tip string, size, iconSize float32, active bool) ui.Element {
 	t := c.Theme()
 	at := appTheme(t)
-	b := ui.Button(c, "").Size(size, size).Padding(0, 0).Radius(RadiusSM).Center().Tooltip(tip).Label(tip)
+	b := ui.Button(c, "").Size(size, size).Padding(0, 0).Radius(RadiusSM).Center().Label(tip)
 	bg := ui.Color{}
 	fg := at.TextSec
 	if icon == iconCheck {
@@ -34,6 +34,7 @@ func renderIconButton(c *ui.Context, icon *ui.SVG, tip string, size, iconSize fl
 	b.Children(func() {
 		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg)
 	})
+	AppTooltip(c, b, tip)
 	return b
 }
 
@@ -93,12 +94,13 @@ func (a *app) popupView(c *ui.Context) {
 		a.togglePopupPin(cfg)
 	}
 
+	at := appTheme(t)
 	var contentEl, scrollEl ui.Element
-	rootEl := ui.Column(c).FillWidth().FillHeight().Padding(8, 12, 8, 12).Gap(6)
+	rootEl := ui.Column(c).FillWidth().FillHeight().Padding(10, 14, 10, 14).Gap(8)
 	rootEl.Children(func() {
 		a.renderPopupHeader(c, t, cfg, s)
 
-		ui.Divider(c).FillWidth()
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
 		scrollEl = ui.Scroll(c).Grow(1).FillWidth()
 		scrollEl.Children(func() {
@@ -192,7 +194,7 @@ func (a *app) popupView(c *ui.Context) {
 			})
 		})
 
-		ui.Divider(c).FillWidth()
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
 		a.renderPopupFooter(c, t, cfg, s)
 	})
@@ -385,58 +387,64 @@ func splitPOSExplain(ex string) (pos, def string) {
 
 func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *DictResult, gap float32) {
 	at := appTheme(t)
+	const hangW float32 = 40
 	if dict != nil && len(dict.Explains) > 0 {
 		ui.Column(c).FillWidth().Gap(gap).Children(func() {
 			if dict.Offline || dict.Tag != "" {
 				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
 					if dict.Offline {
-						ui.Box(c).Padding(1, 6).Radius(RadiusXS).Background(at.TintSurface).Border(1, at.TintBorder).Children(func() {
-							ui.Text(c, "离线词典").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.Accent).SingleLine()
-						})
+						ui.Text(c, "离线词典").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent).SingleLine()
 					}
 					if dict.Tag != "" {
-						ui.Text(c, dict.Tag).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+						ui.Text(c, dict.Tag).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 					}
 				})
 			}
 			for _, ex := range dict.Explains {
 				pos, def := splitPOSExplain(ex)
-				if pos != "" {
-					ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-						ui.Box(c).Width(42).Shrink(0).Children(func() {
-							ui.Text(c, pos).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
-						})
-						ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.55)
+				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Width(hangW).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
+						if pos != "" {
+							ui.Text(c, pos).Font(fontHeadword).FontSize(12.5).FontWeight(400).TextColor(at.Accent).SingleLine()
+						}
 					})
-				} else {
-					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Wrap().LineHeight(1.55)
-				}
+					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
+				})
 			}
 			if dict.Exchange != "" {
-				ui.Text(c, "词形："+dict.Exchange).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap()
+				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Width(hangW).Justify(ui.End).Shrink(0).Children(func() {
+						ui.Text(c, "词形").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+					})
+					ui.Text(c, dict.Exchange).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
+				})
 			}
 			if len(dict.WebTrans) > 0 {
-				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-					ui.Box(c).Width(42).Shrink(0).Children(func() {
-						ui.Text(c, "网络").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).SingleLine()
+				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
+						ui.Text(c, "网络").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 					})
-					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.5)
+					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.55)
 				})
 			}
 			if len(dict.Collins) > 0 {
-				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-					ui.Text(c, "柯林斯双解").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
+				ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
 					for idx, col := range dict.Collins {
-						ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Start).Children(func() {
-							ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(fontMono).FontFeatures("tnum").
-								FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).Width(18).Shrink(0)
+						ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
+								if idx == 0 {
+									ui.Text(c, "双解").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+								} else {
+									ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(fontMono).FontFeatures("tnum").
+										FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+								}
+							})
 							ui.Column(c).Grow(1).Gap(2).Children(func() {
 								line := col.Meaning
 								if col.POS != "" {
 									line = col.POS + " · " + line
 								}
-								ui.Text(c, line).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.5)
+								ui.Text(c, line).Font(fontUI).FontSize(13).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.55)
 								if col.Example != "" {
 									ui.Text(c, col.Example).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.45)
 								}
@@ -446,27 +454,37 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 				})
 			}
 			if len(dict.Phrases) > 0 {
-				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-					ui.Text(c, "常用词组").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
-					for _, ph := range dict.Phrases {
-						ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-							ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13).FontWeight(600).TextColor(at.Text).SingleLine()
-							ui.Text(c, ph.Meaning).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap().Grow(1)
+				ui.Column(c).FillWidth().Gap(Space1).Padding(Space2, 0, 0, 0).Children(func() {
+					for idx, ph := range dict.Phrases {
+						ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
+								if idx == 0 {
+									ui.Text(c, "搭配").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+								}
+							})
+							ui.Row(c).Grow(1).Gap(Space2).AlignItems(ui.Baseline).Children(func() {
+								ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13).FontWeight(600).TextColor(at.Text).SingleLine()
+								ui.Text(c, ph.Meaning).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap().Grow(1)
+							})
 						})
 					}
 				})
 			}
 			if len(dict.Examples) > 0 {
-				ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-					ui.Text(c, "双语例句").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted)
-					for _, ex := range dict.Examples {
-						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space2).Children(func() {
-							ui.Box(c).Width(2).Background(at.BorderCtrl).Shrink(0)
-							ui.Column(c).Grow(1).Gap(2).Children(func() {
-								ui.Text(c, ex.En).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.45)
-								ui.Text(c, ex.Zh).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.4)
+				ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
+					for idx, ex := range dict.Examples {
+						ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+							ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
+								if idx == 0 {
+									ui.Text(c, "例句").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+								}
+							})
+							ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(Space2).Children(func() {
+								ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
+								ui.Column(c).Grow(1).Gap(2).Children(func() {
+									ui.Text(c, ex.En).Font(fontUI).FontSize(13).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.5)
+									ui.Text(c, ex.Zh).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.45)
+								})
 							})
 						})
 					}
@@ -476,11 +494,11 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 	} else if gdict != nil {
 		ui.Column(c).FillWidth().Gap(gap).Children(func() {
 			for _, e := range gdict.Entries {
-				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-					ui.Box(c).Width(42).Shrink(0).Children(func() {
-						ui.Text(c, e.POS).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
+				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
+					ui.Row(c).Width(hangW).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
+						ui.Text(c, e.POS).Font(fontHeadword).FontSize(12.5).FontWeight(400).TextColor(at.Accent).SingleLine()
 					})
-					ui.Text(c, e.Explain).Font(fontUI).FontSize(14).FontWeight(500).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.55)
+					ui.Text(c, e.Explain).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
 				})
 			}
 		})

@@ -7,11 +7,8 @@ import (
 	"image/png"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,33 +23,6 @@ func unwrapOCRText(raw string) string {
 	}
 	body, _, _ = strings.Cut(body, end)
 	return strings.Trim(body, "\r\n")
-}
-
-func ensureOCRScript() (string, error) {
-	cacheDir, err := mygo.App.Path(mygo.PathCache)
-	if err != nil {
-		return "", err
-	}
-	ocrDir := filepath.Join(cacheDir, "ocr")
-	if err := os.MkdirAll(ocrDir, 0755); err != nil {
-		return "", err
-	}
-	scriptPath := filepath.Join(ocrDir, "ocr.ps1")
-	data, err := os.ReadFile("resources/ocr.ps1")
-	if err != nil {
-		resDir, err2 := mygo.App.Path(mygo.PathResources)
-		if err2 != nil {
-			return "", err
-		}
-		data, err = os.ReadFile(filepath.Join(resDir, "resources", "ocr.ps1"))
-		if err != nil {
-			return "", err
-		}
-	}
-	if err := os.WriteFile(scriptPath, data, 0644); err != nil {
-		return "", err
-	}
-	return scriptPath, nil
 }
 
 type ocrPreprocessResult struct {
@@ -131,26 +101,26 @@ func RecognizeImageFileIn(ctx context.Context, path, language string) (string, e
 	if indraAvailable() {
 		img, err := decodeOCRImage(path)
 		if err != nil {
-			log.Printf("fastDictionary: decode screenshot failed (%v), falling back to Windows OCR", err)
+			log.Printf("fastDictionary: decode screenshot failed (%v), falling back to platform OCR", err)
 		} else if text, err := recognizeIndraWithRetries(ctx, img); err == nil {
 			best = text
 			if best != "" && !isSuspiciousOCRText(best) {
 				return best, nil
 			}
-			log.Printf("fastDictionary: indra result suspicious, checking Windows OCR")
+			log.Printf("fastDictionary: indra result suspicious, checking platform OCR")
 		} else {
-			log.Printf("fastDictionary: indra failed (%v), falling back to Windows OCR", err)
+			log.Printf("fastDictionary: indra failed (%v), falling back to platform OCR", err)
 		}
 	}
-	winText, winErr := windowsRecognizeFileIn(ctx, path, language)
-	if winErr == nil && (best == "" || scoreOCRText(winText) > scoreOCRText(best)) {
-		return winText, nil
+	fallbackText, fallbackErr := platformFallbackOCR(ctx, path, language)
+	if fallbackErr == nil && (best == "" || scoreOCRText(fallbackText) > scoreOCRText(best)) {
+		return fallbackText, nil
 	}
 	if best != "" {
 		return best, nil
 	}
-	if winErr != nil {
-		return "", winErr
+	if fallbackErr != nil {
+		return "", fallbackErr
 	}
 	return "", fmt.Errorf("没有识别到文字")
 }
@@ -209,51 +179,6 @@ func recognizeIndraWithRetries(ctx context.Context, img image.Image) (string, er
 		}
 	}
 	return best, nil
-}
-
-func windowsRecognizeFileIn(ctx context.Context, path, language string) (string, error) {
-	scriptPath, err := ensureOCRScript()
-	if err != nil {
-		return "", fmt.Errorf("准备本地 OCR 失败：%w", err)
-	}
-
-	prep, err := prepareOCRImageDetailed(path)
-	if err != nil {
-		return "", err
-	}
-	defer prep.Cleanup()
-	ocrPath := prep.Path
-
-	if language == "" {
-		language = "auto"
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-		"-File", scriptPath, "-ImagePath", ocrPath, "-Language", language)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	out, err := cmd.Output()
-	if ctx.Err() != nil {
-		return "", fmt.Errorf("本地识别已取消或超时，可以重试或重新截图")
-	}
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			message := strings.TrimSpace(string(ee.Stderr))
-			if line, _, found := strings.Cut(message, "\n"); found {
-				message = strings.TrimSpace(line)
-			}
-			if message == "" {
-				message = err.Error()
-			}
-			return "", fmt.Errorf("本地识别失败：%s", message)
-		}
-		return "", fmt.Errorf("无法启动本地识别：%w", err)
-	}
-	text := CleanOcrText(unwrapOCRText(string(out)))
-	if text == "" {
-		return "", fmt.Errorf("%s", ocrEmptyTextMessage(prep.Degraded))
-	}
-	return text, nil
 }
 
 func (a *app) TriggerScreenshotOCR() {

@@ -90,18 +90,51 @@ func DevDirs() []string {
 	return []string{filepath.Join("build", "indra-models"), "indra-models"}
 }
 
+func runtimeLibName(goos string) string {
+	switch goos {
+	case "windows":
+		return "onnxruntime.dll"
+	case "darwin":
+		return "libonnxruntime.dylib"
+	default:
+		return "libonnxruntime.so"
+	}
+}
+
 func RuntimeCandidates(opts IndraOptions) []string {
+	return runtimeCandidatesForOS(runtime.GOOS, opts)
+}
+
+func runtimeCandidatesForOS(goos string, opts IndraOptions) []string {
 	var out []string
 	if opts.allowEnvOverride() {
 		if d := strings.TrimSpace(os.Getenv(RuntimeEnv)); d != "" {
 			out = append(out, d)
 		}
 	}
+	lib := runtimeLibName(goos)
 	if exe, err := os.Executable(); err == nil {
-		out = append(out, filepath.Join(filepath.Dir(exe), "onnxruntime.dll"))
+		base := filepath.Dir(exe)
+		out = append(out, filepath.Join(base, lib))
+		if goos == "darwin" {
+			out = append(out, filepath.Join(base, "..", "Frameworks", lib))
+		}
 	}
-	if root := os.Getenv("SystemRoot"); root != "" {
-		out = append(out, filepath.Join(root, "System32", "onnxruntime.dll"))
+	switch goos {
+	case "windows":
+		if root := os.Getenv("SystemRoot"); root != "" {
+			out = append(out, filepath.Join(root, "System32", lib))
+		}
+	case "darwin":
+		out = append(out,
+			filepath.Join("/opt/homebrew/lib", lib),
+			filepath.Join("/usr/local/lib", lib),
+		)
+	default:
+		out = append(out,
+			filepath.Join("/usr/local/lib", lib),
+			filepath.Join("/usr/lib", lib),
+		)
 	}
 	return out
 }
@@ -141,7 +174,7 @@ func LoadIndra(opts IndraOptions) (*IndraEngine, error) {
 		}
 	}
 	if runtimePath == "" {
-		return nil, fmt.Errorf("找不到 onnxruntime.dll，见 %s", RuntimeEnv)
+		return nil, fmt.Errorf("找不到 %s，见 %s", runtimeLibName(runtime.GOOS), RuntimeEnv)
 	}
 
 	eng, err := ort.NewEngine(runtimePath)

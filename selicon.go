@@ -24,11 +24,11 @@ const (
 )
 
 const (
-	chipTipHeight   = 22
-	chipTipGap      = 7
+	chipTipHeight   = 28
+	chipTipGap      = 6
 	chipTipFontSize = 12
-	chipTipPadH     = 9
-	chipTipPadV     = 5
+	chipTipPadH     = 10
+	chipTipPadV     = 0
 	chipTipDelay    = 160 * time.Millisecond
 
 	selIconSettle = 120 * time.Millisecond
@@ -79,7 +79,7 @@ func selectionChipWidth(enabledActions int) int {
 	if enabledActions < 0 {
 		enabledActions = 0
 	}
-	items := 4 + enabledActions
+	items := 5 + enabledActions
 	gaps := items
 	return 2*chipPadH + items*chipButtonSize + 1 + gaps*chipRowGap
 }
@@ -521,26 +521,29 @@ func (a *app) raiseChipTip(label string, anchor ui.Rect) {
 
 	width := chipTipWidth(label)
 	anchorRect := mygo.Rectangle{
-		X: int(anchor.X+anchor.W/2) - width/2, Y: int(anchor.Y), Width: width, Height: 1,
+		X:      int(anchor.X),
+		Y:      int(anchor.Y),
+		Width:  max(int(anchor.W), 1),
+		Height: max(int(anchor.H), 1),
 	}
 
 	if win == nil || win.IsDestroyed() {
 		win = mygo.NewFlyout(mygo.FlyoutOptions{
-			Parent:    chipWin,
-			Anchor:    anchorRect,
-			Placement: mygo.PlacementTop,
-			Gap:       chipTipGap,
-			Width:     width,
-			Height:    chipTipHeight,
-			Focusable: false,
-			Shadow:    false,
-			Content:   ui.View(safeView("chipTip", a.chipTipView)),
+			Parent:       chipWin,
+			Anchor:       anchorRect,
+			Placement:    mygo.PlacementTop,
+			Gap:          chipTipGap,
+			Width:        width,
+			Height:       chipTipHeight,
+			Focusable:    false,
+			Shadow:       true,
+			CornerRadius: int(RadiusTrack),
+			Content:      ui.View(safeView("chipTip", a.chipTipView)),
 		})
 		t.mu.Lock()
 		t.win = win
 		t.mu.Unlock()
 	} else {
-		win.SetAnchor(anchorRect)
 		win.SetSize(width, chipTipHeight)
 		win.SetAnchor(anchorRect)
 	}
@@ -559,7 +562,6 @@ func (a *app) raiseChipTip(label string, anchor ui.Rect) {
 			win.Hide()
 			return
 		}
-		win.SetAnchor(anchorRect)
 		win.SetSize(width, chipTipHeight)
 		win.SetAnchor(anchorRect)
 	})
@@ -602,14 +604,36 @@ func (a *app) closeChipTip() {
 	}
 }
 
+func chipTipParts(label string) (title, shortcut string) {
+	title, shortcut = splitTooltipTitleShortcut(label)
+	switch title {
+	case "划词翻译":
+		title = "翻译"
+	case "复制选中文字":
+		title = "复制"
+	case "朗读选中文字":
+		title = "朗读"
+	case chipMoreLabel:
+		title = "更多"
+	}
+	return title, shortcut
+}
+
 func chipTipWidth(label string) int {
-	w := chipTipPadH * 2
-	for _, r := range label {
+	title, shortcut := chipTipParts(label)
+	w := chipTipPadH*2 + 2
+	for _, r := range title {
 		if r > 0x2E80 {
 			w += chipTipFontSize
 			continue
 		}
-		w += chipTipFontSize * 55 / 100
+		w += chipTipFontSize * 58 / 100
+	}
+	if shortcut != "" {
+		w += 20
+		for range shortcut {
+			w += 7
+		}
 	}
 	return max(w, 48)
 }
@@ -627,13 +651,13 @@ func (a *app) chipTipView(c *ui.Context) {
 	if label == "" {
 		return
 	}
-	bg, fg := chipTipColors(t)
+	title, shortcut := chipTipParts(label)
+	p := chipTipPalette(t)
 	ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).
-		Padding(chipTipPadV, chipTipPadH).Radius(6).
-		Background(bg).
+		Padding(chipTipPadV, chipTipPadH).Radius(RadiusTrack).
+		Background(p.bg).Border(1, p.border).
 		Children(func() {
-			ui.Text(c, label).FontSize(chipTipFontSize).FontWeight(500).
-				TextColor(fg).SingleLine().MaxLines(1)
+			renderTipLabelRow(c, title, shortcut, p)
 		})
 }
 
@@ -948,6 +972,9 @@ func (a *app) selIconView(c *ui.Context) {
 		Children(func() {
 			a.chipIconButton(c, t, iconTranslate, chipTonePrimary, "划词翻译（"+cfg.HotkeySelection+"）", func() {
 				a.actOnSelection(func(text string) { a.openPopupAction(modeTranslate, text) })
+			})
+			a.chipIconButton(c, t, iconCopy, chipToneInk, "复制选中文字", func() {
+				a.actOnSelection(func(text string) { a.copyToClipboard(text) })
 			})
 			a.chipIconButton(c, t, iconSpeak, chipToneInk, "朗读选中文字", func() {
 				text := a.selText()

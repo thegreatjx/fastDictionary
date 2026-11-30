@@ -126,7 +126,7 @@ func TestSelectionChipPrimaryActions(t *testing.T) {
 	width := a.currentSelectionChipWidth()
 	tt := ui.NewTester(a.selIconView, chipWindowWidth(width), chipWindowHeight())
 	texts := strings.Join(tt.Texts(), "|")
-	for _, want := range []string{"划词翻译", "朗读选中文字", "截图翻译", "长难句分析", "写作改进", "复制与更多功能"} {
+	for _, want := range []string{"划词翻译", "复制选中文字", "朗读选中文字", "截图翻译", "长难句分析", "写作改进", "复制与更多功能"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("selection chip misses %q: %q", want, texts)
 		}
@@ -141,7 +141,7 @@ func TestSelectionChipPrimaryActions(t *testing.T) {
 	if strings.Contains(texts, "词典") {
 		t.Errorf("selection chip still offers the retired 词典 action: %q", texts)
 	}
-	if got, want := selectionChipWidth(2), 189; got != want {
+	if got, want := selectionChipWidth(2), 219; got != want {
 		t.Fatalf("default chip width = %d, want %d", got, want)
 	}
 }

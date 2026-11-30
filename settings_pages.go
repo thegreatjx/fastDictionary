@@ -883,28 +883,34 @@ func (a *app) pageHotkey(c *ui.Context, t *ui.Theme, cfg Config) {
 			}
 
 			sc.Row("划词翻译快捷键", "点击后按下组合键录制（推荐 Alt+D 或 Ctrl+Alt+D）。", func() {
-				lobefield.HotkeyInput(c, &a.pendingHotkeySelection, lobefield.HotkeyInputProps{
-					Placeholder: "按下组合键录制",
-					ResetValue:  "Alt+D",
-					AllowClear:  true,
-					Conflicts:   []string{a.pendingHotkeyScreenshot, a.pendingHotkeyInput},
-				}).Width(InputWidth)
+				ui.Box(c).Width(220).Shrink(0).Children(func() {
+					lobefield.HotkeyInput(c, &a.pendingHotkeySelection, lobefield.HotkeyInputProps{
+						Placeholder: "按下组合键录制",
+						ResetValue:  "Alt+D",
+						AllowClear:  true,
+						Conflicts:   []string{a.pendingHotkeyScreenshot, a.pendingHotkeyInput},
+					}).FillWidth()
+				})
 			})
 			sc.Row("截图翻译快捷键", "唤起屏幕框选并自动离线 OCR 翻译（推荐 Alt+C）。", func() {
-				lobefield.HotkeyInput(c, &a.pendingHotkeyScreenshot, lobefield.HotkeyInputProps{
-					Placeholder: "按下组合键录制",
-					ResetValue:  "Alt+C",
-					AllowClear:  true,
-					Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyInput},
-				}).Width(InputWidth)
+				ui.Box(c).Width(220).Shrink(0).Children(func() {
+					lobefield.HotkeyInput(c, &a.pendingHotkeyScreenshot, lobefield.HotkeyInputProps{
+						Placeholder: "按下组合键录制",
+						ResetValue:  "Alt+C",
+						AllowClear:  true,
+						Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyInput},
+					}).FillWidth()
+				})
 			})
 			sc.Row("输入翻译快捷键", "弹出独立输入翻译框（推荐 Alt+Q）。", func() {
-				lobefield.HotkeyInput(c, &a.pendingHotkeyInput, lobefield.HotkeyInputProps{
-					Placeholder: "按下组合键录制",
-					ResetValue:  "Alt+Q",
-					AllowClear:  true,
-					Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyScreenshot},
-				}).Width(InputWidth)
+				ui.Box(c).Width(220).Shrink(0).Children(func() {
+					lobefield.HotkeyInput(c, &a.pendingHotkeyInput, lobefield.HotkeyInputProps{
+						Placeholder: "按下组合键录制",
+						ResetValue:  "Alt+Q",
+						AllowClear:  true,
+						Conflicts:   []string{a.pendingHotkeySelection, a.pendingHotkeyScreenshot},
+					}).FillWidth()
+				})
 			})
 			sc.Row("生效保存", "支持 Alt+D、Ctrl+Shift+D 等组合；留空表示停用该项。", func() {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {

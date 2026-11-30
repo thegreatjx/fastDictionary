@@ -152,3 +152,35 @@ func TestIndraEngineAcquireDestroyAndManagerIdle(t *testing.T) {
 		t.Fatalf("loads after idle = %d, want 2", loads.Load())
 	}
 }
+
+func TestRuntimeCandidatesForAllPlatforms(t *testing.T) {
+	t.Setenv(RuntimeEnv, "")
+	opts := IndraOptions{IsShippedBuild: func() bool { return true }}
+	cases := []struct {
+		goos    string
+		wantLib string
+	}{
+		{"windows", "onnxruntime.dll"},
+		{"darwin", "libonnxruntime.dylib"},
+		{"linux", "libonnxruntime.so"},
+		{"android", "libonnxruntime.so"},
+	}
+	for _, tc := range cases {
+		cands := runtimeCandidatesForOS(tc.goos, opts)
+		if len(cands) == 0 {
+			t.Fatalf("runtimeCandidatesForOS(%s) returned empty", tc.goos)
+		}
+		foundLib := false
+		for _, c := range cands {
+			if filepath.Base(c) == tc.wantLib {
+				foundLib = true
+			}
+			if filepath.Base(c) != tc.wantLib {
+				t.Errorf("runtimeCandidatesForOS(%s) returned wrong lib %q, want %q", tc.goos, c, tc.wantLib)
+			}
+		}
+		if !foundLib {
+			t.Errorf("runtimeCandidatesForOS(%s) missing %s: %v", tc.goos, tc.wantLib, cands)
+		}
+	}
+}
