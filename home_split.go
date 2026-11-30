@@ -227,9 +227,27 @@ func (a *app) selectDictWord(word string) {
 	}
 }
 
+func firstExamTag(r dictListRow) string {
+	var e offline.Entry
+	if r.Offline != nil {
+		e = *r.Offline
+	} else if found, ok := offline.Lookup(r.Word); ok {
+		e = found
+	}
+	tl := e.TagLabel()
+	if tl == "" {
+		return ""
+	}
+	if idx := strings.Index(tl, " · "); idx > 0 {
+		return tl[:idx]
+	}
+	return tl
+}
+
 func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 	at := appTheme(t)
 	now := time.Now()
+	vocabCount := GetVocabularyStore().Count()
 
 	a.mu.Lock()
 	query := a.home.dictQuery
@@ -284,17 +302,22 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 		}
 	}
 
+	savedTabLabel := "收藏"
+	if vocabCount > 0 {
+		savedTabLabel = fmt.Sprintf("收藏 %d", vocabCount)
+	}
+
 	ui.Row(c).FillWidth().FillHeight().Children(func() {
-		ui.Column(c).Width(ListPaneWidth).FillHeight().Background(at.ListPane).Children(func() {
-			ui.Box(c).FillWidth().Padding(Space3, Space3, Space2, Space3).Children(func() {
+		ui.Column(c).Width(ListPaneWidth).FillHeight().Background(at.Surface).Children(func() {
+			ui.Column(c).FillWidth().Padding(Space3, Space3, Space3, Space3).Gap(Space2).Children(func() {
 				searchBox := ui.Row(c).FillWidth().Height(HeightSearch).Radius(RadiusTrack).
-					Background(at.InputRecessed).BorderWidth(0).
+					Background(at.Surface).Border(1, at.BorderSubtle).
 					Padding(0, 10).AlignItems(ui.Center).Gap(6)
 				searchBox.Children(func() {
 					ui.Icon(c, iconSearch).Size(14, 14).TextColor(at.TextMuted)
 					ti := ui.TextInput(c, &a.home.dictQuery).Grow(1).Height(HeightSearch - 4).
 						BorderWidth(0).Background(ui.Transparent).FocusRing(false).
-						FontSize(FontControl).Placeholder("查词或粘贴句子…").
+						FontSize(FontControl).Placeholder("输入英文前缀即时查词").
 						OnSubmit(func() {
 							q := strings.TrimSpace(a.home.dictQuery)
 							if q == "" {
@@ -322,67 +345,65 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 							a.home.dictQuery = ""
 							a.settingsRefresh()
 						}
+					} else {
+						ui.Box(c).Size(20, 20).Radius(RadiusXS).Border(1, at.BorderSubtle).Center().Shrink(0).Children(func() {
+							ui.Text(c, "/").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+						})
 					}
 				})
-				ui.Box(c).FillWidth().Padding(Space2, 0, 0, 0).Children(func() {
-					SegmentedControlMapped(c, true, listTab, func(next string) {
-						a.mu.Lock()
-						a.home.dictListTab = next
-						a.mu.Unlock()
-						a.settingsRefresh()
-					},
-						SegmentedOption[string]{Value: "all", Label: "联想"},
-						SegmentedOption[string]{Value: "history", Label: "历史"},
-						SegmentedOption[string]{Value: "saved", Label: "收藏"},
-					)
-				})
+				SegmentedControlMapped(c, true, listTab, func(next string) {
+					a.mu.Lock()
+					a.home.dictListTab = next
+					a.mu.Unlock()
+					a.settingsRefresh()
+				},
+					SegmentedOption[string]{Value: "all", Label: "联想"},
+					SegmentedOption[string]{Value: "history", Label: "历史"},
+					SegmentedOption[string]{Value: "saved", Label: savedTabLabel},
+				)
 			})
+			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
 			ui.Scroll(c).TrackScroll(&a.home.dictListScroll).Grow(1).FillWidth().
-				Padding(Space1, Space2, Space4, Space2).ScrollbarInsets(0, 0, 2).Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					lastSec := ""
+				ScrollbarInsets(0, 0, 2).Children(func() {
+				ui.Column(c).FillWidth().Children(func() {
 					for i, row := range rows {
-						if row.Section != lastSec {
-							topPad := Space3
-							if lastSec == "" {
-								topPad = Space1
-							}
-							lastSec = row.Section
-							ui.Text(c, row.Section).Font(fontUI).FontSize(FontHelper).FontWeight(400).
-								Padding(topPad, 10, 4, 10).TextColor(at.TextMuted).SingleLine()
-						}
 						r := row
 						isSel := i == activeIdx && strings.EqualFold(r.Word, selected)
-						item := ui.ButtonBase(c).Key("dictrow-"+r.Word).FillWidth().Height(52).Radius(RadiusTrack).
-							Padding(0, 10, 0, 6).Justify(ui.Start).AlignItems(ui.Center)
+						tag := firstExamTag(r)
+						item := ui.ButtonBase(c).Key("dictrow-"+r.Word).FillWidth().Height(60).
+							Padding(0, Space4).Justify(ui.Start).AlignItems(ui.Center)
 						if isSel {
-							item.Background(at.Text.Alpha(0.055))
+							item.Background(at.AccentSoft.Alpha(0.55))
 						} else if item.Hovered() {
-							item.Background(at.Text.Alpha(0.028))
+							item.Background(at.SurfaceHover)
 						} else {
 							item.Background(ui.Transparent)
 						}
+						wordCol := at.Text
+						if isSel {
+							wordCol = at.Accent
+						}
 						item.Children(func() {
-							indCol := ui.Transparent
-							if isSel {
-								indCol = at.Accent
-							}
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-								ui.Box(c).Width(2.5).Height(16).Radius(1.5).Background(indCol).Shrink(0)
-								ui.Column(c).Grow(1).Gap(2).Children(func() {
-									ui.Text(c, r.Word).Font(fontUI).FontSize(13.5).FontWeight(600).
-										TextColor(at.Text).SingleLine()
-									if r.Summary != "" {
-										ui.Text(c, TruncateEllipsis(r.Summary, 24)).Font(fontUI).FontSize(FontHelper).
-											FontWeight(400).TextColor(at.TextMuted).SingleLine()
+							ui.Column(c).FillWidth().Gap(3).Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+									ui.Text(c, r.Word).Font(fontUI).FontSize(14).FontWeight(600).
+										TextColor(wordCol).SingleLine().Grow(1)
+									if tag != "" {
+										ui.Text(c, tag).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+											TextColor(at.TextMuted).SingleLine().Shrink(0)
 									}
 								})
+								if r.Summary != "" {
+									ui.Text(c, TruncateEllipsis(r.Summary, 24)).Font(fontUI).FontSize(FontHelper).
+										FontWeight(400).TextColor(at.TextSec).SingleLine()
+								}
 							})
 						})
 						if item.Clicked() {
 							a.selectDictWord(r.Word)
 						}
+						ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 					}
 				})
 			})
@@ -393,13 +414,13 @@ func (a *app) renderDictSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
 			ui.Scroll(c).TrackScroll(&a.home.dictDetailScroll).Grow(1).FillWidth().
 				Padding(36, 48, 36, 44).ScrollbarInsets(0, 0, Space2).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(600).Gap(Space4).Children(func() {
+				ui.Column(c).FillWidth().MaxWidth(680).Gap(Space4).Children(func() {
 					a.renderDictReadingPane(c, t, at, cfg, selected, rows, activeIdx)
 				})
 			})
 			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 			ui.Row(c).FillWidth().Height(32).Padding(0, Space6).AlignItems(ui.Center).
-				Background(at.Canvas.Alpha(0.45)).Gap(Space3).Children(func() {
+				Background(at.Canvas.Alpha(0.5)).Gap(Space3).Children(func() {
 				ui.Text(c, "↑↓ 切词  ·  Space 朗读  ·  Esc 清空搜索").Font(fontUI).FontSize(FontHelper).
 					TextColor(at.TextMuted).SingleLine().Grow(1)
 				ui.Text(c, "离线词库即时响应").Font(fontUI).FontSize(FontHelper).
@@ -457,26 +478,79 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		dueEntryID = rows[activeIdx].EntryID
 	}
 
+	ui.Text(c, word).Font(fontHeadword).FontSize(34).FontWeight(700).
+		LineHeight(1.15).TextColor(at.Text).SingleLine()
+
+	type phoneticBtn struct {
+		label string
+		us    bool
+	}
+	var pbtns []phoneticBtn
+	if yd != nil {
+		if yd.UKPhone != "" {
+			pbtns = append(pbtns, phoneticBtn{label: "英 /" + yd.UKPhone + "/", us: false})
+		}
+		if yd.USPhone != "" {
+			pbtns = append(pbtns, phoneticBtn{label: "美 /" + yd.USPhone + "/", us: true})
+		}
+	} else if hasOff && off.Phonetic != "" {
+		pbtns = append(pbtns, phoneticBtn{label: "英 /" + off.Phonetic + "/", us: false})
+	}
+	examLabel := ""
+	exchangeLabel := ""
+	if hasOff {
+		examLabel = off.TagLabel()
+		exchangeLabel = off.ExchangeLabel()
+	}
+	if len(pbtns) > 0 || examLabel != "" {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			for _, pb := range pbtns {
+				us := pb.us
+				btn := ui.ButtonBase(c).Height(28).Radius(RadiusSM).Padding(0, 10).
+					Background(at.InputRecessed).Center().Tooltip("点击朗读发音")
+				if btn.Hovered() {
+					btn.Background(at.SurfaceHover)
+				}
+				btn.Children(func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+						ui.Text(c, pb.label).Font(fontIPA).FontSize(FontHelper).FontWeight(400).
+							TextColor(at.TextSec).SingleLine()
+						ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.Accent)
+					})
+				})
+				if btn.Clicked() {
+					PlaySpeechLang(word, a.speechLang(), us)
+				}
+			}
+			if examLabel != "" {
+				ui.Text(c, examLabel).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+					Padding(0, 0, 0, Space2).TextColor(at.TextMuted).SingleLine()
+			}
+		})
+	}
+
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-		ui.Text(c, word).Font(fontHeadword).FontSize(34).FontWeight(700).
-			LineHeight(1.15).TextColor(at.Text).SingleLine().Grow(1)
-		if IconButton(c, t, iconCopy, "复制单词").Clicked() {
-			a.copyToClipboard(word)
-			a.setActionSavedMsg("已复制「" + word + "」")
-			a.settingsRefresh()
-		}
-		if IconButton(c, t, iconSpeak, "朗读发音 (Space)").Clicked() {
-			PlaySpeechLang(word, a.speechLang(), false)
-		}
-		starTip := "加入生词本"
+		vocabLabel := "+ 收进生词本"
 		if inVocab {
-			starTip = "已在生词本中"
+			vocabLabel = "✓ 已收进生词本"
 		}
-		starBtn := IconButton(c, t, iconBookmark, starTip)
+		vocabBtn := ui.ButtonBase(c).Height(32).Radius(RadiusTrack).Padding(0, 14).Center()
 		if inVocab {
-			starBtn.Background(at.AccentSoft).TextColor(at.Accent)
+			vocabBtn.Background(at.AccentSoft)
+		} else if vocabBtn.Hovered() {
+			vocabBtn.Background(at.AccentSoft)
+		} else {
+			vocabBtn.Background(at.InputRecessed)
 		}
-		if starBtn.Clicked() && !inVocab {
+		vocabBtn.Children(func() {
+			txtCol := at.TextSec
+			if inVocab {
+				txtCol = at.Accent
+			}
+			ui.Text(c, vocabLabel).Font(fontUI).FontSize(FontControl).FontWeight(600).
+				TextColor(txtCol).SingleLine()
+		})
+		if vocabBtn.Clicked() && !inVocab {
 			def := ""
 			ph := ""
 			if yd != nil {
@@ -498,65 +572,15 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 				Source:     "dict",
 				CreatedAt:  time.Now(),
 			})
-			a.setActionSavedMsg("已加入生词本「" + word + "」")
+			a.setActionSavedMsg("已收进生词本「" + word + "」")
+			a.settingsRefresh()
+		}
+		if GhostButton(c, t, "复制").Height(HeightCompact).Clicked() {
+			a.copyToClipboard(word)
+			a.setActionSavedMsg("已复制「" + word + "」")
 			a.settingsRefresh()
 		}
 	})
-
-	type phoneticBtn struct {
-		label string
-		us    bool
-	}
-	var pbtns []phoneticBtn
-	if yd != nil {
-		if yd.UKPhone != "" {
-			pbtns = append(pbtns, phoneticBtn{label: "UK /" + yd.UKPhone + "/", us: false})
-		}
-		if yd.USPhone != "" {
-			pbtns = append(pbtns, phoneticBtn{label: "US /" + yd.USPhone + "/", us: true})
-		}
-	} else if hasOff && off.Phonetic != "" {
-		pbtns = append(pbtns, phoneticBtn{label: "/" + off.Phonetic + "/", us: false})
-	}
-	var metaTags []string
-	if hasOff {
-		if tl := off.TagLabel(); tl != "" {
-			metaTags = append(metaTags, tl)
-		}
-		if el := off.ExchangeLabel(); el != "" {
-			metaTags = append(metaTags, el)
-		}
-	}
-	if len(pbtns) > 0 || len(metaTags) > 0 {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-			if len(pbtns) > 0 {
-				ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-					for _, pb := range pbtns {
-						us := pb.us
-						btn := ui.ButtonBase(c).Height(26).Radius(RadiusSM).Padding(0, 9).
-							Background(at.InputRecessed).Center().Tooltip("点击朗读发音")
-						if btn.Hovered() {
-							btn.Background(at.SurfaceHover)
-						}
-						btn.Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-								ui.Text(c, pb.label).Font(fontIPA).FontSize(FontHelper).FontWeight(400).
-									TextColor(at.TextSec).SingleLine()
-								ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.Accent)
-							})
-						})
-						if btn.Clicked() {
-							PlaySpeechLang(word, a.speechLang(), us)
-						}
-					}
-				})
-			}
-			if len(metaTags) > 0 {
-				ui.Text(c, strings.Join(metaTags, "  ·  ")).Font(fontUI).FontSize(FontHelper).
-					FontWeight(400).TextColor(at.TextMuted).Wrap()
-			}
-		})
-	}
 
 	dictSec := h.dictSection
 	if dictSec == "" {
@@ -566,19 +590,23 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	hasPhrases := yd != nil && len(yd.Phrases) > 0
 	hasExamples := yd != nil && len(yd.Examples) > 0
 	if hasCollins || hasPhrases || hasExamples {
-		secOpts := []SegmentedOption[string]{{Value: "all", Label: "全部"}}
+		type secTab struct {
+			val   string
+			label string
+		}
+		tabs := []secTab{{val: "all", label: "全部释义"}}
 		if hasCollins {
-			secOpts = append(secOpts, SegmentedOption[string]{Value: "collins", Label: "双解"})
+			tabs = append(tabs, secTab{val: "collins", label: "柯林斯双解"})
 		}
 		if hasPhrases {
-			secOpts = append(secOpts, SegmentedOption[string]{Value: "phrases", Label: "搭配"})
+			tabs = append(tabs, secTab{val: "phrases", label: "高频搭配"})
 		}
 		if hasExamples {
-			secOpts = append(secOpts, SegmentedOption[string]{Value: "examples", Label: "例句"})
+			tabs = append(tabs, secTab{val: "examples", label: "双语例句"})
 		}
 		validSec := false
-		for _, opt := range secOpts {
-			if opt.Value == dictSec {
+		for _, tb := range tabs {
+			if tb.val == dictSec {
 				validSec = true
 				break
 			}
@@ -586,21 +614,46 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 		if !validSec {
 			dictSec = "all"
 		}
-		ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
-			SegmentedControlMapped(c, true, dictSec, func(next string) {
-				a.mu.Lock()
-				a.home.dictSection = next
-				a.mu.Unlock()
-				a.settingsRefresh()
-			}, secOpts...)
-		})
-	} else {
-		ui.Box(c).FillWidth().Padding(Space1, 0, Space1, 0).Children(func() {
-			ui.Box(c).Width(32).Height(1.5).Radius(1).Background(at.Accent.Alpha(0.35))
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Padding(Space1, 0, Space1, 0).Children(func() {
+			for _, tb := range tabs {
+				val := tb.val
+				active := val == dictSec
+				btn := ui.ButtonBase(c).Key("dictsec-"+val).Height(30).Radius(RadiusSM).Padding(0, 12).Center()
+				if active {
+					btn.Background(at.AccentSoft)
+				} else if btn.Hovered() {
+					btn.Background(at.SurfaceHover)
+				} else {
+					btn.Background(ui.Transparent)
+				}
+				btn.Children(func() {
+					col := at.TextSec
+					w := 400
+					if active {
+						col = at.Accent
+						w = 600
+					}
+					ui.Text(c, tb.label).Font(fontUI).FontSize(FontControl).FontWeight(w).
+						TextColor(col).SingleLine()
+				})
+				if btn.Clicked() {
+					a.mu.Lock()
+					a.home.dictSection = val
+					a.mu.Unlock()
+					a.settingsRefresh()
+				}
+			}
 		})
 	}
 
-	const hangRailWidth float32 = 44
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
+		ui.Text(c, "双解释义与例句").Font(fontUI).FontSize(16).FontWeight(700).
+			TextColor(at.Text).SingleLine().Grow(1)
+		if exchangeLabel != "" {
+			ui.Text(c, exchangeLabel).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+				TextColor(at.TextMuted).SingleLine().Shrink(0)
+		}
+	})
 
 	var explains []string
 	if yd != nil && len(yd.Explains) > 0 {
@@ -610,46 +663,36 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	}
 	if dictSec == "all" && len(explains) > 0 {
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
-			for _, line := range explains {
+			for i, line := range explains {
 				pos, rest := splitPosPrefix(line)
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
-					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(3, 0, 0, 0).Shrink(0).Children(func() {
-						if pos != "" {
-							ui.Text(c, pos).Font(fontHeadword).FontSize(13).FontWeight(400).
-								TextColor(at.Accent).SingleLine()
-						}
-					})
-					ui.Text(c, rest).Font(fontUI).FontSize(15).FontWeight(400).
-						LineHeight(1.72).TextColor(at.Text).Wrap().Grow(1)
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space2).Children(func() {
+					ui.Textf(c, "%d.", i+1).Font(fontUI).FontFeatures("tnum").FontSize(14).FontWeight(400).
+						Width(22).TextColor(at.TextMuted).SingleLine().Shrink(0)
+					if pos != "" {
+						ui.Text(c, pos).Font(fontHeadword).FontSize(14).FontWeight(400).
+							TextColor(at.Accent).SingleLine().Shrink(0)
+					}
+					ui.Text(c, rest).Font(fontUI).FontSize(14.5).FontWeight(400).
+						LineHeight(1.65).TextColor(at.Text).Wrap().Grow(1)
 				})
 			}
 		})
 	} else if h.busy && strings.EqualFold(h.source, word) {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
-			ui.Box(c).Width(hangRailWidth).Shrink(0)
-			ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
-				ui.Text(c, "正在查询在线词典…").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextMuted)
-			})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
+			ui.Text(c, "正在查询在线词典…").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextMuted)
 		})
 	}
 
 	if (dictSec == "all" || dictSec == "collins") && hasCollins {
-		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
 			for i, col := range yd.Collins {
 				if i >= 3 {
 					break
 				}
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
-					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
-						if i == 0 {
-							ui.Text(c, "双解").Font(fontUI).FontSize(FontHelper).FontWeight(400).
-								TextColor(at.TextMuted).SingleLine()
-						} else {
-							ui.Textf(c, "%d.", i+1).Font(fontUI).FontFeatures("tnum").FontSize(FontHelper).
-								FontWeight(400).TextColor(at.TextMuted).SingleLine()
-						}
-					})
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space2).Children(func() {
+					ui.Textf(c, "%d.", i+1).Font(fontUI).FontFeatures("tnum").FontSize(13.5).FontWeight(400).
+						Width(22).TextColor(at.TextMuted).SingleLine().Shrink(0)
 					ui.Column(c).Grow(1).Gap(4).Children(func() {
 						body := col.Meaning
 						if col.POS != "" {
@@ -659,7 +702,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 							LineHeight(1.65).TextColor(at.Text).Wrap()
 						if col.Example != "" {
 							ui.Text(c, col.Example).Font(fontUI).FontSize(13).FontWeight(400).
-								LineHeight(1.55).TextColor(at.TextSec).Wrap()
+								LineHeight(1.55).TextColor(at.TextMuted).Wrap()
 						}
 					})
 				})
@@ -668,100 +711,78 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	}
 
 	if (dictSec == "all" || dictSec == "phrases") && hasPhrases {
-		ui.Column(c).FillWidth().Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
 			for i, ph := range yd.Phrases {
 				if i >= 5 {
 					break
 				}
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
-					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
-						if i == 0 {
-							ui.Text(c, "搭配").Font(fontUI).FontSize(FontHelper).FontWeight(400).
-								TextColor(at.TextMuted).SingleLine()
-						}
-					})
-					ui.Row(c).Grow(1).AlignItems(ui.Start).Gap(Space3).Children(func() {
-						ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13.5).FontWeight(600).
-							TextColor(at.Text).SingleLine()
-						ui.Text(c, ph.Meaning).Font(fontUI).FontSize(13.5).FontWeight(400).
-							TextColor(at.TextSec).Wrap().Grow(1)
-					})
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space3).Children(func() {
+					ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13.5).FontWeight(600).
+						TextColor(at.Accent).SingleLine()
+					ui.Text(c, ph.Meaning).Font(fontUI).FontSize(13.5).FontWeight(400).
+						TextColor(at.TextSec).Wrap().Grow(1)
 				})
 			}
 		})
 	}
 
 	if (dictSec == "all" || dictSec == "examples") && hasExamples {
-		ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0, 0, 0).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
 			for i, ex := range yd.Examples {
 				if i >= 3 {
 					break
 				}
 				exEn := ex.En
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Children(func() {
-					ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
-						if i == 0 {
-							ui.Text(c, "例句").Font(fontUI).FontSize(FontHelper).FontWeight(400).
-								TextColor(at.TextMuted).SingleLine()
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Children(func() {
+					ui.Box(c).Width(2.5).Radius(1.5).Background(at.BorderCtrl).Shrink(0)
+					ui.Column(c).Grow(1).Gap(4).Children(func() {
+						ui.Text(c, ex.En).Font(fontUI).FontSize(14).FontWeight(400).
+							LineHeight(1.62).TextColor(at.Text).Wrap()
+						if ex.Zh != "" {
+							ui.Text(c, ex.Zh).Font(fontUI).FontSize(13).FontWeight(400).
+								LineHeight(1.55).TextColor(at.TextSec).Wrap()
 						}
 					})
-					ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(Space3).Children(func() {
-						ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
-						ui.Column(c).Grow(1).Gap(3).Children(func() {
-							ui.Text(c, ex.En).Font(fontUI).FontSize(14).FontWeight(400).
-								LineHeight(1.62).TextColor(at.Text).Wrap()
-							if ex.Zh != "" {
-								ui.Text(c, ex.Zh).Font(fontUI).FontSize(13).FontWeight(400).
-									LineHeight(1.55).TextColor(at.TextSec).Wrap()
-							}
-						})
-						if exEn != "" && IconButton(c, t, iconSpeak, "朗读例句").Size(24, 24).Clicked() {
-							PlaySpeechLang(exEn, a.speechLang(), false)
-						}
-					})
+					if exEn != "" && IconButton(c, t, iconSpeak, "朗读例句").Size(26, 26).Clicked() {
+						PlaySpeechLang(exEn, a.speechLang(), false)
+					}
 				})
 			}
 		})
 	}
 
 	if strings.EqualFold(h.source, word) && strings.TrimSpace(h.wordDetail) != "" {
-		ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Padding(Space3, 0, 0, 0).Children(func() {
-			ui.Row(c).Width(hangRailWidth).Justify(ui.End).Padding(3, 0, 0, 0).Shrink(0).Children(func() {
-				ui.Text(c, "详释").Font(fontUI).FontSize(FontHelper).FontWeight(600).
-					TextColor(at.Accent).SingleLine()
-			})
+		ui.Column(c).FillWidth().Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+			ui.Text(c, "AI 详释").Font(fontUI).FontSize(14).FontWeight(600).TextColor(at.Accent)
 			ui.Text(c, h.wordDetail).Font(fontUI).FontSize(14).FontWeight(400).
-				LineHeight(1.7).TextColor(at.Text).Wrap().Grow(1)
+				LineHeight(1.7).TextColor(at.Text).Wrap()
 		})
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Padding(Space4, 0, 0, 0).Children(func() {
-		ui.Box(c).Width(hangRailWidth).Shrink(0)
-		ui.Row(c).Grow(1).Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			if cfg.AIEnabled && cfg.AISetupProblem() == "" {
-				if LoadingSecondaryButton(c, t, "AI 详释", "生成中…", h.wordDetailBusy && strings.EqualFold(h.source, word), iconSparkles).Height(HeightCompact).Clicked() {
-					a.home.source = word
-					a.homeFetchWordDetail(word, cfg.TargetLang, false)
-				}
+	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+		if cfg.AIEnabled && cfg.AISetupProblem() == "" {
+			if LoadingSecondaryButton(c, t, "AI 详释", "生成中…", h.wordDetailBusy && strings.EqualFold(h.source, word), iconSparkles).Height(HeightCompact).Clicked() {
+				a.home.source = word
+				a.homeFetchWordDetail(word, cfg.TargetLang, false)
 			}
-			if SecondaryButton(c, t, "去翻译对照").Height(HeightCompact).Clicked() {
-				a.home.input = word
-				a.home.tab = "translate"
-				a.page = "split_translate"
-				a.homeSubmit(word)
+		}
+		if SecondaryButton(c, t, "去翻译对照").Height(HeightCompact).Clicked() {
+			a.home.input = word
+			a.home.tab = "translate"
+			a.page = "split_translate"
+			a.homeSubmit(word)
+			a.settingsRefresh()
+		}
+		if dueEntryID != "" {
+			ui.Spacer(c).Grow(1)
+			if PrimaryButton(c, t, "已记牢 ✓").Height(HeightCompact).Clicked() {
+				vocabStore.ApplyReview(dueEntryID, reviewGood, time.Now())
+				a.mu.Lock()
+				a.home.dictSelected = ""
+				a.mu.Unlock()
 				a.settingsRefresh()
 			}
-			if dueEntryID != "" {
-				ui.Spacer(c).Grow(1)
-				if PrimaryButton(c, t, "已记牢 ✓").Height(HeightCompact).Clicked() {
-					vocabStore.ApplyReview(dueEntryID, reviewGood, time.Now())
-					a.mu.Lock()
-					a.home.dictSelected = ""
-					a.mu.Unlock()
-					a.settingsRefresh()
-				}
-			}
-		})
+		}
 	})
 }
 

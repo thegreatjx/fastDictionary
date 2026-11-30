@@ -45,7 +45,7 @@ const (
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
 	NavWidth                = 64
-	ListPaneWidth           = 264
+	ListPaneWidth           = 272
 
 	fieldGap      float32 = 16
 	fieldRowGap   float32 = 24
@@ -103,7 +103,7 @@ type AppTheme struct {
 }
 
 func defaultAccent() ui.Color {
-	return ui.Hex("#2C5E4F")
+	return ui.Hex("#2463EB")
 }
 
 type accentChoice struct {
@@ -118,14 +118,14 @@ type accentChoice struct {
 
 var accentChoices = []accentChoice{
 	{
-		Value: "sky", Label: "松烟",
-		Light: ui.Hex("#2C5E4F"), LightHover: ui.Hex("#224B3E"), LightPress: ui.Hex("#18382E"),
-		LightSoft: ui.Hex("#EDF3F0"), LightSoftBorder: ui.Hex("#C5DBD3"),
+		Value: "sky", Label: "晴蓝",
+		Light: ui.Hex("#2463EB"), LightHover: ui.Hex("#1D4ED8"), LightPress: ui.Hex("#1E40AF"),
+		LightSoft: ui.Hex("#E8F0FE"), LightSoftBorder: ui.Hex("#BFDBFE"),
 	},
 	{
-		Value: "mint", Label: "霁蓝",
-		Light: ui.Hex("#2F5473"), LightHover: ui.Hex("#24435C"), LightPress: ui.Hex("#1A3246"),
-		LightSoft: ui.Hex("#EDF2F6"), LightSoftBorder: ui.Hex("#C8D7E4"),
+		Value: "mint", Label: "松烟",
+		Light: ui.Hex("#2C5E4F"), LightHover: ui.Hex("#224B3E"), LightPress: ui.Hex("#18382E"),
+		LightSoft: ui.Hex("#EDF3F0"), LightSoftBorder: ui.Hex("#C5DBD3"),
 	},
 	{
 		Value: "violet", Label: "墨堇",
@@ -195,22 +195,22 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
-	canvas := ui.Hex("#ECE8DF")
-	listPane := ui.Hex("#F5F2EB")
-	surface := ui.Hex("#FCFBF8")
+	canvas := ui.Hex("#F3F6FA")
+	listPane := ui.Hex("#F8FAFC")
+	surface := ui.Hex("#FFFFFF")
 	surfaceElev := ui.Hex("#FFFFFF")
-	surfaceHover := ui.Hex("#EFEAE0")
-	surfacePress := ui.Hex("#E5DFD3")
-	inputRecessed := ui.Hex("#F2EFE7")
-	text := ui.Hex("#1F1C18")
-	textSec := ui.Hex("#4A443C")
-	textMuted := ui.Hex("#655E54")
-	borderHairline := ui.Hex("#E4DFD4")
-	borderSubtle := ui.Hex("#E4DFD4")
-	borderCtrl := ui.Hex("#D4CEC2")
-	borderHover := ui.Hex("#BDB6A8")
-	borderWindow := ui.Hex("#CFC9BC")
-	sheetBorder := ui.Hex("#E4DFD4")
+	surfaceHover := ui.Hex("#EFF3F9")
+	surfacePress := ui.Hex("#E2E8F0")
+	inputRecessed := ui.Hex("#F1F5F9")
+	text := ui.Hex("#18202C")
+	textSec := ui.Hex("#475569")
+	textMuted := ui.Hex("#58677C")
+	borderHairline := ui.Hex("#E6EAF0")
+	borderSubtle := ui.Hex("#E6EAF0")
+	borderCtrl := ui.Hex("#CBD5E1")
+	borderHover := ui.Hex("#94A3B8")
+	borderWindow := ui.Hex("#CBD5E1")
+	sheetBorder := ui.Hex("#E6EAF0")
 	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
 		canvas = ui.Hex("#EFEAE0")
 		listPane = ui.Hex("#F5F1E8")

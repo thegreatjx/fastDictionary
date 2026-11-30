@@ -121,92 +121,105 @@ func (a *app) pageVocabReview(c *ui.Context, t *ui.Theme) {
 		a.gradeVocabReview(reviewGood)
 	}
 
-	PageTitle(c, t, "生词复习", "先回忆，再显示答案。三个按钮决定这个词下次出现的时间。")
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Progress(c, float64(a.vocabReviewIdx)/float64(total)).Grow(1)
-		ui.Textf(c, "剩余 %d / %d", total-a.vocabReviewIdx, total).FontSize(12).TextColor(t.TextMuted)
-	})
-
 	at := appTheme(t)
-	ui.Box(c).FillWidth().Padding(28, 26).Radius(RadiusTrack).Background(at.Surface).
-		Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, entry.Term).Font(fontHeadword).FontSize(28).FontWeight(700).TextColor(at.Text).Wrap()
-			ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				if entry.Phonetic != "" {
-					ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontIPASize).TextColor(at.TextMuted)
-				}
-				if renderIconButton(c, iconSpeak, "朗读发音", 24, 13, false).Clicked() {
-					PlaySpeechLang(entry.Term, "", false)
-				}
-			})
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				if entry.PartOfSpeech != "" {
-					ui.Box(c).Padding(1, 6).Radius(4).Background(t.SurfaceHover).Children(func() {
-						ui.Text(c, entry.PartOfSpeech).FontSize(11).FontWeight(600).TextColor(t.Accent)
-					})
-				}
-				if entry.Difficulty != "" {
-					d := entry.Difficulty
-					bg, fg := cefrColors(t, d)
-					ui.Box(c).Padding(1, 6).Radius(10).Background(bg).Children(func() {
-						ui.Text(c, d).FontSize(10).FontWeight(700).TextColor(fg)
-					})
-				}
-			})
-
-			if !a.vocabReviewRevealed {
-				ui.Text(c, "回想它的意思，然后显示答案。").FontSize(12).TextColor(t.TextMuted)
-				if PrimaryButton(c, t, "显示答案").Clicked() {
-					a.vocabReviewRevealed = true
-					a.settingsRefresh()
-				}
-				return
-			}
-
-			ui.Divider(c).FillWidth()
-			if entry.Definition != "" {
-				ui.Text(c, entry.Definition).FontSize(15).TextColor(t.Text).Wrap()
-			} else {
-				ui.Text(c, "这个词没有保存释义。").FontSize(13).TextColor(t.TextMuted)
-			}
-			if entry.Context != "" {
-				ui.Text(c, entry.Context).FontSize(12).TextColor(t.TextMuted).Wrap()
-			}
-			if entry.ContextTranslation != "" {
-				ui.Text(c, entry.ContextTranslation).FontSize(12).TextColor(t.TextMuted).Wrap()
-			}
-			if entry.MemoryTips != "" {
-				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconInfo).Size(12, 12).TextColor(t.TextMuted)
-					ui.Text(c, entry.MemoryTips).FontSize(12).TextColor(t.TextMuted).Wrap()
-				})
-			}
-
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if SecondaryButton(c, t, "忘记").Clicked() {
-					a.gradeVocabReview(reviewAgain)
-				}
-				if SecondaryButton(c, t, "模糊").Clicked() {
-					a.gradeVocabReview(reviewHard)
-				}
-				if PrimaryButton(c, t, "记得").Clicked() {
-					a.gradeVocabReview(reviewGood)
-				}
-			})
-			ui.Text(c, "忘记 (1)：10 分钟后 · 模糊 (2)：间隔小幅延长 · 记得 (3)：间隔翻倍 · R 朗读").FontSize(11).TextColor(t.TextMuted)
+	ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
+		ui.Row(c).FillWidth().MaxWidth(580).AlignItems(ui.Center).Gap(Space3).Children(func() {
+			ui.Text(c, "生词复习").Font(fontUI).FontSize(FontPageTitle).FontWeight(700).TextColor(at.Text).SingleLine()
+			ui.Spacer(c).Grow(1)
+			ui.Textf(c, "剩余 %d / %d", total-a.vocabReviewIdx, total).Font(fontUI).FontFeatures("tnum").
+				FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 		})
-	})
+		ui.Box(c).FillWidth().MaxWidth(580).Children(func() {
+			ui.Progress(c, float64(a.vocabReviewIdx)/float64(total)).FillWidth()
+		})
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-		if GhostButton(c, t, "结束本轮复习").Height(HeightCompact).Clicked() {
-			a.endVocabReview()
-		}
-		if a.vocabReviewUndo != nil {
-			if GhostButton(c, t, "撤回上一词（Ctrl+Z）").Height(HeightCompact).Clicked() {
-				a.undoVocabReview()
+		ui.Box(c).FillWidth().MaxWidth(580).Padding(36, 40).Radius(RadiusSheet).Background(at.Surface).
+			Border(1, at.BorderSubtle).Children(func() {
+			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
+				ui.Text(c, entry.Term).Font(fontHeadword).FontSize(34).FontWeight(700).TextColor(at.Text).Wrap()
+				ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+					if entry.Phonetic != "" {
+						ui.Text(c, entry.Phonetic).Font(fontIPA).FontSize(FontControl).TextColor(at.TextSec)
+					}
+					if renderIconButton(c, iconSpeak, "朗读发音", 26, 13, false).Clicked() {
+						PlaySpeechLang(entry.Term, "", false)
+					}
+				})
+				if entry.PartOfSpeech != "" || entry.Difficulty != "" {
+					ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+						if entry.PartOfSpeech != "" {
+							ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(at.AccentSoft).Children(func() {
+								ui.Text(c, entry.PartOfSpeech).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
+							})
+						}
+						if entry.Difficulty != "" {
+							d := entry.Difficulty
+							bg, fg := cefrColors(t, d)
+							ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(bg).Children(func() {
+								ui.Text(c, d).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(fg)
+							})
+						}
+					})
+				}
+
+				if !a.vocabReviewRevealed {
+					ui.Text(c, "先回想释义，按 Space 或点击下方按钮翻面").Font(fontUI).FontSize(FontControl).TextColor(at.TextMuted)
+					if PrimaryButton(c, t, "显示答案").Height(36).Padding(0, 24).Clicked() {
+						a.vocabReviewRevealed = true
+						a.settingsRefresh()
+					}
+					return
+				}
+
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				if entry.Definition != "" {
+					ui.Text(c, entry.Definition).Font(fontUI).FontSize(15).LineHeight(1.65).TextColor(at.Text).Wrap()
+				} else {
+					ui.Text(c, "这个词没有保存释义。").Font(fontUI).FontSize(FontControl).TextColor(at.TextMuted)
+				}
+				if entry.Context != "" {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Children(func() {
+						ui.Box(c).Width(2.5).Radius(1.5).Background(at.BorderCtrl).Shrink(0)
+						ui.Column(c).Grow(1).Gap(3).Children(func() {
+							ui.Text(c, entry.Context).Font(fontUI).FontSize(13.5).LineHeight(1.55).TextColor(at.TextSec).Wrap()
+							if entry.ContextTranslation != "" {
+								ui.Text(c, entry.ContextTranslation).Font(fontUI).FontSize(FontHelper).LineHeight(1.5).TextColor(at.TextMuted).Wrap()
+							}
+						})
+					})
+				}
+				if entry.MemoryTips != "" {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.Accent)
+						ui.Text(c, entry.MemoryTips).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap()
+					})
+				}
+
+				ui.Row(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+					if SecondaryButton(c, t, "忘记").Grow(1).Height(36).Clicked() {
+						a.gradeVocabReview(reviewAgain)
+					}
+					if SecondaryButton(c, t, "模糊").Grow(1).Height(36).Clicked() {
+						a.gradeVocabReview(reviewHard)
+					}
+					if PrimaryButton(c, t, "记得").Grow(1).Height(36).Clicked() {
+						a.gradeVocabReview(reviewGood)
+					}
+				})
+				ui.Text(c, "1：10 分钟后 · 2：小幅延长 · 3：间隔翻倍 · R 朗读").Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
+			})
+		})
+
+		ui.Row(c).FillWidth().MaxWidth(580).AlignItems(ui.Center).Gap(Space2).Children(func() {
+			if GhostButton(c, t, "结束本轮复习").Height(HeightCompact).Clicked() {
+				a.endVocabReview()
 			}
-		}
+			if a.vocabReviewUndo != nil {
+				if GhostButton(c, t, "撤回上一词（Ctrl+Z）").Height(HeightCompact).Clicked() {
+					a.undoVocabReview()
+				}
+			}
+		})
 	})
 }
 
