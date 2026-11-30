@@ -20,7 +20,7 @@ func TestDesignSystemScale(t *testing.T) {
 	if HeightCompact != 28 || HeightControl != 32 || HeightSearch != 34 {
 		t.Errorf("控件高度标尺被改动：%v/%v/%v", HeightCompact, HeightControl, HeightSearch)
 	}
-	if FontPageTitle != 20 || FontControl != 13 || FontHelper != 12 {
+	if FontPageTitle != 20 || FontControl != 13 || FontHelper != 12.5 {
 		t.Errorf("字阶被改动：%v/%v/%v", FontPageTitle, FontControl, FontHelper)
 	}
 }

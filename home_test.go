@@ -31,8 +31,8 @@ func TestHomeReadyStateKeepsTheInputAndAIHint(t *testing.T) {
 	a := newTestApp()
 	texts := strings.Join(renderTranslateSplit(t, a), "")
 	for _, want := range []string{
-		"翻译对照",
 		"自动检测",
+		"复制译文",
 	} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("翻译页空态缺少 %q，实际渲染 %q", want, texts)

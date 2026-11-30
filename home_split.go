@@ -790,10 +790,8 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 	}
 
 	ui.Column(c).FillWidth().FillHeight().Background(at.Surface).Children(func() {
-		ui.Row(c).FillWidth().Height(46).Padding(0, Space6).AlignItems(ui.Center).Gap(Space3).Children(func() {
-			ui.Text(c, "翻译对照").Font(fontUI).FontSize(15).FontWeight(600).TextColor(at.Text).SingleLine()
-			ui.Spacer(c).Grow(1)
-			ui.Text(c, "自动检测").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
+		ui.Row(c).FillWidth().Height(50).Padding(0, Space6).AlignItems(ui.Center).Gap(Space3).Children(func() {
+			ui.Text(c, "自动检测").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextSec).SingleLine()
 			ui.MenuButton(c, "→ "+targetLabel, func(m *ui.Menu) {
 				buildLangMenu(m, cfg.TargetLang, func(code string) {
 					a.store.Update(func(c *Config) { c.TargetLang = code })
@@ -804,15 +802,43 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						a.homeTranslate(src, false)
 					}
 				})
-			}).Height(HeightCompact).FontSize(FontHelper).Shrink(0)
+			}).Height(HeightCompact).FontSize(FontControl).Shrink(0)
+			ui.Spacer(c).Grow(1)
+			if cfg.AIEnabled && cfg.AISetupProblem() == "" {
+				modeVal := "fast"
+				if cfg.AIMode == "always" {
+					modeVal = "ai"
+				}
+				SegmentedControlMapped(c, true, modeVal, func(next string) {
+					a.store.Update(func(c *Config) {
+						if next == "ai" {
+							c.AIMode = "always"
+						} else {
+							c.AIMode = "smart"
+						}
+					})
+					if showResult && strings.TrimSpace(h.source) != "" {
+						a.homeTranslate(h.source, true)
+					}
+				},
+					SegmentedOption[string]{Value: "ai", Label: "AI 精翻"},
+					SegmentedOption[string]{Value: "fast", Label: "极速引擎"},
+				)
+			}
+			copyTarget := strings.TrimSpace(h.target)
+			if PrimaryButton(c, t, "复制译文", copyTarget == "").Height(HeightCompact).Clicked() {
+				a.copyToClipboard(copyTarget)
+				a.setActionSavedMsg("已复制译文 ✓")
+				a.settingsRefresh()
+			}
 		})
 		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
 		ui.Row(c).FillWidth().Grow(1).Children(func() {
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
+			ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
 				ui.TextArea(c, &a.home.input).Grow(1).FillWidth().
 					BorderWidth(0).Background(ui.Transparent).FocusRing(false).
-					Padding(Space6, Space6).FontSize(14.5).LineHeight(1.65).
+					Padding(Space6, Space6).FontSize(15).LineHeight(1.65).
 					Placeholder(placeholder).
 					OnTextKey(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
@@ -826,9 +852,9 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						return false
 					})
 				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-				ui.Row(c).FillWidth().Height(44).Padding(0, Space4).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Row(c).FillWidth().Height(44).Padding(0, Space6).AlignItems(ui.Center).Gap(Space2).Children(func() {
 					n := len([]rune(strings.TrimSpace(a.home.input)))
-					ui.Text(c, fmt.Sprintf("%d 字", n)).Font(fontMono).FontFeatures("tnum").
+					ui.Text(c, fmt.Sprintf("%d 字符", n)).Font(fontUI).FontFeatures("tnum").
 						FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 					if GhostButton(c, t, "粘贴").Height(HeightCompact).Clicked() {
 						if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
@@ -846,7 +872,12 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 					}
 					ui.Spacer(c).Grow(1)
-					if PrimaryButton(c, t, "翻译", !hasInput).Height(HeightCompact).Clicked() {
+					if hasInput {
+						if GhostButton(c, t, "朗读原文").Height(HeightCompact).Clicked() {
+							PlaySpeechLang(strings.TrimSpace(a.home.input), a.speechLang(), false)
+						}
+					}
+					if SecondaryButton(c, t, "翻译").Height(HeightCompact).Disabled(!hasInput).Clicked() {
 						a.home.tab = "translate"
 						a.homeSubmit(a.home.input)
 					}
@@ -855,18 +886,35 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 
 			ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
 
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
+			ui.Column(c).Grow(1).FillHeight().Background(at.ListPane).Children(func() {
 				ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(1).FillWidth().
 					Padding(Space6, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
 					ui.Column(c).FillWidth().Gap(Space4).Children(func() {
 						if !showResult && !h.busy {
-							ui.Text(c, "在左侧输入或粘贴段落并按回车，译文将在此处水平对照呈现，方便逐句核对。").
-								Font(fontUI).FontSize(14).FontWeight(400).LineHeight(1.65).
+							ui.Text(c, "在左侧输入或粘贴段落并按回车，译文将在此处水平对照呈现。").
+								Font(fontUI).FontSize(15).FontWeight(400).LineHeight(1.65).
 								TextColor(at.TextMuted).Wrap()
 							return
 						}
 						a.renderHomeTranslateTab(c, t, at, cfg, h)
 					})
+				})
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				ui.Row(c).FillWidth().Height(44).Padding(0, Space6).AlignItems(ui.Center).Gap(Space2).Children(func() {
+					status := "双栏对照"
+					if h.engine != "" && showResult {
+						status = h.engine
+					}
+					ui.Text(c, status).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+					ui.Spacer(c).Grow(1)
+					if isHomeTabEnabled(cfg, "grammar") && hasInput {
+						if GhostButton(c, t, "送去句法拆解 →").Height(HeightCompact).Clicked() {
+							a.home.tab = "grammar"
+							a.page = "split_grammar"
+							a.homeSubmit(a.home.input)
+							a.settingsRefresh()
+						}
+					}
 				})
 			})
 		})

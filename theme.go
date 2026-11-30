@@ -33,19 +33,19 @@ const (
 const (
 	FontPageTitle float32 = 20
 	FontWordHead  float32 = 20
-	FontSection   float32 = 14
+	FontSection   float32 = 15
 	FontControl   float32 = 13
-	FontHelper    float32 = 12
-	FontMicro     float32 = 11
-	FontIPASize   float32 = 11
+	FontHelper    float32 = 12.5
+	FontMicro     float32 = 12
+	FontIPASize   float32 = 12
 	IconSize      float32 = 16
 
 	LabelColumn     float32 = 112
 	ControlColumn   float32 = 520
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
-	NavWidth                = 56
-	ListPaneWidth           = 240
+	NavWidth                = 64
+	ListPaneWidth           = 264
 
 	fieldGap      float32 = 16
 	fieldRowGap   float32 = 24
@@ -195,22 +195,22 @@ func newAppTheme(accent ui.Color) AppTheme {
 	white := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#B42318")
-	canvas := ui.Hex("#F1F1EE")
-	listPane := ui.Hex("#FBFBFA")
-	surface := ui.Hex("#FFFFFF")
+	canvas := ui.Hex("#ECE8DF")
+	listPane := ui.Hex("#F5F2EB")
+	surface := ui.Hex("#FCFBF8")
 	surfaceElev := ui.Hex("#FFFFFF")
-	surfaceHover := ui.Hex("#F0F0ED")
-	surfacePress := ui.Hex("#E7E6E3")
-	inputRecessed := ui.Hex("#F0F0ED")
-	text := ui.Hex("#18181B")
-	textSec := ui.Hex("#52525B")
-	textMuted := ui.Hex("#686870")
-	borderHairline := ui.Hex("#ECECEA")
-	borderSubtle := ui.Hex("#ECECEA")
-	borderCtrl := ui.Hex("#DCDCD8")
-	borderHover := ui.Hex("#C6C6C0")
-	borderWindow := ui.Hex("#D4D4CE")
-	sheetBorder := text.Alpha(0.065)
+	surfaceHover := ui.Hex("#EFEAE0")
+	surfacePress := ui.Hex("#E5DFD3")
+	inputRecessed := ui.Hex("#F2EFE7")
+	text := ui.Hex("#1F1C18")
+	textSec := ui.Hex("#4A443C")
+	textMuted := ui.Hex("#655E54")
+	borderHairline := ui.Hex("#E4DFD4")
+	borderSubtle := ui.Hex("#E4DFD4")
+	borderCtrl := ui.Hex("#D4CEC2")
+	borderHover := ui.Hex("#BDB6A8")
+	borderWindow := ui.Hex("#CFC9BC")
+	sheetBorder := ui.Hex("#E4DFD4")
 	if len(accentChoices) > 4 && accent == accentChoices[4].Light {
 		canvas = ui.Hex("#EFEAE0")
 		listPane = ui.Hex("#F5F1E8")

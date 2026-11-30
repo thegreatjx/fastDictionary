@@ -171,37 +171,47 @@ func (a *app) settingsNavItem(c *ui.Context, t *ui.Theme, at AppTheme, item sett
 			tip = fmt.Sprintf("%s (%d)", item.label, n)
 		}
 	}
-	indCol := ui.Transparent
-	if active {
-		indCol = at.Accent
+	shortLabel := item.label
+	switch item.id {
+	case "vocabulary":
+		shortLabel = "生词"
+	case "split_grammar":
+		shortLabel = "句法"
+	case "notebook":
+		shortLabel = "笔记"
+	case "general":
+		shortLabel = "设置"
 	}
-	ui.Row(c).FillWidth().Height(36).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Width(2.5).Height(16).Radius(1.5).Background(indCol).Shrink(0)
-		ui.Spacer(c).Grow(1)
-		b := ui.ButtonBase(c).Key(item.id).Size(36, 36).Radius(RadiusTrack).
+	ui.Row(c).FillWidth().Height(48).Padding(0, 6).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c).Key(item.id).FillWidth().Height(46).Radius(RadiusTrack).
 			Role(ui.RoleTreeItem).Focusable().Label(item.label).Tooltip(tip).Center()
 		if active {
-			b.Background(at.Text.Alpha(0.075))
+			b.Background(at.AccentSoft)
+		} else if b.Pressed() {
+			b.Background(at.SurfacePress)
 		} else if b.Hovered() {
-			b.Background(at.Text.Alpha(0.04))
+			b.Background(at.SurfaceHover)
 		} else {
 			b.Background(ui.Transparent)
 		}
-		iconCol := at.TextMuted
+		fg := at.TextSec
+		weight := 500
 		if active {
-			iconCol = at.Accent
+			fg = at.Accent
+			weight = 600
 		} else if b.Hovered() {
-			iconCol = at.Text
+			fg = at.Text
 		}
 		b.Children(func() {
-			ui.Icon(c, item.icon).Size(19, 19).TextColor(iconCol)
+			ui.Column(c).AlignItems(ui.Center).Gap(3).Children(func() {
+				ui.Icon(c, item.icon).Size(17, 17).TextColor(fg)
+				ui.Text(c, shortLabel).Font(fontUI).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+			})
 		})
 		if b.Clicked() && !active {
 			a.page = item.id
 			a.settingsRefresh()
 		}
-		ui.Spacer(c).Grow(1)
-		ui.Box(c).Width(2.5).Shrink(0)
 	})
 }
 
@@ -326,10 +336,12 @@ func (a *app) settingsView(c *ui.Context) {
 			}
 		})
 
-		ui.Column(c).Grow(1).FillHeight().Padding(0, Space2, Space2, 0).Children(func() {
-			ui.Box(c).FillWidth().Height(34).DragWindow()
-			ui.Box(c).FillWidth().Grow(1).Radius(RadiusSheet).Background(at.Surface).
-				Border(1, at.SheetBorder).Shadow(0, 2, 12, 0, at.SheetShadow).Clip().Children(func() {
+		ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
+
+		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
+			ui.Box(c).FillWidth().Height(34).Background(at.Canvas).DragWindow()
+			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+			ui.Box(c).FillWidth().Grow(1).Background(at.Surface).Clip().Children(func() {
 				switch a.page {
 				case "home":
 					a.renderDictSplitView(c, t, cfg)

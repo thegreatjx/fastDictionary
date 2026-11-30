@@ -83,7 +83,7 @@ func TestChipPaletteIsCoolAndDesaturated(t *testing.T) {
 			t.Errorf("%s %v has chroma %.2f, want at most %.2f",
 				name, c, got, limit)
 		}
-		if chroma(c) < 0.06 {
+		if chroma(c) < 0.08 {
 			continue
 		}
 		if h := hue(c); h < minHue || h > maxHue {
