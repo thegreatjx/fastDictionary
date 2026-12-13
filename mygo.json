@@ -1,7 +1,26 @@
 {
   "name": "fastDictionary",
   "identifier": "com.example.fastdictionary",
-  "version": "0.1.0",
+  "version": "1.8.0",
   "icon": "resources/icon.png",
-  "out": "build"
+  "out": "build",
+  "urlSchemes": [
+    "fastdict"
+  ],
+  "resources": [
+    "dict/ecdict.tsv.gz"
+  ],
+  "resourcesExclude": [
+    "app.rc",
+    "icon.ico",
+    "ocr.ps1",
+    "tray.png",
+    "spell_en.txt"
+  ],
+  "android": {
+    "permissions": [
+      "INTERNET"
+    ],
+    "splash": "#FFFFFF"
+  }
 }

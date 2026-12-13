@@ -373,20 +373,20 @@ func renderDictionaryCard(c *ui.Context, t *ui.Theme, origText string, res *Dict
 				if res.Difficulty != "" {
 					d := strings.ToUpper(strings.TrimSpace(res.Difficulty))
 					bg, fg := cefrColors(t, d)
-					ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(bg).Border(1, at.AccentRing).Children(func() {
-						ui.Text(c, d).Font(fontMono).FontSize(10).FontWeight(700).TextColor(fg)
+					ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(bg).Children(func() {
+						ui.Text(c, d).Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(fg)
 					})
 				}
 			})
 
 			ui.Row(c).FillWidth().AlignItems(ui.Baseline).Gap(8).Children(func() {
 				if res.PartOfSpeech != "" {
-					ui.Box(c).Width(38).Shrink(0).Children(func() {
-						ui.Text(c, res.PartOfSpeech).Font(fontMono).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent)
+					ui.Box(c).Width(42).Shrink(0).Children(func() {
+						ui.Text(c, res.PartOfSpeech).Font(fontHeadword).FontSize(12.5).FontWeight(400).Italic().TextColor(at.Accent)
 					})
 				}
 				if res.Definition != "" {
-					ui.Text(c, res.Definition).FontSize(14).FontWeight(600).TextColor(at.Text).Wrap().Grow(1)
+					ui.Text(c, res.Definition).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Wrap().Grow(1)
 				}
 			})
 

@@ -59,18 +59,17 @@ func TestIndraIdleUnload(t *testing.T) {
 }
 
 func TestAppProxyModesAndLocalBypass(t *testing.T) {
-	prevStore := activeStore
+	st := newMemoryStore()
+	prevStore := setActiveStore(st)
 	prevRead := readSysProxyFn
 	prevTTL := sysProxyTTL
 	t.Cleanup(func() {
-		activeStore = prevStore
+		setActiveStore(prevStore)
 		readSysProxyFn = prevRead
 		sysProxyTTL = prevTTL
 		invalidateProxyCache()
 	})
 
-	st := newMemoryStore()
-	activeStore = st
 	sysProxyTTL = 0
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("HTTPS_PROXY", "")

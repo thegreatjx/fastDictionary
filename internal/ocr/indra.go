@@ -1,3 +1,5 @@
+//go:build !android
+
 package ocr
 
 import (
@@ -538,6 +540,7 @@ type IndraManager struct {
 	mu        sync.Mutex
 	loadMu    sync.Mutex
 	gen       uint64
+	idleSeq   uint64
 	inst      *IndraEngine
 	err       error
 	loaded    bool
@@ -561,6 +564,8 @@ func (m *IndraManager) touchIdleLocked(gen uint64) {
 		m.idleTimer.Stop()
 		m.idleTimer = nil
 	}
+	m.idleSeq++
+	seq := m.idleSeq
 	if m.IdleTTL <= 0 || m.inst == nil {
 		return
 	}
@@ -568,13 +573,16 @@ func (m *IndraManager) touchIdleLocked(gen uint64) {
 		if m.Opts.RecoverLog != nil {
 			defer m.Opts.RecoverLog("internal/ocr/indra.go:idleUnload")
 		}
-		m.unloadIfIdle(gen)
+		m.unloadIfIdle(gen, seq)
 	})
 }
 
-func (m *IndraManager) unloadIfIdle(gen uint64) {
+func (m *IndraManager) unloadIfIdle(gen, seq uint64) {
+	m.loadMu.Lock()
+	defer m.loadMu.Unlock()
+
 	m.mu.Lock()
-	if m.gen != gen || m.inst == nil {
+	if m.gen != gen || m.idleSeq != seq || m.inst == nil {
 		m.mu.Unlock()
 		return
 	}
@@ -653,6 +661,9 @@ func (m *IndraManager) Get() (*IndraEngine, error) {
 }
 
 func (m *IndraManager) Close() {
+	m.loadMu.Lock()
+	defer m.loadMu.Unlock()
+
 	m.mu.Lock()
 	m.gen++
 	inst := m.inst

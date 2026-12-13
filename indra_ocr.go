@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -75,6 +77,7 @@ var (
 	indraMu        sync.Mutex
 	indraLoadMu    sync.Mutex
 	indraGen       uint64
+	indraIdleSeq   uint64
 	indraInst      *indraEngine
 	indraErr       error
 	indraLoaded    bool
@@ -98,19 +101,24 @@ func indraTouchIdleLocked(gen uint64) {
 		indraIdleTimer.Stop()
 		indraIdleTimer = nil
 	}
+	indraIdleSeq++
+	seq := indraIdleSeq
 	ttl := indraIdleTTL
 	if ttl <= 0 || indraInst == nil {
 		return
 	}
 	indraIdleTimer = time.AfterFunc(ttl, func() {
 		defer recoverLog("indra_ocr.go:idleUnload")
-		indraUnloadIfIdle(gen)
+		indraUnloadIfIdle(gen, seq)
 	})
 }
 
-func indraUnloadIfIdle(gen uint64) {
+func indraUnloadIfIdle(gen, seq uint64) {
+	indraLoadMu.Lock()
+	defer indraLoadMu.Unlock()
+
 	indraMu.Lock()
-	if indraGen != gen || indraInst == nil {
+	if indraGen != gen || indraIdleSeq != seq || indraInst == nil {
 		indraMu.Unlock()
 		return
 	}
@@ -227,7 +235,32 @@ func closeIndraOCR() {
 	}
 	indraMu.Unlock()
 	if inst != nil {
+		indraLoadMu.Lock()
 		inst.Destroy()
+		indraLoadMu.Unlock()
+	}
+}
+
+func closeIndraOCRAsync() {
+	indraMu.Lock()
+	indraGen++
+	inst := indraInst
+	indraInst = nil
+	indraLoaded = false
+	indraErr = nil
+	indraFailedAt = time.Time{}
+	if indraIdleTimer != nil {
+		indraIdleTimer.Stop()
+		indraIdleTimer = nil
+	}
+	indraMu.Unlock()
+	if inst != nil {
+		go func() {
+			defer recoverLog("indra_ocr.go:closeIndraOCRAsync")
+			indraLoadMu.Lock()
+			inst.Destroy()
+			indraLoadMu.Unlock()
+		}()
 	}
 }
 

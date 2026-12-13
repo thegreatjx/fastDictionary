@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -371,6 +373,21 @@ func newUIAWorker() *uiaWorker {
 		})
 	}()
 	return w
+}
+
+func closeUIA() {
+	uiaMu.Lock()
+	w := uiaActive
+	uiaActive = nil
+	uiaBusy = false
+	uiaMu.Unlock()
+	if w != nil {
+		select {
+		case <-w.stopCh:
+		default:
+			close(w.stopCh)
+		}
+	}
 }
 
 func elementProcessID(el uintptr) (int32, bool) {

@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -136,6 +137,150 @@ type reviewSnapshot struct {
 	DueAt        time.Time
 	IntervalDays int
 	Count        int
+	Stability    float64
+	Difficulty   float64
+	Lapses       int
+}
+
+type fsrsSchedule struct {
+	Due          time.Time
+	IntervalDays int
+	Count        int
+	Stability    float64
+	Difficulty   float64
+	Lapses       int
+}
+
+func nextReviewFSRS(e VocabularyEntry, grade reviewGrade, now time.Time) fsrsSchedule {
+	count := e.ReviewCount
+	if count < 0 {
+		count = 0
+	}
+	count++
+	lapses := e.ReviewLapses
+	s := e.ReviewStability
+	d := e.ReviewDifficulty
+
+	if s <= 0 {
+		if e.ReviewIntervalDays > 0 {
+			s = float64(e.ReviewIntervalDays)
+		}
+	}
+	if d <= 0 {
+		d = 5.0
+	}
+
+	switch grade {
+	case reviewAgain:
+		lapses++
+		d = clampFSRS(d+1.2, 1.0, 10.0)
+		if s > 0 {
+			s = clampFSRS(s*0.35, 0.4, 3.0)
+		} else {
+			s = 0.4
+		}
+		return fsrsSchedule{
+			Due:          now.Add(reviewAgainDelay),
+			IntervalDays: 0,
+			Count:        count,
+			Stability:    s,
+			Difficulty:   d,
+			Lapses:       lapses,
+		}
+	case reviewHard:
+		if s <= 0 {
+			s = 1.0
+			d = 6.0
+		} else {
+			d = clampFSRS(d+0.35, 1.0, 10.0)
+			s = clampFSRS(s*1.25, 1.0, float64(reviewMaxIntervalDays))
+		}
+		days := clampIntervalDays(int(math.Round(s)))
+		return fsrsSchedule{
+			Due:          now.AddDate(0, 0, days),
+			IntervalDays: days,
+			Count:        count,
+			Stability:    s,
+			Difficulty:   d,
+			Lapses:       lapses,
+		}
+	default:
+		if s <= 0 {
+			s = 1.0
+			d = 5.0
+		} else {
+			elapsed := float64(e.ReviewIntervalDays)
+			if elapsed < 1 {
+				elapsed = 1
+			}
+			r := math.Pow(1.0+elapsed/(9.0*s), -1.0)
+			gain := 1.0 + math.Exp(0.5)*(11.0-d)*math.Pow(s, -0.15)*(math.Exp(0.9*(1.0-r))-1.0)
+			if gain < 1.8 {
+				gain = 1.8
+			}
+			if gain > 3.2 {
+				gain = 3.2
+			}
+			s = clampFSRS(s*gain, 1.0, float64(reviewMaxIntervalDays))
+			d = clampFSRS(d-0.15, 1.0, 10.0)
+		}
+		days := clampIntervalDays(int(math.Round(s)))
+		return fsrsSchedule{
+			Due:          now.AddDate(0, 0, days),
+			IntervalDays: days,
+			Count:        count,
+			Stability:    s,
+			Difficulty:   d,
+			Lapses:       lapses,
+		}
+	}
+}
+
+func clampFSRS(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func clampIntervalDays(days int) int {
+	if days < 1 {
+		return 1
+	}
+	if days > reviewMaxIntervalDays {
+		return reviewMaxIntervalDays
+	}
+	return days
+}
+
+func formatIntervalLabel(days int) string {
+	if days <= 0 {
+		return "10分钟"
+	}
+	if days >= 30 {
+		months := days / 30
+		if days%30 == 0 {
+			return fmtInterval("%d个月", months)
+		}
+	}
+	return fmtInterval("%d天", days)
+}
+
+func fmtInterval(format string, n int) string {
+	if format == "%d个月" {
+		return strconv.Itoa(n) + "个月"
+	}
+	return strconv.Itoa(n) + "天"
+}
+
+func previewReviewIntervals(e VocabularyEntry, now time.Time) (again, hard, good string) {
+	a := nextReviewFSRS(e, reviewAgain, now)
+	h := nextReviewFSRS(e, reviewHard, now)
+	g := nextReviewFSRS(e, reviewGood, now)
+	return formatIntervalLabel(a.IntervalDays), formatIntervalLabel(h.IntervalDays), formatIntervalLabel(g.IntervalDays)
 }
 
 func (s *VocabularyStore) RestoreReview(snap reviewSnapshot) bool {
@@ -155,6 +300,10 @@ func (s *VocabularyStore) RestoreReview(snap reviewSnapshot) bool {
 	e.ReviewDueAt = snap.DueAt
 	e.ReviewIntervalDays = snap.IntervalDays
 	e.ReviewCount = snap.Count
+	e.ReviewStability = snap.Stability
+	e.ReviewDifficulty = snap.Difficulty
+	e.ReviewLapses = snap.Lapses
+	s.version.Add(1)
 	s.mu.Unlock()
 
 	s.saveOrLog()
@@ -175,10 +324,14 @@ func (s *VocabularyStore) ApplyReview(id string, grade reviewGrade, now time.Tim
 		return VocabularyEntry{}, false
 	}
 	e := &s.entries[idx]
-	sched := nextReview(e.ReviewIntervalDays, e.ReviewCount, grade, now)
+	sched := nextReviewFSRS(*e, grade, now)
 	e.ReviewDueAt = sched.Due
 	e.ReviewIntervalDays = sched.IntervalDays
 	e.ReviewCount = sched.Count
+	e.ReviewStability = sched.Stability
+	e.ReviewDifficulty = sched.Difficulty
+	e.ReviewLapses = sched.Lapses
+	s.version.Add(1)
 	out := *e
 	s.mu.Unlock()
 

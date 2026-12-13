@@ -151,8 +151,8 @@ func PlaySpeechLang(text, lang string, us bool) {
 			speakMu.Unlock()
 		}()
 
-		if activeStore != nil {
-			cfg := activeStore.Get()
+		if st := getActiveStore(); st != nil {
+			cfg := st.Get()
 			if normalizeTTSMode(cfg.TTSMode) == ttsModeCustom && strings.TrimSpace(cfg.TTSURL) != "" {
 				customPath, err := FetchCustomTTS(ctx, cfg, text)
 				if err == nil && customPath != "" {

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 const (
@@ -179,7 +181,7 @@ func (r *Resolver) ProxyFunc(req *http.Request) (*url.URL, error) {
 		r.noteSignature("custom:" + u.String())
 		return u, nil
 	default:
-		if envU, err := http.ProxyFromEnvironment(req); err == nil && envU != nil {
+		if envU, err := httpproxy.FromEnvironment().ProxyFunc()(req.URL); err == nil && envU != nil {
 			r.noteSignature("env:" + envU.String())
 			return envU, nil
 		}

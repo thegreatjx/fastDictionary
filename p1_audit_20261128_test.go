@@ -77,10 +77,9 @@ func TestChipDPIForDIPSelectsMatchingMonitorScale(t *testing.T) {
 }
 
 func TestPlaybackVolumeSupportsMuteZero(t *testing.T) {
-	old := activeStore
 	s := newMemoryStore()
-	activeStore = s
-	t.Cleanup(func() { activeStore = old })
+	old := setActiveStore(s)
+	t.Cleanup(func() { setActiveStore(old) })
 
 	s.Update(func(c *Config) { c.AudioVolume = 0 })
 	if got := playbackVolume(); got != 0 {

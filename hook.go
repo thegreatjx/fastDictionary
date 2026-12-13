@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -73,11 +75,12 @@ const (
 	smCXDoubleClk    = 36
 	smCYDoubleClk    = 37
 
-	vkLeft  = 0x25
-	vkUp    = 0x26
-	vkRight = 0x27
-	vkDown  = 0x28
-	llkhfUp = 0x80
+	vkLeft        = 0x25
+	vkUp          = 0x26
+	vkRight       = 0x27
+	vkDown        = 0x28
+	llkhfInjected = 0x10
+	llkhfUp       = 0x80
 )
 
 type msllHookStruct struct {
@@ -96,7 +99,10 @@ type kbdllHookStruct struct {
 	DwExtraInfo uintptr
 }
 
-var gestureSeq atomic.Uint64
+var (
+	gestureSeq atomic.Uint64
+	inputEpoch atomic.Uint64
+)
 
 func doubleClickSlackXY() (int, int) {
 	sx, _, _ := procGetSystemMetrics.Call(smCXDoubleClk)
@@ -126,12 +132,12 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	hookMu.Lock()
 	var fire, press, clickFire, moved, wheel bool
 	var fx, fy, cx, cy, moveX, moveY, wx, wy int32
-	var target, ownRejectHwnd uintptr
 	var kind gestureKind
 	var lastKey, pressedAt time.Time
 	switch uint32(wParam) {
 	case wmLButtonDown:
 		atomic.AddUint64(&hookDowns, 1)
+		inputEpoch.Add(1)
 		dragging = true
 		dragStart = pt
 		dragEnd = pt
@@ -157,6 +163,7 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		moveX, moveY = pt.X, pt.Y
 		moved = true
 	case wmMouseWheel, wmMouseHWheel:
+		inputEpoch.Add(1)
 		if atomic.LoadUint32(&chipHoverArmed) != 0 {
 			wx, wy = pt.X, pt.Y
 			wheel = true
@@ -171,48 +178,33 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			slackX, slackY := doubleClickSlackXY()
 			if wasDbl && absInt(int(pt.X-dragStart.X)) <= slackX &&
 				absInt(int(pt.Y-dragStart.Y)) <= slackY {
-				if hwnd := windowAt(pt.X, pt.Y); !isOwnProcess(hwnd) {
-					clickFire = true
-					kind = gestureDoubleClick
-					if clickCount >= 3 {
-						kind = gestureTripleClick
-					}
-					lastKey = pressLastKey
-					pressedAt = pressAt
-					cx, cy = pt.X, pt.Y
-					target = hwnd
-				} else {
-					atomic.AddUint64(&hookDragsOwn, 1)
+				clickFire = true
+				kind = gestureDoubleClick
+				if clickCount >= 3 {
+					kind = gestureTripleClick
 				}
+				lastKey = pressLastKey
+				pressedAt = pressAt
+				cx, cy = pt.X, pt.Y
 			} else if ok, why := dragIsSelection(dragStart, dragEnd, held); !ok {
 				atomic.AddUint64(&hookRejectedDrags, 1)
 				hookRejectedDragWhy.Store(&why)
 			} else {
 				atomic.AddUint64(&hookDrags, 1)
-				hwnd := windowAt(dragEnd.X, dragEnd.Y)
-				if !isOwnProcess(hwnd) {
-					fire = true
-					kind = gestureDrag
-					lastKey = pressLastKey
-					pressedAt = pressAt
-					fx, fy = dragEnd.X, dragEnd.Y
-					target = hwnd
-				} else {
-					atomic.AddUint64(&hookDragsOwn, 1)
-					ownRejectHwnd = hwnd
-				}
+				fire = true
+				kind = gestureDrag
+				lastKey = pressLastKey
+				pressedAt = pressAt
+				fx, fy = dragEnd.X, dragEnd.Y
 			}
 		}
 	case wmRButtonDown, wmMButtonDown:
+		inputEpoch.Add(1)
 		dragging = false
 		dblClickPending = false
 		resetClickTrackingLocked()
 	}
 	hookMu.Unlock()
-
-	if ownRejectHwnd != 0 {
-		dispatchOwnReject(ownRejectHwnd)
-	}
 
 	if press && OnMouseDown != nil {
 		x, y := pt.X, pt.Y
@@ -230,30 +222,44 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 
 	if clickFire && OnSelectionGesture != nil {
 		g := selectionGesture{X: cx, Y: cy, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
-		hwnd := target
 		seq := gestureSeq.Add(1)
+		epoch := inputEpoch.Load()
 		go func() {
 			defer recoverLog("hook.go:lowLevelMouseProc")
+			hwnd := windowAt(cx, cy)
+			if isOwnProcess(hwnd) {
+				atomic.AddUint64(&hookDragsOwn, 1)
+				return
+			}
 			settleAfterMouseUp()
-			if gestureSeq.Load() != seq {
+			if gestureSeq.Load() != seq || inputEpoch.Load() != epoch {
 				return
 			}
 			g.Owner = processNameOf(hwnd)
+			g.Epoch = epoch
 			OnSelectionGesture(g)
 		}()
 	}
 
 	if fire && OnSelectionGesture != nil {
-		g := selectionGesture{X: fx, Y: fy, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
-		hwnd := target
+		dragEnd := winPoint{X: fx, Y: fy}
+		g := selectionGesture{X: dragEnd.X, Y: dragEnd.Y, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
 		seq := gestureSeq.Add(1)
+		epoch := inputEpoch.Load()
 		go func() {
 			defer recoverLog("hook.go:lowLevelMouseProc")
+			hwnd := windowAt(dragEnd.X, dragEnd.Y)
+			if isOwnProcess(hwnd) {
+				atomic.AddUint64(&hookDragsOwn, 1)
+				dispatchOwnReject(hwnd)
+				return
+			}
 			settleAfterMouseUp()
-			if gestureSeq.Load() != seq {
+			if gestureSeq.Load() != seq || inputEpoch.Load() != epoch {
 				return
 			}
 			g.Owner = processNameOf(hwnd)
+			g.Epoch = epoch
 			OnSelectionGesture(g)
 		}()
 	}
@@ -262,47 +268,64 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	return r
 }
 
+func isShiftKey(vk uint32) bool {
+	return vk == vkShift || vk == vkLShift || vk == vkRShift
+}
+
 func lowLevelKeyProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	if nCode >= 0 {
 		info := (*kbdllHookStruct)(nativePtr(lParam))
-		msg := uint32(wParam)
-		if msg == wmKeyDown || msg == wmSysKeyDown {
-			isArrow := info.VkCode == vkLeft || info.VkCode == vkUp ||
-				info.VkCode == vkRight || info.VkCode == vkDown
-			shiftHeld := keyDown(vkShift) || keyDown(vkLShift) || keyDown(vkRShift)
-			if isArrow && shiftHeld {
-				hookMu.Lock()
-				keyboardSelecting = true
-				hookTarget = foregroundWindow()
-				hookMu.Unlock()
-			} else if !isModifierKey(info.VkCode) {
-				now := time.Now()
-				hookMu.Lock()
-				lastKeyAt = now
-				keyboardSelecting = false
-				hookMu.Unlock()
-				if OnKeyDown != nil {
-					vk := info.VkCode
-					dispatchKeyDown(vk)
+		if info.Flags&llkhfInjected == 0 {
+			msg := uint32(wParam)
+			if msg == wmKeyDown || msg == wmSysKeyDown {
+				isArrow := info.VkCode == vkLeft || info.VkCode == vkUp ||
+					info.VkCode == vkRight || info.VkCode == vkDown
+				shiftHeld := keyDown(vkShift) || keyDown(vkLShift) || keyDown(vkRShift)
+				if isArrow && shiftHeld {
+					hookMu.Lock()
+					keyboardSelecting = true
+					hookTarget = foregroundWindow()
+					hookMu.Unlock()
+				} else if !isModifierKey(info.VkCode) {
+					now := time.Now()
+					inputEpoch.Add(1)
+					hookMu.Lock()
+					lastKeyAt = now
+					keyboardSelecting = false
+					hookMu.Unlock()
+					if OnKeyDown != nil {
+						vk := info.VkCode
+						dispatchKeyDown(vk)
+					}
 				}
-			}
-		} else if info.Flags&llkhfUp != 0 {
-			hookMu.Lock()
-			wasSelecting := keyboardSelecting
-			target := hookTarget
-			keyboardSelecting = false
-			hookMu.Unlock()
-			if wasSelecting && !isOwnProcess(target) && OnSelectionGesture != nil {
-				g := selectionGesture{Kind: gestureKeyboard, PressedAt: time.Now()}
-				hwnd := target
-				go func() {
-					defer recoverLog("hook.go:lowLevelKeyProc")
-					settleAfterMouseUp()
-					p := cursorPoint()
-					g.X, g.Y = p.X, p.Y
-					g.Owner = processNameOf(hwnd)
-					OnSelectionGesture(g)
-				}()
+			} else if info.Flags&llkhfUp != 0 && isShiftKey(info.VkCode) {
+				hookMu.Lock()
+				wasSelecting := keyboardSelecting
+				target := hookTarget
+				keyboardSelecting = false
+				hookTarget = 0
+				hookMu.Unlock()
+				if wasSelecting && OnSelectionGesture != nil {
+					g := selectionGesture{Kind: gestureKeyboard, PressedAt: time.Now()}
+					hwnd := target
+					seq := gestureSeq.Add(1)
+					epoch := inputEpoch.Load()
+					go func() {
+						defer recoverLog("hook.go:lowLevelKeyProc")
+						if isOwnProcess(hwnd) {
+							return
+						}
+						settleAfterMouseUp()
+						if gestureSeq.Load() != seq || inputEpoch.Load() != epoch {
+							return
+						}
+						p := cursorPoint()
+						g.X, g.Y = p.X, p.Y
+						g.Owner = processNameOf(hwnd)
+						g.Epoch = epoch
+						OnSelectionGesture(g)
+					}()
+				}
 			}
 		}
 	}
@@ -520,6 +543,9 @@ func removeHooks() {
 	mouseHook, keyHook = 0, 0
 	liveMouseHookPtr.Store(0)
 	liveKeyHookPtr.Store(0)
+	dragging = false
+	keyboardSelecting = false
+	hookTarget = 0
 	resetClickTrackingLocked()
 	hookMu.Unlock()
 	if mh == 0 && kh == 0 {
@@ -591,11 +617,15 @@ func hookOwnRejects() (title, class string) {
 	return title, class
 }
 
-const wmHookCommand = 0x8000 + 1
+const (
+	wmHookCommand = 0x8000 + 1
+	wmQuit        = 0x0012
+)
 
 var (
 	hookCommands           = make(chan func(), 16)
 	procPostThreadMessageW = user32.NewProc("PostThreadMessageW")
+	procPeekMessageW       = user32.NewProc("PeekMessageW")
 )
 
 func postHookCommand(fn func()) error {
@@ -612,9 +642,22 @@ func postHookCommand(fn func()) error {
 		return fmt.Errorf("hook command queue full")
 	}
 	if r, _, err := procPostThreadMessageW.Call(tid, wmHookCommand, 0, 0); r == 0 {
+		select {
+		case <-hookCommands:
+		default:
+		}
 		return fmt.Errorf("PostThreadMessage: %w", err)
 	}
 	return nil
+}
+
+func stopHookThread() {
+	hookMu.Lock()
+	tid := hookLoopID
+	hookMu.Unlock()
+	if tid != 0 {
+		procPostThreadMessageW.Call(tid, wmQuit, 0, 0)
+	}
 }
 
 func runHookCommand() {
@@ -639,17 +682,25 @@ func hookLoop() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
+	var m msgW
+	procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 0)
+
 	hookMu.Lock()
 	hookLoopID = currentThreadID()
 	hookMu.Unlock()
+	defer func() {
+		removeHooks()
+		hookMu.Lock()
+		hookLoopID = 0
+		hookMu.Unlock()
+	}()
 	hookReadyOnce.Do(func() { close(hookReadyCh) })
 
 	if err := installHooks(); err != nil {
 		log.Printf("fastDictionary: selection hooks unavailable: %v", err)
-		return
 	}
+	runHookCommand()
 
-	var m msgW
 	for {
 		r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {

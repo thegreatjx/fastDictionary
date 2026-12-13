@@ -26,10 +26,11 @@ var (
 
 	appProxyResolver = &proxy.Resolver{
 		ConfigFn: func() (string, string) {
-			if activeStore == nil {
+			st := getActiveStore()
+			if st == nil {
 				return proxy.ModeSystem, ""
 			}
-			cfg := activeStore.Get()
+			cfg := st.Get()
 			return cfg.ProxyMode, strings.TrimSpace(cfg.ProxyURL)
 		},
 		ReadSys: func() proxy.SystemState {

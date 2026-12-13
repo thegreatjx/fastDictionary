@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -48,6 +50,7 @@ type selState struct {
 
 type chipTipState struct {
 	mu         sync.Mutex
+	createMu   sync.Mutex
 	win        *mygo.Window
 	key, label string
 	since      time.Time
@@ -148,9 +151,25 @@ func (a *app) showSelIcon(px, py int32, text string) {
 
 	win.SetSize(chipWindowWidth(width), chipWindowHeight())
 	win.SetAlwaysOnTop(true)
+
+	a.mu.Lock()
+	stillValid := a.sel.shown && a.sel.gen == gen
+	a.mu.Unlock()
+	if !stillValid {
+		return
+	}
 	win.ShowInactive()
 
 	mygo.RunOnMain(func() {
+		a.mu.Lock()
+		ok := a.sel.shown && a.sel.gen == gen
+		a.mu.Unlock()
+		if !ok {
+			if !win.IsDestroyed() {
+				win.Hide()
+			}
+			return
+		}
 		hwnd := win.NativeHandle()
 		if hwnd == 0 {
 			return
@@ -173,6 +192,12 @@ func (a *app) showSelIcon(px, py int32, text string) {
 	})
 	win.Update(func() {})
 
+	a.mu.Lock()
+	stillValid = a.sel.shown && a.sel.gen == gen
+	a.mu.Unlock()
+	if !stillValid {
+		return
+	}
 	armChipHover()
 
 	go a.sampleChipPointer(gen)
@@ -431,6 +456,11 @@ func (a *app) onChipPointer(px, py int32) {
 		was := t.shown
 		t.key = ""
 		t.shown = false
+		t.gen++
+		if t.timer != nil {
+			t.timer.Stop()
+			t.timer = nil
+		}
 		if was {
 			t.hiddenAt = time.Now()
 		}
@@ -460,7 +490,18 @@ func (a *app) onChipPointer(px, py int32) {
 		if t.timer != nil {
 			t.timer.Stop()
 		}
-		t.timer = time.AfterFunc(remaining, func() { a.onChipPointer(px, py) })
+		timerGen := t.gen
+		timerLabel := label
+		t.timer = time.AfterFunc(remaining, func() {
+			defer recoverLog("selicon.go:chipTipTimer")
+			t.mu.Lock()
+			ok := t.gen == timerGen && t.key == timerLabel
+			t.mu.Unlock()
+			if !ok {
+				return
+			}
+			a.onChipPointer(px, py)
+		})
 		t.mu.Unlock()
 		return
 	}
@@ -528,21 +569,45 @@ func (a *app) raiseChipTip(label string, anchor ui.Rect) {
 	}
 
 	if win == nil || win.IsDestroyed() {
-		win = mygo.NewFlyout(mygo.FlyoutOptions{
-			Parent:       chipWin,
-			Anchor:       anchorRect,
-			Placement:    mygo.PlacementTop,
-			Gap:          chipTipGap,
-			Width:        width,
-			Height:       chipTipHeight,
-			Focusable:    false,
-			Shadow:       true,
-			CornerRadius: int(RadiusTrack),
-			Content:      ui.View(safeView("chipTip", a.chipTipView)),
-		})
+		t.createMu.Lock()
 		t.mu.Lock()
-		t.win = win
+		win = t.win
+		stale := t.gen != gen || !t.shown || a.isQuitting.Load()
 		t.mu.Unlock()
+		if stale {
+			t.createMu.Unlock()
+			return
+		}
+		if win == nil || win.IsDestroyed() {
+			created := mygo.NewFlyout(mygo.FlyoutOptions{
+				Parent:       chipWin,
+				Anchor:       anchorRect,
+				Placement:    mygo.PlacementTop,
+				Gap:          chipTipGap,
+				Width:        width,
+				Height:       chipTipHeight,
+				Focusable:    false,
+				Shadow:       true,
+				CornerRadius: int(RadiusTrack),
+				Content:      ui.View(safeView("chipTip", a.chipTipView)),
+			})
+			t.mu.Lock()
+			if t.gen != gen || !t.shown || a.isQuitting.Load() || (t.win != nil && !t.win.IsDestroyed()) {
+				t.mu.Unlock()
+				t.createMu.Unlock()
+				if created != nil && !created.IsDestroyed() {
+					created.Close()
+				}
+				return
+			}
+			t.win = created
+			win = created
+			t.mu.Unlock()
+		} else {
+			win.SetSize(width, chipTipHeight)
+			win.SetAnchor(anchorRect)
+		}
+		t.createMu.Unlock()
 	} else {
 		win.SetSize(width, chipTipHeight)
 		win.SetAnchor(anchorRect)
@@ -849,6 +914,10 @@ func (a *app) onSelectionGesture(g selectionGesture) {
 	}
 
 	sel := a.captureForGesture(owner)
+	if g.Epoch != 0 && inputEpoch.Load() != g.Epoch {
+		log.Printf("fastDictionary: gesture dropped (superseded by user input during capture)")
+		return
+	}
 	if why := selectionTextProblem(sel.Text); why != "" {
 		log.Printf("fastDictionary: gesture produced no chip (%s): %s from %q (capture=%s)",
 			why, a.logText(sel.Text, 30), owner, cfg.SelectionCapture)
@@ -958,9 +1027,16 @@ func (a *app) selIconView(c *ui.Context) {
 	t := c.Theme()
 	c.Root().Background(ui.Transparent)
 
-	a.chipTip.mu.Lock()
-	a.chipTip.hits = a.chipTip.hits[:0]
-	a.chipTip.mu.Unlock()
+	var frameHits []chipHit
+	recordHit := func(btn ui.Element, label string) {
+		b := btn.Bounds()
+		if label == chipMoreLabel {
+			a.mu.Lock()
+			a.moreBtnRect = b
+			a.mu.Unlock()
+		}
+		frameHits = append(frameHits, chipHit{label: label, rect: b})
+	}
 
 	enabledActions := cfg.GetEnabledActions()
 	pillWidth := a.currentSelectionChipWidth()
@@ -970,18 +1046,18 @@ func (a *app) selIconView(c *ui.Context) {
 		Padding(chipPadV, chipPadH).Radius(11).
 		Background(chipSurface(t)).Border(1, chipBorderColor(t)).
 		Children(func() {
-			a.chipIconButton(c, t, iconTranslate, chipTonePrimary, "划词翻译（"+cfg.HotkeySelection+"）", func() {
+			recordHit(a.chipIconButton(c, t, iconTranslate, chipTonePrimary, "划词翻译（"+cfg.HotkeySelection+"）", func() {
 				a.actOnSelection(func(text string) { a.openPopupAction(modeTranslate, text) })
-			})
-			a.chipIconButton(c, t, iconCopy, chipToneInk, "复制选中文字", func() {
+			}), "划词翻译（"+cfg.HotkeySelection+"）")
+			recordHit(a.chipIconButton(c, t, iconCopy, chipToneInk, "复制选中文字", func() {
 				a.actOnSelection(func(text string) { a.copyToClipboard(text) })
-			})
-			a.chipIconButton(c, t, iconSpeak, chipToneInk, "朗读选中文字", func() {
+			}), "复制选中文字")
+			recordHit(a.chipIconButton(c, t, iconSpeak, chipToneInk, "朗读选中文字", func() {
 				text := a.selText()
 				if strings.TrimSpace(text) != "" {
 					a.speakSelection(text, false)
 				}
-			})
+			}), "朗读选中文字")
 			for _, action := range enabledActions {
 				act := action
 				icon, mode := iconSparkles, modeTranslate
@@ -991,27 +1067,31 @@ func (a *app) selIconView(c *ui.Context) {
 				case "default-improve-writing":
 					icon, mode = iconPolish, modeWriting
 				}
-				a.chipIconButton(c, t, icon, chipToneInk, act.Name, func() {
+				recordHit(a.chipIconButton(c, t, icon, chipToneInk, act.Name, func() {
 					a.actOnSelection(func(text string) {
 						a.openPopupAction(mode, text)
 						if mode == modeTranslate {
 							a.runAction(act.ID, text)
 						}
 					})
-				})
+				}), act.Name)
 			}
-			a.chipIconButton(c, t, iconScreenshot, chipToneInk, "截图翻译（"+cfg.HotkeyScreenshot+"）", func() {
+			recordHit(a.chipIconButton(c, t, iconScreenshot, chipToneInk, "截图翻译（"+cfg.HotkeyScreenshot+"）", func() {
 				a.hideSelIcon()
 				a.TriggerScreenshotOCR()
-			})
+			}), "截图翻译（"+cfg.HotkeyScreenshot+"）")
 			ui.Box(c).Width(1).Height(14).Background(chipBorderColor(t))
-			a.chipIconButton(c, t, iconMore, chipToneInk, chipMoreLabel, func() { a.toggleMoreFlyout() })
+			recordHit(a.chipIconButton(c, t, iconMore, chipToneInk, chipMoreLabel, func() { a.toggleMoreFlyout() }), chipMoreLabel)
 		})
+
+	a.chipTip.mu.Lock()
+	a.chipTip.hits = frameHits
+	a.chipTip.mu.Unlock()
 }
 
 var chipHoverMotion = ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}
 
-func (a *app) chipIconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tone chipTone, tip string, fn func()) {
+func (a *app) chipIconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tone chipTone, tip string, fn func()) ui.Element {
 	btn := ui.Button(c, "").Label(tip).
 		Size(chipButtonSize, chipButtonSize).Padding(0, 0).Radius(7).Center().
 		Cursor(ui.CursorPointer)
@@ -1027,7 +1107,6 @@ func (a *app) chipIconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tone chip
 	}
 	btn.Background(btn.AnimateColor("bg", wash, chipHoverMotion)).
 		Border(0, ui.Transparent).OnClick(fn)
-	a.recordChipHit(btn, tip)
 	btn.Children(func() {
 		iconEl := ui.Icon(c, icon).Size(chipIconSize, chipIconSize)
 		if btn.Pressed() {
@@ -1035,6 +1114,7 @@ func (a *app) chipIconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tone chip
 		}
 		iconEl.TextColor(iconEl.AnimateColor("fg", fg, chipHoverMotion))
 	})
+	return btn
 }
 
 func (a *app) speakSelection(text string, us bool) {
@@ -1076,13 +1156,15 @@ func (a *app) toggleMoreFlyout() {
 		a.moreFlyoutRect = ui.Rect{}
 	}
 	selWin := a.sel.win
+	selGen := a.sel.gen
+	selShown := a.sel.shown
 	chipX, chipY := a.sel.x, a.sel.y
 	a.mu.Unlock()
 	if existing != nil && !existing.IsDestroyed() {
 		existing.Close()
 		return
 	}
-	if selWin == nil || selWin.IsDestroyed() {
+	if !selShown || selWin == nil || selWin.IsDestroyed() {
 		return
 	}
 	a.hideChipTip()
@@ -1127,6 +1209,13 @@ func (a *app) toggleMoreFlyout() {
 		Content:       ui.View(safeView("more", a.moreFlyoutView)),
 	})
 	a.mu.Lock()
+	if !a.sel.shown || a.sel.gen != selGen || a.isQuitting.Load() || (a.moreFlyout != nil && !a.moreFlyout.IsDestroyed()) {
+		a.mu.Unlock()
+		if win != nil && !win.IsDestroyed() {
+			win.Close()
+		}
+		return
+	}
 	a.moreFlyout = win
 	a.moreFlyoutRect = ui.Rect{X: float32(mx), Y: float32(my), W: moreMenuWidth, H: moreMenuHeight}
 	a.moreFlyoutShown = true
@@ -1136,6 +1225,15 @@ func (a *app) toggleMoreFlyout() {
 	win.SetAlwaysOnTop(true)
 	win.ShowInactive()
 	mygo.RunOnMain(func() {
+		a.mu.Lock()
+		ok := a.moreFlyout == win && a.moreFlyoutShown && a.sel.shown && a.sel.gen == selGen
+		a.mu.Unlock()
+		if !ok {
+			if !win.IsDestroyed() {
+				win.Close()
+			}
+			return
+		}
 		hwnd := win.NativeHandle()
 		if hwnd == 0 {
 			return

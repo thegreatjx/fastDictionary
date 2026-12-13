@@ -7,13 +7,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 )
 
 var tencentClient = &http.Client{Timeout: 10 * time.Second, Transport: sharedAppTransport}
 
-const tencentDefaultURL = "https://transmart.qq.com/api/imt"
+const (
+	tencentDefaultURL   = magpieDefaultEndpoint
+	tencentDefaultModel = "txhy-translate/hy"
+)
 
 var tencentAPIURL = tencentDefaultURL
 
@@ -26,51 +30,88 @@ var tencentTargets = map[string]bool{
 }
 
 func tencentSupportsTarget(tag string) bool {
+	if runtime.GOOS == "android" {
+		return false
+	}
 	return tencentTargets[strings.TrimSpace(tag)]
 }
 
-func tencentLang(tag string) string {
-	t := strings.ToLower(strings.TrimSpace(tag))
-	switch t {
-	case "zh-hans", "zh-cn", "zh":
-		return "zh"
-	case "zh-hant", "zh-tw", "zh-hk":
-		return "zh-TW"
+func tencentRaceEnabled() bool {
+	if runtime.GOOS == "android" {
+		return false
 	}
-	return t
+	st := getActiveStore()
+	if st == nil {
+		return false
+	}
+	cfg := st.Get()
+	return cfg.AIEnabled && strings.EqualFold(strings.TrimSpace(cfg.AIProvider), "magpie")
 }
 
-type tencentResponse struct {
-	Header struct {
-		RetCode string `json:"ret_code"`
-	} `json:"header"`
-	AutoTranslation []string `json:"auto_translation"`
-	Message         string   `json:"message"`
-	SrcLang         string   `json:"src_lang"`
+func tencentTargetName(tag string) string {
+	switch strings.ToLower(strings.TrimSpace(tag)) {
+	case "zh-hans", "zh-cn", "zh":
+		return "Chinese"
+	case "zh-hant", "zh-tw", "zh-hk":
+		return "Traditional Chinese"
+	case "en":
+		return "English"
+	case "ja":
+		return "Japanese"
+	case "ko":
+		return "Korean"
+	case "fr":
+		return "French"
+	case "de":
+		return "German"
+	case "es":
+		return "Spanish"
+	case "pt":
+		return "Portuguese"
+	case "it":
+		return "Italian"
+	case "ru":
+		return "Russian"
+	case "tr":
+		return "Turkish"
+	case "th":
+		return "Thai"
+	case "vi":
+		return "Vietnamese"
+	case "ar":
+		return "Arabic"
+	default:
+		return strings.TrimSpace(tag)
+	}
+}
+
+type tencentChatResponse struct {
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
 }
 
 func tencentTranslate(ctx context.Context, text, from, to string) (msResult, error) {
 	if strings.TrimSpace(text) == "" {
 		return msResult{}, fmt.Errorf("腾讯: 缺少原文")
 	}
-	target := tencentLang(to)
+	target := tencentTargetName(to)
 	if target == "" {
 		return msResult{}, fmt.Errorf("腾讯: 缺少目标语言")
 	}
-	source := tencentLang(from)
-	if source == "" {
-		source = "auto"
-	}
 
 	body := map[string]any{
-		"header": map[string]any{
-			"fn":         "auto_translation",
-			"client_key": "browser-chrome-126.0.0-Windows_10",
+		"model":  tencentDefaultModel,
+		"stream": false,
+		"messages": []map[string]string{
+			{"role": "system", "content": fmt.Sprintf("Translate into %s. Output only the translation.", target)},
+			{"role": "user", "content": text},
 		},
-		"type":           "plain",
-		"model_category": "normal",
-		"source":         map[string]any{"lang": source, "text_list": []string{text}},
-		"target":         map[string]any{"lang": target},
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -81,7 +122,6 @@ func tencentTranslate(ctx context.Context, text, from, to string) (msResult, err
 	if err != nil {
 		return msResult{}, err
 	}
-	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := tencentClient.Do(req)
@@ -93,36 +133,33 @@ func tencentTranslate(ctx context.Context, text, from, to string) (msResult, err
 	if err != nil {
 		return msResult{}, err
 	}
+
+	var parsed tencentChatResponse
+	jsonErr := json.Unmarshal(raw, &parsed)
+
 	if resp.StatusCode != 200 {
+		if parsed.Error != nil && strings.TrimSpace(parsed.Error.Message) != "" {
+			return msResult{}, fmt.Errorf("腾讯: http %d: %s", resp.StatusCode, strings.TrimSpace(parsed.Error.Message))
+		}
 		return msResult{}, fmt.Errorf("腾讯: http %d", resp.StatusCode)
 	}
-
-	var parsed tencentResponse
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return msResult{}, fmt.Errorf("腾讯: bad json: %w", err)
+	if jsonErr != nil {
+		return msResult{}, fmt.Errorf("腾讯: bad json: %w", jsonErr)
 	}
-	if parsed.Header.RetCode != "succ" {
-		msg := parsed.Message
-		if msg == "" {
-			msg = parsed.Header.RetCode
-		}
-		return msResult{}, fmt.Errorf("腾讯: %s", msg)
+	if parsed.Error != nil && strings.TrimSpace(parsed.Error.Message) != "" {
+		return msResult{}, fmt.Errorf("腾讯: %s", strings.TrimSpace(parsed.Error.Message))
 	}
-	out := strings.TrimSpace(strings.Join(parsed.AutoTranslation, "\n"))
+	if len(parsed.Choices) == 0 {
+		return msResult{}, fmt.Errorf("腾讯: empty result")
+	}
+	out := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	if out == "" {
 		return msResult{}, fmt.Errorf("腾讯: empty result")
 	}
-	return msResult{Text: out, Detected: tencentDetected(parsed.SrcLang)}, nil
-}
 
-func tencentDetected(tag string) string {
-	switch strings.ToLower(strings.TrimSpace(tag)) {
-	case "":
-		return ""
-	case "zh":
-		return "zh-Hans"
-	case "zh-tw":
-		return "zh-Hant"
+	detected := strings.TrimSpace(from)
+	if detected == "" || strings.EqualFold(detected, "auto") {
+		detected = detectLocal(text)
 	}
-	return strings.ToLower(strings.TrimSpace(tag))
+	return msResult{Text: out, Detected: detected}, nil
 }

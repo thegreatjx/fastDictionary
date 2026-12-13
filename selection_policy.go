@@ -30,6 +30,7 @@ type selectionGesture struct {
 	Kind      gestureKind
 	PressedAt time.Time
 	LastKey   time.Time
+	Epoch     uint64
 }
 
 func typingSuppresses(g selectionGesture) bool {

@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -172,16 +174,30 @@ func replaceSelectionInWindow(hwnd uintptr, text string) bool {
 	captureCopyMu.Lock()
 	defer captureCopyMu.Unlock()
 
-	prevSnap := snapshotClipboard()
-	prevText := mygo.Clipboard.ReadText()
+	tx := beginClipboardTransaction()
+	defer tx.restore()
 
-	mygo.Clipboard.WriteText(text)
-	procSetForegroundWnd.Call(hwnd)
+	r, _, _ := procSetForegroundWnd.Call(hwnd)
+	if r == 0 {
+		tx.cancel()
+		return false
+	}
 	time.Sleep(45 * time.Millisecond)
-	copyWaitModifiers(250 * time.Millisecond)
+	if foregroundWindow() != hwnd {
+		tx.cancel()
+		return false
+	}
+	if !copyWaitModifiers(250 * time.Millisecond) {
+		tx.cancel()
+		return false
+	}
+	mygo.Clipboard.WriteText(text)
+	seqAfterWrite := clipboardSequenceNumber()
 	sendCtrlV()
 	time.Sleep(160 * time.Millisecond)
-	restoreClipboard(prevSnap, prevText)
+	if clipboardSequenceNumber() != seqAfterWrite {
+		tx.cancel()
+	}
 	return true
 }
 
@@ -245,6 +261,9 @@ func captureByCopy() string {
 		log.Printf("fastDictionary: copy capture refused for foreground=%q", fg)
 		return ""
 	}
+	if isOwnProcess(foregroundWindow()) {
+		return ""
+	}
 	// 快捷键触发时修饰键仍按住，必须等释放后再取选区。
 	if !copyWaitModifiers(modifierReleaseTimeout) {
 		log.Printf("fastDictionary: copy capture aborted: modifier key still held")
@@ -259,14 +278,17 @@ func captureByCopy() string {
 
 	deadline := time.Now().Add(clipboardPollTimeout)
 	var got string
+	var seqAfter uint32
 	changed := false
 	interval := 3 * time.Millisecond
 	for time.Now().Before(deadline) {
 		time.Sleep(interval)
-		if clipboardSequenceNumber() != seqBefore {
+		if curSeq := clipboardSequenceNumber(); curSeq != seqBefore {
 			changed = true
+			seqAfter = curSeq
 			if t := mygo.Clipboard.ReadText(); t != "" {
 				got = t
+				seqAfter = clipboardSequenceNumber()
 				break
 			}
 		}
@@ -277,9 +299,11 @@ func captureByCopy() string {
 			}
 		}
 	}
-	if !changed {
+	if !changed || (seqAfter != 0 && clipboardSequenceNumber() != seqAfter) {
 		tx.cancel()
-		return ""
+		if !changed {
+			return ""
+		}
 	}
 
 	return strings.TrimSpace(got)
@@ -287,15 +311,23 @@ func captureByCopy() string {
 
 func (a *app) CaptureSelection() selection {
 	tryUIA, allowCopy := parseCaptureStrategy(a.store.Get().SelectionCapture).capturePlan()
+	fg := copyForegroundApp()
+	copyTried := false
+	if allowCopy && preferCopyCapture(fg) && !neverSimulateCopy(fg) {
+		copyTried = true
+		if txt := captureByCopy(); txt != "" {
+			return selection{Text: txt}
+		}
+	}
 	if tryUIA {
 		if s := captureUIA(); s.Text != "" {
 			return s
 		}
 	}
-	if !allowCopy {
+	if !allowCopy || copyTried {
 		return selection{}
 	}
-	if fg := copyForegroundApp(); neverSimulateCopy(fg) {
+	if neverSimulateCopy(fg) {
 		log.Printf("fastDictionary: capture path=uia-empty foreground=%q fallback=refused", fg)
 		return selection{}
 	}
@@ -355,19 +387,53 @@ func neverSimulateCopy(owner string) bool {
 	return appsWhereDragIsNotSelection[name]
 }
 
+var appsPreferCopyOverUIA = map[string]bool{
+	"chrome.exe":      true,
+	"msedge.exe":      true,
+	"brave.exe":       true,
+	"vivaldi.exe":     true,
+	"opera.exe":       true,
+	"arc.exe":         true,
+	"firefox.exe":     true,
+	"zen.exe":         true,
+	"waterfox.exe":    true,
+	"librewolf.exe":   true,
+	"360chrome.exe":   true,
+	"360chromex.exe":  true,
+	"qqbrowser.exe":   true,
+	"quark.exe":       true,
+	"centbrowser.exe": true,
+}
+
+func preferCopyCapture(owner string) bool {
+	name := strings.ToLower(strings.TrimSpace(owner))
+	if name == "" {
+		return false
+	}
+	return appsPreferCopyOverUIA[name]
+}
+
 func (a *app) captureForGesture(owner string) selection {
 	if a.captureSelection != nil {
 		return a.captureSelection()
 	}
 	strategy := parseCaptureStrategy(a.store.Get().SelectionCapture)
 	tryUIA, allowCopy := strategy.capturePlan()
+	copyTried := false
+	if allowCopy && preferCopyCapture(owner) && !neverSimulateCopy(owner) {
+		copyTried = true
+		if txt := captureByCopy(); txt != "" {
+			log.Printf("fastDictionary: capture path=copy-browser owner=%q got=%d chars", owner, len(txt))
+			return selection{Text: txt}
+		}
+	}
 	if tryUIA {
 		if s := captureUIA(); s.Text != "" {
 			log.Printf("fastDictionary: capture path=uia owner=%q bounds=%v", owner, s.Bounds)
 			return s
 		}
 	}
-	if !allowCopy {
+	if !allowCopy || copyTried {
 		log.Printf("fastDictionary: capture path=uia-empty owner=%q mode=%s", owner, strategy)
 		return selection{}
 	}

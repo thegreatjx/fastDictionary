@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -8,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/egoist/mygo"
@@ -28,8 +33,10 @@ var (
 	procReleaseDC              = user32.NewProc("ReleaseDC")
 	procGetDesktopWindow       = user32.NewProc("GetDesktopWindow")
 	procOpenInputDesktop       = user32.NewProc("OpenInputDesktop")
+	procGetThreadDesktop       = user32.NewProc("GetThreadDesktop")
 	procSetThreadDesktop       = user32.NewProc("SetThreadDesktop")
 	procCloseDesktop           = user32.NewProc("CloseDesktop")
+	procPostMessageW           = user32.NewProc("PostMessageW")
 	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
 	procCreateCompatibleDC     = gdi32Dll.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap = gdi32Dll.NewProc("CreateCompatibleBitmap")
@@ -113,10 +120,30 @@ func captureScreenArea(x, y, w, h int32) (*image.RGBA, error) {
 	if w <= 0 || h <= 0 {
 		return nil, fmt.Errorf("invalid capture size %dx%d", w, h)
 	}
+	runtime.LockOSThread()
+	restored := true
+	defer func() {
+		if restored {
+			runtime.UnlockOSThread()
+		}
+	}()
+
+	origDesk, _, _ := procGetThreadDesktop.Call(currentThreadID())
 	hInputDesk, _, _ := procOpenInputDesktop.Call(0, 0, 0x01FF)
 	if hInputDesk != 0 {
-		procSetThreadDesktop.Call(hInputDesk)
-		defer procCloseDesktop.Call(hInputDesk)
+		if r, _, _ := procSetThreadDesktop.Call(hInputDesk); r != 0 {
+			restored = false
+			defer func() {
+				if origDesk != 0 {
+					if ok, _, _ := procSetThreadDesktop.Call(origDesk); ok != 0 {
+						restored = true
+					}
+				}
+				procCloseDesktop.Call(hInputDesk)
+			}()
+		} else {
+			procCloseDesktop.Call(hInputDesk)
+		}
 	}
 
 	hwndDesk, _, _ := procGetDesktopWindow.Call()
@@ -182,6 +209,7 @@ func captureScreenArea(x, y, w, h int32) (*image.RGBA, error) {
 }
 
 type snipSession struct {
+	hwnd           uintptr
 	vx, vy, vw, vh int32
 	hdcMem         uintptr
 	hbm            uintptr
@@ -291,11 +319,13 @@ func normalizeSnipRect(vx, vy, vw, vh, startX, startY, curX, curY int32) (winRec
 	}, true
 }
 
-func writeSnipPNGAtomically(cacheDir string, img image.Image) (string, error) {
+var snipFileSeq atomic.Uint64
+
+func writeSnipPNGNamed(cacheDir, outName string, img image.Image) (string, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return "", err
 	}
-	outPath := filepath.Join(cacheDir, "snip.png")
+	outPath := filepath.Join(cacheDir, outName)
 	f, err := os.CreateTemp(cacheDir, "snip-*.png.tmp")
 	if err != nil {
 		return "", err
@@ -316,6 +346,50 @@ func writeSnipPNGAtomically(cacheDir string, img image.Image) (string, error) {
 		return "", err
 	}
 	return outPath, nil
+}
+
+func writeSnipPNGAtomically(cacheDir string, img image.Image) (string, error) {
+	return writeSnipPNGNamed(cacheDir, "snip.png", img)
+}
+
+func writeUniqueSnipPNG(cacheDir string, img image.Image) (string, error) {
+	outName := fmt.Sprintf("snip-%d-%d.png", time.Now().UnixNano(), snipFileSeq.Add(1))
+	outPath, err := writeSnipPNGNamed(cacheDir, outName, img)
+	if err != nil {
+		return "", err
+	}
+	pruneOldSnipFiles(cacheDir, outName)
+	return outPath, nil
+}
+
+func pruneOldSnipFiles(cacheDir, keepName string) {
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-10 * time.Minute)
+	for _, e := range entries {
+		name := e.Name()
+		if name == keepName || !strings.HasPrefix(name, "snip-") || !strings.HasSuffix(name, ".png") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(cacheDir, name))
+		}
+	}
+}
+
+func closeActiveSnipOverlay() {
+	snipMu.Lock()
+	var hwnd uintptr
+	if currentSnip != nil {
+		hwnd = currentSnip.hwnd
+	}
+	snipMu.Unlock()
+	if hwnd != 0 {
+		const wmClose = 0x0010
+		procPostMessageW.Call(hwnd, wmClose, 0, 0)
+	}
 }
 
 func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
@@ -385,51 +459,53 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	case 0x000F:
 		var ps paintStruct
 		hdc, _, _ := procBeginPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
-		if hdc != 0 && s != nil {
-			const srccopy = 0x00CC0020
-			target := hdc
-			if s.hdcBuf != 0 {
-				target = s.hdcBuf
-			}
-			procBitBlt.Call(target, 0, 0, uintptr(s.vw), uintptr(s.vh), s.hdcMem, 0, 0, srccopy)
-
-			blendDim := func(x, y, w, h int32, alpha byte) {
-				if s.hdcDark == 0 || w <= 0 || h <= 0 {
-					return
+		if hdc != 0 {
+			defer procEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+			if s != nil {
+				const srccopy = 0x00CC0020
+				target := hdc
+				if s.hdcBuf != 0 {
+					target = s.hdcBuf
 				}
-				blendVal := uint32(0) | (uint32(alpha) << 16)
-				procAlphaBlend.Call(
-					target, uintptr(x), uintptr(y), uintptr(w), uintptr(h),
-					s.hdcDark, 0, 0, 1, 1,
-					uintptr(blendVal),
-				)
+				procBitBlt.Call(target, 0, 0, uintptr(s.vw), uintptr(s.vh), s.hdcMem, 0, 0, srccopy)
+
+				blendDim := func(x, y, w, h int32, alpha byte) {
+					if s.hdcDark == 0 || w <= 0 || h <= 0 {
+						return
+					}
+					blendVal := uint32(0) | (uint32(alpha) << 16)
+					procAlphaBlend.Call(
+						target, uintptr(x), uintptr(y), uintptr(w), uintptr(h),
+						s.hdcDark, 0, 0, 1, 1,
+						uintptr(blendVal),
+					)
+				}
+
+				if s.selecting {
+					x1 := minI32(s.startX, s.curX)
+					x2 := maxI32(s.startX, s.curX)
+					y1 := minI32(s.startY, s.curY)
+					y2 := maxI32(s.startY, s.curY)
+
+					blendDim(0, 0, s.vw, y1, snipMaskAlpha)
+					blendDim(0, y2, s.vw, s.vh-y2, snipMaskAlpha)
+					blendDim(0, y1, x1, y2-y1, snipMaskAlpha)
+					blendDim(x2, y1, s.vw-x2, y2-y1, snipMaskAlpha)
+
+					blueBrush, _, _ := procCreateSolidBrush.Call(0x00EB6325)
+					rSel := winRect{x1, y1, x2, y2}
+					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSel)), blueBrush)
+					rSelInner := winRect{x1 + 1, y1 + 1, x2 - 1, y2 - 1}
+					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSelInner)), blueBrush)
+					procDeleteObject.Call(blueBrush)
+				} else {
+					blendDim(0, 0, s.vw, s.vh, snipMaskAlpha)
+				}
+
+				if target != hdc {
+					procBitBlt.Call(hdc, 0, 0, uintptr(s.vw), uintptr(s.vh), target, 0, 0, srccopy)
+				}
 			}
-
-			if s.selecting {
-				x1 := minI32(s.startX, s.curX)
-				x2 := maxI32(s.startX, s.curX)
-				y1 := minI32(s.startY, s.curY)
-				y2 := maxI32(s.startY, s.curY)
-
-				blendDim(0, 0, s.vw, y1, snipMaskAlpha)
-				blendDim(0, y2, s.vw, s.vh-y2, snipMaskAlpha)
-				blendDim(0, y1, x1, y2-y1, snipMaskAlpha)
-				blendDim(x2, y1, s.vw-x2, y2-y1, snipMaskAlpha)
-
-				blueBrush, _, _ := procCreateSolidBrush.Call(0x00EB6325)
-				rSel := winRect{x1, y1, x2, y2}
-				procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSel)), blueBrush)
-				rSelInner := winRect{x1 + 1, y1 + 1, x2 - 1, y2 - 1}
-				procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSelInner)), blueBrush)
-				procDeleteObject.Call(blueBrush)
-			} else {
-				blendDim(0, 0, s.vw, s.vh, snipMaskAlpha)
-			}
-
-			if target != hdc {
-				procBitBlt.Call(hdc, 0, 0, uintptr(s.vw), uintptr(s.vh), target, 0, 0, srccopy)
-			}
-			procEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 			return 0
 		}
 
@@ -453,15 +529,50 @@ func snipCacheDir() (string, error) {
 }
 
 func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError func(err error)) {
+	session := &snipSession{
+		onSuccess: onSuccess,
+		onError:   onError,
+	}
+	snipMu.Lock()
+	if !beginSnipSessionLocked(session) {
+		snipMu.Unlock()
+		log.Println("fastDictionary: a screen snip is already in progress")
+		return
+	}
+	snipMu.Unlock()
+
 	go func() {
 		defer recoverLog("snip.go:StartNativeSnip")
-		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
+		defer func() {
+			snipMu.Lock()
+			endSnipSessionLocked(session)
+			snipMu.Unlock()
+		}()
 
+		runtime.LockOSThread()
+		restored := true
+		defer func() {
+			if restored {
+				runtime.UnlockOSThread()
+			}
+		}()
+
+		origDesk, _, _ := procGetThreadDesktop.Call(currentThreadID())
 		hInputDesk, _, _ := procOpenInputDesktop.Call(0, 0, 0x01FF)
 		if hInputDesk != 0 {
-			procSetThreadDesktop.Call(hInputDesk)
-			defer procCloseDesktop.Call(hInputDesk)
+			if r, _, _ := procSetThreadDesktop.Call(hInputDesk); r != 0 {
+				restored = false
+				defer func() {
+					if origDesk != 0 {
+						if ok, _, _ := procSetThreadDesktop.Call(origDesk); ok != 0 {
+							restored = true
+						}
+					}
+					procCloseDesktop.Call(hInputDesk)
+				}()
+			} else {
+				procCloseDesktop.Call(hInputDesk)
+			}
 		}
 
 		registerSnipClass()
@@ -563,36 +674,21 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 			hdcBuf, hbmBuf = 0, 0
 		}
 
-		session := &snipSession{
-			vx:         int32(vx),
-			vy:         int32(vy),
-			vw:         int32(vw),
-			vh:         int32(vh),
-			hdcMem:     hdcMem,
-			hbm:        hbm,
-			oldBmp:     oldBmp,
-			hdcDark:    hdcDark,
-			hbmDark:    hbmDark,
-			hdcBuf:     hdcBuf,
-			hbmBuf:     hbmBuf,
-			oldBufBmp:  oldBufBmp,
-			oldDarkBmp: oldDarkBmp,
-			onSuccess:  onSuccess,
-			onError:    onError,
-		}
-
 		snipMu.Lock()
-		if !beginSnipSessionLocked(session) {
-			snipMu.Unlock()
-			log.Println("fastDictionary: a screen snip is already in progress")
-			return
-		}
+		session.vx = int32(vx)
+		session.vy = int32(vy)
+		session.vw = int32(vw)
+		session.vh = int32(vh)
+		session.hdcMem = hdcMem
+		session.hbm = hbm
+		session.oldBmp = oldBmp
+		session.hdcDark = hdcDark
+		session.hbmDark = hbmDark
+		session.hdcBuf = hdcBuf
+		session.hbmBuf = hbmBuf
+		session.oldBufBmp = oldBufBmp
+		session.oldDarkBmp = oldDarkBmp
 		snipMu.Unlock()
-		defer func() {
-			snipMu.Lock()
-			endSnipSessionLocked(session)
-			snipMu.Unlock()
-		}()
 
 		className, _ := syscall.UTF16PtrFromString("FastDictSnipOverlay")
 		const (
@@ -617,6 +713,10 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 			return
 		}
 
+		snipMu.Lock()
+		session.hwnd = hwnd
+		snipMu.Unlock()
+
 		procShowWindow.Call(hwnd, 5)
 		procUpdateWindow.Call(hwnd)
 
@@ -631,8 +731,8 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 		}
 
 		snipMu.Lock()
-		s := currentSnip
-		currentSnip = nil
+		session.hwnd = 0
+		s := session
 		snipMu.Unlock()
 
 		if s != nil && s.cropDone {
@@ -705,7 +805,7 @@ func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError f
 				reportErr(dirErr)
 				return
 			}
-			outPath, saveErr := writeSnipPNGAtomically(cacheDir, cropImg)
+			outPath, saveErr := writeUniqueSnipPNG(cacheDir, cropImg)
 			if saveErr != nil {
 				log.Printf("fastDictionary: snip save: %v", saveErr)
 				reportErr(saveErr)

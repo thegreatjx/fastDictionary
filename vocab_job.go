@@ -15,9 +15,10 @@ func (a *app) tryBeginVocabJob() bool {
 		vocabJobMu.Unlock()
 		a.mu.Lock()
 		a.actionSavedMsg = "有生词任务正在进行，请稍候…"
+		win := a.cfgWin
 		a.mu.Unlock()
-		if a.cfgWin != nil {
-			a.cfgWin.Update(func() {})
+		if win != nil {
+			win.Update(func() {})
 		}
 		return false
 	}

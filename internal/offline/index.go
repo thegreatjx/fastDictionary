@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
+	"time"
 )
 
 const (
@@ -28,6 +31,22 @@ type flatIndex struct {
 	blob       []byte
 	entryCount int
 	lemmaCount int
+	unmap      func() error
+}
+
+func (idx *flatIndex) close() error {
+	if idx == nil || idx.unmap == nil {
+		return nil
+	}
+	fn := idx.unmap
+	idx.unmap = nil
+	idx.data = nil
+	idx.entries = nil
+	idx.lemmas = nil
+	idx.blob = nil
+	idx.entryCount = 0
+	idx.lemmaCount = 0
+	return fn()
 }
 
 func parseFlatIndex(data []byte, wantSize, wantMod int64, checkMeta bool) (*flatIndex, bool) {
@@ -46,12 +65,16 @@ func parseFlatIndex(data []byte, wantSize, wantMod int64, checkMeta bool) (*flat
 			return nil, false
 		}
 	}
-	entryCount := int(binary.LittleEndian.Uint32(data[24:28]))
-	lemmaCount := int(binary.LittleEndian.Uint32(data[28:32]))
+	entryCountU := uint64(binary.LittleEndian.Uint32(data[24:28]))
+	lemmaCountU := uint64(binary.LittleEndian.Uint32(data[28:32]))
 	blobOffset := binary.LittleEndian.Uint64(data[32:40])
-	entriesEnd := uint64(fdixHeaderSize) + uint64(entryCount)*entrySlotSize
-	lemmasEnd := entriesEnd + uint64(lemmaCount)*lemmaSlotSize
-	if entryCount <= 0 || lemmasEnd != blobOffset || blobOffset > uint64(len(data)) {
+	maxCount := uint64(math.MaxInt) / entrySlotSize
+	if entryCountU == 0 || entryCountU > maxCount || lemmaCountU > maxCount {
+		return nil, false
+	}
+	entriesEnd := uint64(fdixHeaderSize) + entryCountU*entrySlotSize
+	lemmasEnd := entriesEnd + lemmaCountU*lemmaSlotSize
+	if entriesEnd < uint64(fdixHeaderSize) || lemmasEnd < entriesEnd || lemmasEnd != blobOffset || blobOffset > uint64(len(data)) {
 		return nil, false
 	}
 	return &flatIndex{
@@ -59,38 +82,65 @@ func parseFlatIndex(data []byte, wantSize, wantMod int64, checkMeta bool) (*flat
 		entries:    data[fdixHeaderSize:entriesEnd],
 		lemmas:     data[entriesEnd:lemmasEnd],
 		blob:       data[blobOffset:],
-		entryCount: entryCount,
-		lemmaCount: lemmaCount,
+		entryCount: int(entryCountU),
+		lemmaCount: int(lemmaCountU),
 	}, true
 }
 
 func loadFlatIndexFile(path string, srcSize, srcMod int64) (*flatIndex, bool) {
-	data, err := os.ReadFile(path)
+	data, unmap, err := readFlatIndexBytes(path)
 	if err != nil {
 		return nil, false
 	}
-	return parseFlatIndex(data, srcSize, srcMod, true)
+	idx, ok := parseFlatIndex(data, srcSize, srcMod, true)
+	if !ok {
+		if unmap != nil {
+			_ = unmap()
+		}
+		return nil, false
+	}
+	idx.unmap = unmap
+	return idx, true
 }
 
-func writeFlatIndexFile(path string, data []byte) {
+func writeFlatIndexFile(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
 	if err != nil {
-		return
+		return err
 	}
 	tmp := f.Name()
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
-		return
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmp)
-		return
+		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	var lastErr error
+	attempts := 1
+	if runtime.GOOS == "windows" {
+		attempts = 3
 	}
+	for i := 0; i < attempts; i++ {
+		if err := os.Rename(tmp, path); err == nil {
+			return nil
+		} else {
+			lastErr = err
+			if i+1 < attempts {
+				time.Sleep(time.Duration(i+1) * 20 * time.Millisecond)
+			}
+		}
+	}
+	_ = os.Remove(tmp)
+	return lastErr
 }
 
 func (idx *flatIndex) entryKey(i int) []byte {

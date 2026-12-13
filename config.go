@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 )
@@ -876,11 +877,20 @@ func ensureDefaultActions(cfg *Config) bool {
 	return dropped
 }
 
-var activeStore *store
+var activeStore atomic.Pointer[store]
+
+func getActiveStore() *store {
+	return activeStore.Load()
+}
+
+func setActiveStore(s *store) *store {
+	return activeStore.Swap(s)
+}
 
 func GetConfigVolume() int {
-	if activeStore == nil {
+	st := getActiveStore()
+	if st == nil {
 		return 80
 	}
-	return activeStore.Get().AudioVolume
+	return st.Get().AudioVolume
 }

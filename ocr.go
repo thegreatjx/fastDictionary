@@ -415,16 +415,30 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 		})
 	}
 	if ocrShowEditor(s) {
+		if a.ocrTextSynced != s.ocrText {
+			a.ocrTextDraft = s.ocrText
+			a.ocrTextSynced = s.ocrText
+		}
 		ui.Text(c, "识别原文 · 可直接修正（回车翻译 · Shift+回车换行）").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
-		ui.TextArea(c, &a.ocrText).Height(72).FillWidth().
+		ta := ui.TextArea(c, &a.ocrTextDraft).Height(72).FillWidth().
 			Placeholder("识别结果会出现在这里，也可直接输入文字 · 回车快速翻译 · Shift+回车换行").
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
+					a.ocrTextSynced = a.ocrTextDraft
+					a.mu.Lock()
+					a.ocrText = a.ocrTextDraft
+					a.mu.Unlock()
 					a.translateEditedScreenshot()
 					return true
 				}
 				return false
 			})
+		if ta.Changed() {
+			a.ocrTextSynced = a.ocrTextDraft
+			a.mu.Lock()
+			a.ocrText = a.ocrTextDraft
+			a.mu.Unlock()
+		}
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
 			if PrimaryButton(c, t, "翻译修正后的原文").Height(HeightCompact).Clicked() {
 				a.translateEditedScreenshot()

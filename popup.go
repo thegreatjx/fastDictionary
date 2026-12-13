@@ -178,6 +178,8 @@ type app struct {
 	contextSenseCancel   context.CancelFunc
 	translateGen         requestToken
 	inputText            string
+	inputTextDraft       string
+	inputTextSynced      string
 	inputTargetMode      popupMode
 	pinned               bool
 	screenshotPinned     bool
@@ -214,6 +216,8 @@ type app struct {
 	// 截图与 OCR 状态
 	isScreenshotMode bool
 	ocrText          string
+	ocrTextDraft     string
+	ocrTextSynced    string
 	ocrPath          string
 	ocrCrop          winRect
 	ocrBusy          bool
@@ -398,10 +402,14 @@ func (a *app) openPopup(m popupMode) {
 			if notice == "" {
 				notice = "没取到选中的文字（" + app + "）。可以直接在下面输入，或在设置里把「取词方式」改成「模拟复制」。"
 			}
+			a.openPopupWithText(modeInput, "")
 			a.mu.Lock()
 			a.notice = notice
+			win := a.win
 			a.mu.Unlock()
-			a.openPopupWithText(modeInput, "")
+			if win != nil {
+				win.Update(func() {})
+			}
 			return
 		}
 		log.Printf("fastDictionary: selection %s from %q", a.logText(sel.Text, 40), app)
@@ -575,15 +583,15 @@ func (a *app) openPopupAction(m popupMode, text string) {
 	}
 
 	x, y, anchoredAbove := a.calcPopupPlacement(pt, int(w), initH)
+
+	nb := GetNotebookStore()
+	a.mu.Lock()
 	a.popupX = x
 	a.popupY = y
 	a.popupW = int(w)
 	a.popupH = initH
 	a.popupAnchoredAbove = anchoredAbove
 	a.popupAnchorBottom = y + initH
-
-	nb := GetNotebookStore()
-	a.mu.Lock()
 	if extHWND != 0 {
 		a.sourceHWND = extHWND
 	}
@@ -661,15 +669,15 @@ func (a *app) openPopupWithText(m popupMode, text string) {
 	}
 
 	x, y, anchoredAbove := a.calcPopupPlacement(pt, int(w), initH)
+
+	nb := GetNotebookStore()
+	a.mu.Lock()
 	a.popupX = x
 	a.popupY = y
 	a.popupW = int(w)
 	a.popupH = initH
 	a.popupAnchoredAbove = anchoredAbove
 	a.popupAnchorBottom = y + initH
-
-	nb := GetNotebookStore()
-	a.mu.Lock()
 	if extHWND != 0 {
 		a.sourceHWND = extHWND
 	}

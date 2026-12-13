@@ -99,13 +99,19 @@ func inLangMore(tag string) bool {
 }
 
 func (a *app) settingsRefresh() {
-	if a.cfgWin != nil && !a.cfgWin.IsDestroyed() {
-		a.cfgWin.Update(func() {})
+	a.mu.Lock()
+	win := a.cfgWin
+	a.mu.Unlock()
+	if win != nil && !win.IsDestroyed() {
+		win.Update(func() {})
 	}
 }
 
 func (a *app) refreshThemeWindows() {
-	for _, w := range []*mygo.Window{a.win, a.cfgWin} {
+	a.mu.Lock()
+	win, cfgWin := a.win, a.cfgWin
+	a.mu.Unlock()
+	for _, w := range []*mygo.Window{win, cfgWin} {
 		if w != nil && !w.IsDestroyed() {
 			w.Update(func() {})
 		}
@@ -796,17 +802,25 @@ func (a *app) showMainWindow(page string) {
 		a.mainWinVisible = false
 		win.Hide()
 	})
+	a.mu.Lock()
 	a.cfgWin = win
 	a.mainWinVisible = true
+	a.mu.Unlock()
 	win.Show()
 	win.Focus()
 }
 
 func (a *app) toggleMainWindow() {
-	if a.cfgWin != nil && !a.cfgWin.IsDestroyed() && a.mainWinVisible {
-		a.saveMainWindowBounds(a.cfgWin)
+	a.mu.Lock()
+	cfgWin := a.cfgWin
+	visible := a.mainWinVisible
+	a.mu.Unlock()
+	if cfgWin != nil && !cfgWin.IsDestroyed() && visible {
+		a.saveMainWindowBounds(cfgWin)
+		a.mu.Lock()
 		a.mainWinVisible = false
-		a.cfgWin.Hide()
+		a.mu.Unlock()
+		cfgWin.Hide()
 		return
 	}
 	a.showMainWindow("split_translate")

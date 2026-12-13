@@ -23,6 +23,7 @@ type homeState struct {
 	gdict    *DictResult
 
 	gen              requestToken
+	transCancel      context.CancelFunc
 	aiGen            requestToken
 	aiCancel         context.CancelFunc
 	aiBusy           bool
@@ -51,6 +52,7 @@ type homeState struct {
 	transSaved    bool
 
 	recent            []string
+	recentVer         uint64
 	dictQuery         string
 	dictListTab       string
 	dictSection       string
@@ -58,6 +60,13 @@ type homeState struct {
 	dictListScroll    ui.ScrollState
 	dictDetailScroll  ui.ScrollState
 	splitResultScroll ui.ScrollState
+}
+
+func (h *homeState) cancelTranslateLocked() {
+	if h.transCancel != nil {
+		h.transCancel()
+		h.transCancel = nil
+	}
 }
 
 func (h *homeState) cancelRefineLocked() {
@@ -260,7 +269,7 @@ func renderHomePhonePill(c *ui.Context, at AppTheme, tag, phone string, onSpeak 
 	b.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			if tag != "" {
-				ui.Text(c, tag).Font(fontMono).FontSize(9.5).FontWeight(700).TextColor(at.TextSec).SingleLine()
+				ui.Text(c, tag).Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(at.TextSec).SingleLine()
 			}
 			ui.Text(c, "/"+strings.Trim(phone, "/")+"/").Font(fontIPA).FontSize(FontIPASize).TextColor(at.TextMuted).SingleLine()
 			ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.TextSec)
@@ -273,14 +282,12 @@ func renderHomePhonePill(c *ui.Context, at AppTheme, tag, phone string, onSpeak 
 
 func (a *app) renderHomeGrammarTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config, h homeState) {
 	if prob := cfg.AISetupProblem(); prob != "" {
-		SurfaceCard(c, t).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, "长难句拆解需要配置 AI 服务（"+prob+"）").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Grow(1)
-				if PrimaryButton(c, t, "前往配置").Clicked() {
-					a.page = "ai"
-					a.settingsRefresh()
-				}
-			})
+		ui.Row(c).FillWidth().Padding(Space3, 0).AlignItems(ui.Center).Gap(Space2).Children(func() {
+			ui.Text(c, "长难句拆解需要配置 AI 服务（"+prob+"）").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Grow(1)
+			if PrimaryButton(c, t, "前往配置").Clicked() {
+				a.page = "ai"
+				a.settingsRefresh()
+			}
 		})
 		return
 	}
@@ -326,39 +333,31 @@ func (a *app) renderHomeGrammarTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 		return
 	}
 	if h.aiBusy && (h.aiBusyTab == "" || h.aiBusyTab == "grammar") {
-		SurfaceCard(c, t).Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
-				ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
-				ui.Text(c, "正在拆解长难句…").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec)
-			})
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
+			ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
+			ui.Text(c, "正在拆解长难句…").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec)
 		})
 		return
 	}
 	if h.aiText != "" && !looksLikeStructuredPayload(h.aiText) {
-		SurfaceCard(c, t).Children(func() {
-			renderAiMarkdown(c, h.aiText, false)
-		})
+		renderAiMarkdown(c, h.aiText, false)
 		return
 	}
-	SurfaceCard(c, t).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
-			ui.Text(c, "还没有拆解结果，点「重新生成」再跑一次。").
-				Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
-		})
+	ui.Row(c).FillWidth().Padding(Space3, 0).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
+		ui.Text(c, "还没有拆解结果，点「重新生成」再跑一次。").
+			Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
 	})
 }
 
 func (a *app) renderHomeWritingTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config, h homeState) {
 	if prob := cfg.AISetupProblem(); prob != "" {
-		SurfaceCard(c, t).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, "写作批改需要配置 AI 服务（"+prob+"）").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Grow(1)
-				if PrimaryButton(c, t, "前往配置").Clicked() {
-					a.page = "ai"
-					a.settingsRefresh()
-				}
-			})
+		ui.Row(c).FillWidth().Padding(Space3, 0).AlignItems(ui.Center).Gap(Space2).Children(func() {
+			ui.Text(c, "写作批改需要配置 AI 服务（"+prob+"）").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Grow(1)
+			if PrimaryButton(c, t, "前往配置").Clicked() {
+				a.page = "ai"
+				a.settingsRefresh()
+			}
 		})
 		return
 	}
@@ -375,43 +374,40 @@ func (a *app) renderHomeWritingTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 		return
 	}
 	if h.aiBusy && (h.aiBusyTab == "" || h.aiBusyTab == "writing") {
-		SurfaceCard(c, t).Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
-				ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
-				ui.Text(c, "正在批改与润色…").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec)
-			})
+		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space6, 0).Children(func() {
+			ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
+			ui.Text(c, "正在批改与润色…").Font(fontUI).FontSize(FontControl).TextColor(at.TextSec)
 		})
 		return
 	}
 	if h.aiText != "" && !looksLikeStructuredPayload(h.aiText) {
-		SurfaceCard(c, t).Children(func() {
-			renderAiMarkdown(c, h.aiText, false)
-		})
+		renderAiMarkdown(c, h.aiText, false)
 		return
 	}
-	SurfaceCard(c, t).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
-			ui.Text(c, "还没有批改结果，点「重新生成」再跑一次。").
-				Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
-		})
+	ui.Row(c).FillWidth().Padding(Space3, 0).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		ui.Icon(c, iconSearch).Size(IconSize, IconSize).TextColor(at.TextMuted)
+		ui.Text(c, "还没有批改结果，点「重新生成」再跑一次。").
+			Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
 	})
 }
 
 func (a *app) homeClear() {
 	a.mu.Lock()
+	a.home.cancelTranslateLocked()
 	if a.home.aiCancel != nil {
 		a.home.aiCancel()
 	}
 	a.home.cancelRefineLocked()
+	a.home.cancelWordDetailLocked()
 	a.home.gen++
 	a.home.aiGen++
 	recent := a.home.recent
+	recentVer := a.home.recentVer
 	tab := a.home.tab
 	if tab == "" {
 		tab = "translate"
 	}
-	a.home = homeState{tab: tab, recent: recent}
+	a.home = homeState{tab: tab, recent: recent, recentVer: recentVer}
 	a.mu.Unlock()
 	a.settingsRefresh()
 }
@@ -444,6 +440,7 @@ func (a *app) homeSubmit(raw string) {
 		}
 	}
 	a.home.recent = nextRecent
+	a.home.recentVer++
 	tab := a.home.tab
 	a.mu.Unlock()
 
@@ -501,6 +498,7 @@ func (a *app) homeTranslate(text string, fresh bool) {
 	qc := a.ensureCache()
 
 	a.mu.Lock()
+	a.home.cancelTranslateLocked()
 	a.home.gen++
 	gen := a.home.gen
 	a.home.cancelRefineLocked()
@@ -527,15 +525,16 @@ func (a *app) homeTranslate(text string, fresh bool) {
 			return
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	a.home.transCancel = cancel
 	a.home.busy = true
 	a.mu.Unlock()
 	a.settingsRefresh()
 
 	go func() {
 		defer recoverLog("home.go:homeTranslate")
-		start := time.Now()
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
+		start := time.Now()
 
 		r := TranslateRace(ctx, text, from, to, cfg.EngineMode)
 		if r.Err == nil && r.Untranslated && cfg.EngineMode != "race" {
@@ -561,6 +560,7 @@ func (a *app) homeTranslate(text string, fresh bool) {
 			return
 		}
 		a.home.busy = false
+		a.home.transCancel = nil
 		a.home.elapsed = time.Since(start)
 		var toCache cachedTranslation
 		shouldCache := false
@@ -735,7 +735,7 @@ func (a *app) homeRefineWithAI() {
 				a.home.target = formatted
 				a.home.engine = "AI 精翻"
 				a.home.elapsed = time.Since(started)
-				a.storeAIResult(refineKey, formatted)
+				a.storeAIResult(refineKey, txt)
 			}
 		}
 		a.mu.Unlock()

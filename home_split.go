@@ -59,7 +59,7 @@ func (a *app) buildDictListRows(query, listTab string, now time.Time) []dictList
 			}
 			seen[key] = true
 			summary := ""
-			if e, ok := offline.Lookup(t); ok {
+			if e, ok := offline.LookupIfReady(t); ok {
 				if ex := e.Explains(); len(ex) > 0 {
 					summary = ex[0]
 				}
@@ -95,7 +95,10 @@ func (a *app) buildDictListRows(query, listTab string, now time.Time) []dictList
 		return rows
 	}
 	if q != "" && isWordLookupQuery(q) {
-		matches := offline.PrefixSearch(q, 24)
+		var matches []offline.Entry
+		if offline.Ready() {
+			matches = offline.PrefixSearch(q, 24)
+		}
 		rows := make([]dictListRow, 0, len(matches))
 		for i := range matches {
 			e := matches[i]
@@ -159,7 +162,7 @@ func (a *app) buildDictListRows(query, listTab string, now time.Time) []dictList
 		}
 		seen[key] = true
 		summary := ""
-		if e, ok := offline.Lookup(t); ok {
+		if e, ok := offline.LookupIfReady(t); ok {
 			if ex := e.Explains(); len(ex) > 0 {
 				summary = ex[0]
 			}
@@ -194,7 +197,7 @@ func (a *app) buildDictListRows(query, listTab string, now time.Time) []dictList
 	if len(rows) == 0 {
 		for _, w := range []string{"enlightening", "serendipity", "inference", "resilient", "ephemeral"} {
 			summary := ""
-			if e, ok := offline.Lookup(w); ok {
+			if e, ok := offline.LookupIfReady(w); ok {
 				if ex := e.Explains(); len(ex) > 0 {
 					summary = ex[0]
 				}
@@ -231,7 +234,7 @@ func firstExamTag(r dictListRow) string {
 	var e offline.Entry
 	if r.Offline != nil {
 		e = *r.Offline
-	} else if found, ok := offline.Lookup(r.Word); ok {
+	} else if found, ok := offline.LookupIfReady(r.Word); ok {
 		e = found
 	}
 	tl := e.TagLabel()
@@ -1105,12 +1108,13 @@ func (a *app) renderStudioVerticalView(c *ui.Context, t *ui.Theme, cfg Config, m
 			)
 		})
 		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-		ui.Column(c).FillWidth().Background(at.ListPane).Padding(Space3, Space6, Space3, Space6).Gap(Space2).Children(func() {
-			ui.Box(c).FillWidth().Height(104).Radius(RadiusTrack).Background(at.Surface).
-				Border(1, at.BorderSubtle).Padding(Space2, Space3).Clip().Children(func() {
-				ui.TextArea(c, &a.home.input).FillWidth().FillHeight().Clip().
+
+		ui.Row(c).FillWidth().Grow(1).Children(func() {
+			ui.Column(c).Grow(38).FillHeight().Background(at.ListPane).
+				Padding(Space4, Space6, Space4, Space6).Gap(Space3).Children(func() {
+				ui.TextArea(c, &a.home.input).FillWidth().Grow(1).Clip().
 					BorderWidth(0).Background(ui.Transparent).FocusRing(false).
-					FontSize(14).LineHeight(1.55).Placeholder(placeholder).
+					FontSize(14).LineHeight(1.6).Placeholder(placeholder).
 					OnTextKey(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 							if txt := CleanSelectionText(k.Text()); txt != "" {
@@ -1122,50 +1126,50 @@ func (a *app) renderStudioVerticalView(c *ui.Context, t *ui.Theme, cfg Config, m
 						}
 						return false
 					})
-			})
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				if GhostButton(c, t, "粘贴").Height(HeightCompact).Clicked() {
-					if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
-						a.home.input = clip
-						a.home.tab = mode
-						a.homeSubmit(clip)
-					}
-				}
-				if hasInput {
-					if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
-						a.homeClear()
-					}
-				}
-				ui.Spacer(c).Grow(1)
-				if PrimaryButton(c, t, submitLabel, !hasInput).Height(HeightCompact).Clicked() {
-					a.home.tab = mode
-					a.homeSubmit(a.home.input)
-				}
-			})
-		})
-		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-
-		ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(1).FillWidth().
-			Padding(Space6, Space6, Space8, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(820).Gap(Space4).Children(func() {
-				if !showResult && !(h.aiBusy && h.aiBusyTab == mode) {
-					ui.Column(c).FillWidth().Gap(Space3).Padding(Space4, 0, 0, 0).Children(func() {
-						title := "全宽句法拆解画布"
-						desc := "在上方输入英文长难句，系统会在整幅宽屏上绘制主语单横线、谓语波浪线、宾语双横线与从句弧括号，避免窄栏频繁折行。"
-						if mode == "writing" {
-							title = "英文写作润色与纠错"
-							desc = "在上方输入你的英文句子或段落，系统会给出逐处红绿对照改动、语病说明与一键复制版本。"
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+					if GhostButton(c, t, "粘贴").Height(HeightCompact).Clicked() {
+						if clip := strings.TrimSpace(mygo.Clipboard.ReadText()); clip != "" {
+							a.home.input = clip
+							a.home.tab = mode
+							a.homeSubmit(clip)
 						}
-						ui.Text(c, title).Font(fontUI).FontSize(16).FontWeight(600).TextColor(at.Text)
-						ui.Text(c, desc).Font(fontUI).FontSize(13.5).FontWeight(400).LineHeight(1.65).TextColor(at.TextSec).Wrap()
-					})
-					return
-				}
-				if mode == "writing" {
-					a.renderHomeWritingTab(c, t, at, cfg, h)
-				} else {
-					a.renderHomeGrammarTab(c, t, at, cfg, h)
-				}
+					}
+					if hasInput {
+						if GhostButton(c, t, "清空").Height(HeightCompact).Clicked() {
+							a.homeClear()
+						}
+					}
+					ui.Spacer(c).Grow(1)
+					if PrimaryButton(c, t, submitLabel, !hasInput).Height(HeightCompact).Clicked() {
+						a.home.tab = mode
+						a.homeSubmit(a.home.input)
+					}
+				})
+			})
+			ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline)
+			ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(62).FillHeight().
+				Background(at.Surface).Padding(Space6, Space6, Space8, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space4).Children(func() {
+					if !showResult && !(h.aiBusy && h.aiBusyTab == mode) {
+						ui.Column(c).FillWidth().Gap(Space3).Padding(Space4, 0, 0, 0).Children(func() {
+							title := "左右对照句法拆解"
+							desc := "在左侧输入英文长难句，右侧实时绘制主语单横线、谓语波浪线、宾语双横线与从句弧括号。"
+							if mode == "writing" {
+								title = "英文写作润色与纠错"
+								desc = "在左侧输入你的英文句子或段落，右侧给出逐处红绿对照改动、语病说明与一键复制版本。"
+							}
+							ui.Text(c, title).Font(fontUI).FontSize(16).FontWeight(600).TextColor(at.Text)
+							ui.Text(c, desc).Font(fontUI).FontSize(13.5).FontWeight(400).LineHeight(1.65).TextColor(at.TextSec).Wrap()
+						})
+						return
+					}
+					if mode == "writing" {
+						a.renderHomeWritingTab(c, t, at, cfg, h)
+					} else {
+						a.renderHomeGrammarTab(c, t, at, cfg, h)
+					}
+				})
 			})
 		})
 	})

@@ -167,16 +167,22 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 		case modeDictionary:
 			placeholder = "输入要查询的单词 · 回车查词"
 		}
-		ui.TextArea(c, &a.inputText).Height(64).FillWidth().
+		if a.inputTextSynced != s.inputText {
+			a.inputTextDraft = s.inputText
+			a.inputTextSynced = s.inputText
+		}
+		ta := ui.TextArea(c, &a.inputTextDraft).Height(64).FillWidth().
 			Placeholder(placeholder).
 			AutoFocus().OnTextKey(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 {
 				raw := k.Text()
 				if text := cleanSourceForLayout(raw, a.store.Get().LayoutMode, false); text != "" {
-					targetMode := a.inputTargetMode
+					targetMode := s.inputTargetMode
 					if targetMode == 0 {
 						targetMode = modeTranslate
 					}
+					a.inputTextDraft = ""
+					a.inputTextSynced = ""
 					a.mu.Lock()
 					a.source = text
 					a.rawSource = raw
@@ -188,6 +194,12 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 			}
 			return false
 		})
+		if ta.Changed() {
+			a.inputTextSynced = a.inputTextDraft
+			a.mu.Lock()
+			a.inputText = a.inputTextDraft
+			a.mu.Unlock()
+		}
 	}
 	hasDict := s.dict != nil || s.gdict != nil
 	if !s.isScreenshotMode && isWordSource(s) && (hasDict || s.target != "") {
@@ -362,7 +374,7 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
 		ui.Column(c).FillWidth().Gap(Space2 + 2).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, headText).Font(headFont).FontSize(22).
+				ui.Text(c, headText).Font(headFont).FontSize(FontWordHead).
 					FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
 				copyIcon, copyTip := iconCopy, "复制原文"
 				if s.copiedMsg != "" {
@@ -800,25 +812,31 @@ func modelShortName(id string) string {
 }
 
 func (a *app) renderEngineMenu(c *ui.Context, cfg Config, s snapshot) {
-	raceLabel := "微软 / 谷歌 / 腾讯 · 竞速"
+	raceMenuLabel := "自动兜底（有道 → 微软 → 谷歌）"
+	if cfg.AIEnabled && cfg.IsMagpie() {
+		raceMenuLabel = "自动兜底（腾讯 HY → 有道 → 微软 → 谷歌）"
+	}
 
-	label := "Microsoft Translator"
+	label := "Microsoft"
 	switch cfg.EngineMode {
 	case "google":
-		label = "Google Translate"
+		label = "Google"
 	case "tencent":
-		label = "腾讯翻译"
+		label = "腾讯 HY"
+	case "youdao":
+		label = "有道翻译"
 	case "race":
-		label = raceLabel
+		label = "自动兜底"
 	}
 	if isAIResultEngine(s.engine) {
 		label = s.engine + " · " + modelShortName(cfg.AIModel)
 	}
 	options := []struct{ label, mode string }{
+		{raceMenuLabel, "race"},
+		{"腾讯 HY 翻译（需 Magpie）", "tencent"},
+		{"有道翻译", "youdao"},
 		{"Microsoft Translator", "microsoft"},
 		{"Google Translate", "google"},
-		{"腾讯翻译", "tencent"},
-		{raceLabel, "race"},
 	}
 	ui.MenuButton(c, label, func(m *ui.Menu) {
 		for _, option := range options {
@@ -829,7 +847,7 @@ func (a *app) renderEngineMenu(c *ui.Context, cfg Config, s snapshot) {
 				}
 			}
 		}
-	}).Height(28).FontSize(11).Shrink(0).Label("翻译引擎")
+	}).Height(28).FontSize(12).Shrink(0).Label("翻译引擎")
 }
 
 func (a *app) saveTranslationToVocab(source, target string) {

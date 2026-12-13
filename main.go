@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"time"
 
@@ -102,15 +104,17 @@ func (a *app) flushOnBeforeQuit() {
 	a.mu.Lock()
 	cancels := []context.CancelFunc{
 		a.aiCancel, a.aiRefineCancel, a.contextSenseCancel, a.ocrCancel, a.notesCancel,
-		a.home.aiCancel, a.home.aiRefineCancel,
+		a.home.transCancel, a.home.aiCancel, a.home.aiRefineCancel, a.home.wordDetailCancel,
 	}
 	a.aiCancel = nil
 	a.aiRefineCancel = nil
 	a.contextSenseCancel = nil
 	a.ocrCancel = nil
 	a.notesCancel = nil
+	a.home.transCancel = nil
 	a.home.aiCancel = nil
 	a.home.aiRefineCancel = nil
+	a.home.wordDetailCancel = nil
 	if a.feedbackTimer != nil {
 		a.feedbackTimer.Stop()
 		a.feedbackTimer = nil
@@ -123,60 +127,54 @@ func (a *app) flushOnBeforeQuit() {
 	}
 
 	stopAudio()
-	closeIndraOCR()
+	closeIndraOCRAsync()
+	closeActiveSnipOverlay()
+	closeUIA()
 	if a.cache != nil {
 		a.cache.flush()
 	}
 	unregisterHotkeysFunc()
+	a.closeChipTip()
 	if err := postHookCommand(removeHooks); err != nil {
 		removeHooks()
 	}
+	stopHookThread()
 }
 
 func (a *app) quitApp() {
 	a.isQuitting.Store(true)
 
 	a.mu.Lock()
-	cancels := []context.CancelFunc{
-		a.aiCancel, a.aiRefineCancel, a.contextSenseCancel, a.ocrCancel, a.notesCancel,
-		a.home.aiCancel, a.home.aiRefineCancel,
-	}
-	a.aiCancel = nil
-	a.aiRefineCancel = nil
-	a.contextSenseCancel = nil
-	a.ocrCancel = nil
-	a.notesCancel = nil
-	a.home.aiCancel = nil
-	a.home.aiRefineCancel = nil
-	if a.feedbackTimer != nil {
-		a.feedbackTimer.Stop()
-		a.feedbackTimer = nil
-	}
 	moreFlyout := a.moreFlyout
 	selWin := a.sel.win
 	popupWin := a.win
 	cfgWin := a.cfgWin
+	tray := a.tray
+	homeAICancel := a.home.aiCancel
+	homeAIRefineCancel := a.home.aiRefineCancel
+	a.home.aiCancel = nil
+	a.home.aiRefineCancel = nil
 	a.moreFlyout = nil
+	a.moreFlyoutShown = false
 	a.sel.shown = false
 	a.sel.gen++
+	a.tray = nil
 	a.mu.Unlock()
-	for _, cancel := range cancels {
-		if cancel != nil {
-			cancel()
-		}
-	}
 
-	stopAudio()
-	closeIndraOCR()
-	if a.cache != nil {
-		a.cache.flush()
+	if homeAICancel != nil {
+		homeAICancel()
 	}
-	mygo.GlobalShortcut.UnregisterAll()
+	if homeAIRefineCancel != nil {
+		homeAIRefineCancel()
+	}
+	stopAudio()
+	a.closeChipTip()
 	if err := postHookCommand(removeHooks); err != nil {
 		removeHooks()
 	}
+	a.flushOnBeforeQuit()
+	mygo.GlobalShortcut.UnregisterAll()
 
-	a.closeChipTip()
 	if moreFlyout != nil && !moreFlyout.IsDestroyed() {
 		moreFlyout.Close()
 	}
@@ -189,8 +187,8 @@ func (a *app) quitApp() {
 	if cfgWin != nil && !cfgWin.IsDestroyed() {
 		cfgWin.Destroy()
 	}
-	if a.tray != nil {
-		a.tray.Destroy()
+	if tray != nil {
+		tray.Destroy()
 	}
 	mygo.App.Exit(0)
 }
@@ -214,13 +212,22 @@ func (a *app) buildTray() {
 }
 
 func (a *app) rebuildTray() {
+	if a.isQuitting.Load() {
+		return
+	}
 	mygo.RunOnMain(func() {
 		defer recoverLog("main.go:rebuildTray")
-		if a.tray == nil {
+		if a.isQuitting.Load() {
+			return
+		}
+		a.mu.Lock()
+		tray := a.tray
+		a.mu.Unlock()
+		if tray == nil {
 			a.buildTray()
 			return
 		}
-		a.tray.SetMenu(nil)
+		tray.SetMenu(nil)
 	})
 }
 
@@ -316,6 +323,12 @@ func setupLogging() {
 	if err != nil {
 		return
 	}
+	if runtime.GOOS == "android" {
+		log.SetOutput(io.MultiWriter(os.Stderr, w))
+		log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+		log.Printf("fastDictionary: log %s (pid %d, rotates at %d KiB)", logPath, os.Getpid(), logMaxBytes/1024)
+		return
+	}
 	log.SetOutput(w)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	log.Printf("fastDictionary: log %s (pid %d, rotates at %d KiB)", logPath, os.Getpid(), logMaxBytes/1024)
@@ -351,6 +364,9 @@ func main() {
 		store: newStore(),
 		cache: newQueryCache(defaultQueryCachePath()),
 	}
+	if runMobileApp(a) {
+		return
+	}
 	cfg := a.store.Get()
 
 	takeover := elevatedTakeoverRequested()
@@ -371,7 +387,7 @@ func main() {
 			a.showMainWindow("home")
 		})
 	})
-	activeStore = a.store
+	setActiveStore(a.store)
 
 	mygo.App.WhenReady(func() {
 		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {

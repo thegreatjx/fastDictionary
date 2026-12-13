@@ -9,21 +9,21 @@ import (
 	"testing"
 )
 
-func TestTencentLangMapsChineseTags(t *testing.T) {
+func TestTencentTargetNameMapsTags(t *testing.T) {
 	for in, want := range map[string]string{
-		"zh-Hans": "zh",
-		"zh-CN":   "zh",
-		"zh":      "zh",
-		"ZH-HANS": "zh",
-		"zh-Hant": "zh-TW",
-		"zh-TW":   "zh-TW",
-		"zh-HK":   "zh-TW",
-		"en":      "en",
-		"JA":      "ja",
+		"zh-Hans": "Chinese",
+		"zh-CN":   "Chinese",
+		"zh":      "Chinese",
+		"ZH-HANS": "Chinese",
+		"zh-Hant": "Traditional Chinese",
+		"zh-TW":   "Traditional Chinese",
+		"zh-HK":   "Traditional Chinese",
+		"en":      "English",
+		"JA":      "Japanese",
 		"":        "",
 	} {
-		if got := tencentLang(in); got != want {
-			t.Errorf("tencentLang(%q) = %q, want %q", in, got, want)
+		if got := tencentTargetName(in); got != want {
+			t.Errorf("tencentTargetName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -36,30 +36,15 @@ func TestTencentSupportsTargetOnlyListsMeasuredLanguages(t *testing.T) {
 	}
 	for _, tag := range []string{"id", "tl", "he", "hi", "nl", "pl", "uk", "th-TH", ""} {
 		if tencentSupportsTarget(tag) {
-			t.Errorf("tencentSupportsTarget(%q) = true, want false (service answered Unsupported-Language)", tag)
+			t.Errorf("tencentSupportsTarget(%q) = true, want false", tag)
 		}
 	}
 }
 
-func TestTencentDetectedNormalisesChinese(t *testing.T) {
-	for in, want := range map[string]string{
-		"":      "",
-		"zh":    "zh-Hans",
-		"ZH":    "zh-Hans",
-		"zh-tw": "zh-Hant",
-		"en":    "en",
-		"JA":    "ja",
-	} {
-		if got := tencentDetected(in); got != want {
-			t.Errorf("tencentDetected(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestTencentTranslateRejectsRefusalInBody(t *testing.T) {
+func TestTencentTranslateRejectsErrorInBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"header":{"ret_code":"error"},"message":"Unrecognized target language: zh-Hans"}`))
+		w.Write([]byte(`{"error":{"message":"upstream rate limited"}}`))
 	}))
 	defer srv.Close()
 
@@ -67,23 +52,22 @@ func TestTencentTranslateRejectsRefusalInBody(t *testing.T) {
 	tencentAPIURL = srv.URL
 	defer func() { tencentAPIURL = old }()
 
-	if _, err := tencentTranslate(context.Background(), "hello", "en", "zh-Hans"); err == nil {
-		t.Fatal("expected an error for ret_code error with HTTP 200")
-	} else if !strings.Contains(err.Error(), "Unrecognized target language") {
+	if _, err := tencentTranslate(context.Background(), "good morning", "en", "zh-Hans"); err == nil {
+		t.Fatal("expected an error for error object in body")
+	} else if !strings.Contains(err.Error(), "upstream rate limited") {
 		t.Fatalf("error should carry the service message, got %v", err)
 	}
 }
 
-func TestTencentTranslateSendsBareLanguageCodes(t *testing.T) {
+func TestTencentTranslateSendsMagpieHYChatRequest(t *testing.T) {
+	type chatMsg struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}
 	type payload struct {
-		Header map[string]any `json:"header"`
-		Source struct {
-			Lang     string   `json:"lang"`
-			TextList []string `json:"text_list"`
-		} `json:"source"`
-		Target struct {
-			Lang string `json:"lang"`
-		} `json:"target"`
+		Model    string    `json:"model"`
+		Stream   bool      `json:"stream"`
+		Messages []chatMsg `json:"messages"`
 	}
 	var got payload
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +76,7 @@ func TestTencentTranslateSendsBareLanguageCodes(t *testing.T) {
 		}
 		json.NewDecoder(r.Body).Decode(&got)
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"header":{"ret_code":"succ"},"auto_translation":["你好"],"src_lang":"en"}`))
+		w.Write([]byte(`{"choices":[{"message":{"content":"早上好"}}]}`))
 	}))
 	defer srv.Close()
 
@@ -100,43 +84,37 @@ func TestTencentTranslateSendsBareLanguageCodes(t *testing.T) {
 	tencentAPIURL = srv.URL
 	defer func() { tencentAPIURL = old }()
 
-	res, err := tencentTranslate(context.Background(), "hello", "en", "zh-Hans")
+	res, err := tencentTranslate(context.Background(), "good morning", "en", "zh-Hans")
 	if err != nil {
 		t.Fatalf("translate: %v", err)
 	}
-	if res.Text != "你好" {
-		t.Errorf("text = %q, want 你好", res.Text)
+	if res.Text != "早上好" {
+		t.Errorf("text = %q, want 早上好", res.Text)
 	}
 	if res.Detected != "en" {
 		t.Errorf("detected = %q, want en", res.Detected)
 	}
-	if got.Target.Lang != "zh" {
-		t.Errorf("target lang sent = %q, want the bare code zh", got.Target.Lang)
+	if got.Model != tencentDefaultModel {
+		t.Errorf("model = %q, want %q", got.Model, tencentDefaultModel)
 	}
-	if got.Source.Lang != "en" {
-		t.Errorf("source lang sent = %q, want en", got.Source.Lang)
+	if got.Stream {
+		t.Errorf("stream = true, want false")
 	}
-	if len(got.Source.TextList) != 1 || got.Source.TextList[0] != "hello" {
-		t.Errorf("text_list = %v, want [hello]", got.Source.TextList)
+	if len(got.Messages) != 2 {
+		t.Fatalf("messages len = %d, want 2", len(got.Messages))
 	}
-	if got.Header["fn"] != "auto_translation" {
-		t.Errorf("header.fn = %v, want auto_translation", got.Header["fn"])
+	if got.Messages[0].Role != "system" || !strings.Contains(got.Messages[0].Content, "Chinese") {
+		t.Errorf("system message = %+v, want Chinese target instruction", got.Messages[0])
+	}
+	if got.Messages[1].Role != "user" || got.Messages[1].Content != "good morning" {
+		t.Errorf("user message = %+v, want good morning", got.Messages[1])
 	}
 }
 
-func TestTencentTranslateAsksServiceToDetect(t *testing.T) {
+func TestTencentTranslateHandlesHTTPError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Source struct {
-				Lang string `json:"lang"`
-			} `json:"source"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		if body.Source.Lang != "auto" {
-			t.Errorf("source lang = %q, want auto when nothing was detected locally", body.Source.Lang)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"header":{"ret_code":"succ"},"auto_translation":["你好"],"src_lang":"en"}`))
+		w.WriteHeader(http.StatusBadGateway)
+		w.Write([]byte(`{"error":{"message":"backend unavailable"}}`))
 	}))
 	defer srv.Close()
 
@@ -144,7 +122,9 @@ func TestTencentTranslateAsksServiceToDetect(t *testing.T) {
 	tencentAPIURL = srv.URL
 	defer func() { tencentAPIURL = old }()
 
-	if _, err := tencentTranslate(context.Background(), "hello", "", "zh-Hans"); err != nil {
-		t.Fatalf("translate: %v", err)
+	if _, err := tencentTranslate(context.Background(), "good morning", "", "zh-Hans"); err == nil {
+		t.Fatal("expected error for HTTP 502")
+	} else if !strings.Contains(err.Error(), "502") || !strings.Contains(err.Error(), "backend unavailable") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

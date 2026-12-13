@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 import (
@@ -30,14 +32,20 @@ type tokenElevation struct {
 }
 
 func processElevated(pid uint32) bool {
-	h, _, _ := procOpenProcess.Call(processQueryLimitedInfo, 0, uintptr(pid))
+	h, _, openErr := procOpenProcess.Call(processQueryLimitedInfo, 0, uintptr(pid))
 	if h == 0 {
+		if pid != uint32(os.Getpid()) && openErr == windows.ERROR_ACCESS_DENIED {
+			return true
+		}
 		return false
 	}
 	defer procCloseHandle.Call(h)
 
 	var token uintptr
-	if r, _, _ := procOpenProcessToken.Call(h, tokenQuery, uintptr(unsafe.Pointer(&token))); r == 0 {
+	if r, _, tokErr := procOpenProcessToken.Call(h, tokenQuery, uintptr(unsafe.Pointer(&token))); r == 0 {
+		if pid != uint32(os.Getpid()) && tokErr == windows.ERROR_ACCESS_DENIED {
+			return true
+		}
 		return false
 	}
 	defer procCloseHandle.Call(token)

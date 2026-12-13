@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -70,7 +71,7 @@ func TestGrammarPrefillReflowsEngineLineBreaks(t *testing.T) {
 	gen := a.aiGen
 	a.mu.Unlock()
 
-	a.prefillActionTranslation(gen, "First line.\n\nSecond line.", "zh-Hans")
+	a.prefillActionTranslation(context.Background(), gen, "First line.\n\nSecond line.", "zh-Hans")
 	waitForStaleState(t, "grammar prefill translation", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()

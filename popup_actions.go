@@ -556,7 +556,7 @@ func (a *app) saveWritingToNotebook(res *ImproveWritingResult) {
 	}()
 }
 
-func (a *app) prefillActionTranslation(gen requestToken, text, targetLang string) {
+func (a *app) prefillActionTranslation(parentCtx context.Context, gen requestToken, text, targetLang string) {
 	cfg := a.store.Get()
 	prefillCfg := cfg
 	if targetLang != "" {
@@ -565,7 +565,7 @@ func (a *app) prefillActionTranslation(gen requestToken, text, targetLang string
 	from, to := translateLangs(prefillCfg, text)
 	go func() {
 		defer recoverLog("popup_actions.go:prefillActionTranslation")
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		ctx, cancel := context.WithTimeout(parentCtx, 8*time.Second)
 		defer cancel()
 		r := TranslateRace(ctx, text, from, to, cfg.EngineMode)
 		if r.Err != nil || r.Untranslated || strings.TrimSpace(r.Text) == "" {
@@ -576,11 +576,13 @@ func (a *app) prefillActionTranslation(gen requestToken, text, targetLang string
 			a.mu.Unlock()
 			return
 		}
-		if a.grammarResult == nil {
-			a.grammarResult = &SentenceAnalysisResult{}
+		var next SentenceAnalysisResult
+		if a.grammarResult != nil {
+			next = *a.grammarResult
 		}
-		if a.grammarResult.Translation == "" {
-			a.grammarResult.Translation = flattenTranslation(r.Text)
+		if next.Translation == "" {
+			next.Translation = flattenTranslation(r.Text)
+			a.grammarResult = &next
 			a.grammarResultPrefill = true
 		}
 		win := a.win
@@ -823,7 +825,7 @@ func (a *app) runAction(actionID string, text string) {
 		}
 
 		if actionID == "default-sentence-analysis" {
-			a.prefillActionTranslation(gen, targetText, cfg.TargetLang)
+			a.prefillActionTranslation(ctx, gen, targetText, cfg.TargetLang)
 		}
 
 		userPrompt := FormatActionPrompt(act.Prompt, targetText, "", targetLangName)
@@ -849,15 +851,17 @@ func (a *app) runAction(actionID string, text string) {
 			a.aiText = text
 			if actionID == "default-sentence-analysis" {
 				if backbone, trans := extractPartialGrammarPreview(text); backbone != "" || trans != "" {
-					if a.grammarResult == nil {
-						a.grammarResult = &SentenceAnalysisResult{}
+					var next SentenceAnalysisResult
+					if a.grammarResult != nil {
+						next = *a.grammarResult
 					}
 					if backbone != "" {
-						a.grammarResult.BackboneSummary = backbone
+						next.BackboneSummary = backbone
 					}
 					if trans != "" {
-						a.grammarResult.Translation = trans
+						next.Translation = trans
 					}
+					a.grammarResult = &next
 					a.grammarResultPrefill = true
 				}
 			}
@@ -880,7 +884,7 @@ func (a *app) runAction(actionID string, text string) {
 		if buf.Len() > 0 {
 			a.aiText = buf.String()
 		}
-		if a.aiText != "" {
+		if err == nil && a.aiText != "" {
 			if a.applyParsedAction(actionID, a.aiText, targetText) {
 				a.storeAIResult(cacheKey, a.aiText)
 			}
@@ -954,10 +958,13 @@ func (a *app) refineWithAI() {
 		effort := cfg.AIReasoningEffortFor(cfg.AIModel)
 		out, err := StreamAI(ctx, cfg.AIConn(cfg.AIModel), sys, source, effort, nil)
 		if err != nil && ctx.Err() == nil && isTransientAIError(err) {
-			time.Sleep(350 * time.Millisecond)
-			out, err = StreamAI(ctx, cfg.AIConn(cfg.AIModel), sys, source, effort, nil)
+			select {
+			case <-ctx.Done():
+			case <-time.After(350 * time.Millisecond):
+				out, err = StreamAI(ctx, cfg.AIConn(cfg.AIModel), sys, source, effort, nil)
+			}
 		}
-		if err != nil && isScreenshotMode && ocrPath != "" && ctx.Err() == nil {
+		if err != nil && isScreenshotMode && ocrPath != "" && cfg.AIVisionAllowed() && ctx.Err() == nil {
 			if dataURL, imageErr := compressedImageFileDataURL(ocrPath); imageErr == nil {
 				log.Printf("fastDictionary: text AI refine failed, retrying with compressed screenshot: %v", err)
 				out, err = StreamAIWithImage(ctx, cfg.AIConn(cfg.AIModel),
@@ -992,7 +999,7 @@ func (a *app) refineWithAI() {
 			a.engine = "AI 精翻"
 			a.aiRefineErr = ""
 			a.elapsed = time.Since(started)
-			a.storeAIResult(refineKey, refined)
+			a.storeAIResult(refineKey, text)
 		}
 		a.mu.Unlock()
 		if win != nil {
@@ -1039,6 +1046,9 @@ func friendlyAIError(err error) string {
 		case aiFailureRateLimit:
 			return "请求过于频繁或额度用完，请稍后再试。"
 		case aiFailureBadRequest:
+			if strings.TrimSpace(failure.msg) != "" {
+				return failure.msg
+			}
 			return "服务拒绝了请求：当前模型可能不支持图片输入，或请求格式不兼容；请检查模型 ID 和服务商文档。"
 		case aiFailureServer:
 			return "服务商暂时故障，请稍后重试。"

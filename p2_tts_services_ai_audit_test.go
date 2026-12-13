@@ -73,11 +73,10 @@ func TestPruneAudioCacheDirRemovesStalePartsExpiredAndExcessFiles(t *testing.T) 
 }
 
 func TestPlaySpeechLangReturnsEarlyWhenMuted(t *testing.T) {
-	oldStore := activeStore
 	s := newMemoryStore()
 	s.Update(func(c *Config) { c.AudioVolume = 0 })
-	activeStore = s
-	t.Cleanup(func() { activeStore = oldStore })
+	oldStore := setActiveStore(s)
+	t.Cleanup(func() { setActiveStore(oldStore) })
 
 	PlaySpeechLang("hello", "en", true)
 

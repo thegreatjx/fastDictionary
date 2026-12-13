@@ -32,7 +32,7 @@ const (
 
 const (
 	FontPageTitle float32 = 20
-	FontWordHead  float32 = 20
+	FontWordHead  float32 = 26
 	FontSection   float32 = 15
 	FontControl   float32 = 13
 	FontHelper    float32 = 12.5
@@ -54,10 +54,10 @@ const (
 )
 
 const (
-	fontUI       = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"
-	fontHeadword = "Georgia, Sitka Text, Segoe UI Variable Display, Segoe UI"
-	fontIPA      = "Segoe UI, Lucida Sans Unicode, Arial Unicode MS"
-	fontMono     = "Cascadia Mono, Consolas"
+	fontUI       = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Roboto, Noto Sans CJK SC, sans-serif"
+	fontHeadword = "Georgia, Sitka Text, Segoe UI Variable Display, Segoe UI, Noto Serif, serif"
+	fontIPA      = "Segoe UI, Lucida Sans Unicode, Arial Unicode MS, Noto Sans, sans-serif"
+	fontMono     = "Cascadia Mono, Consolas, Roboto Mono, monospace"
 )
 
 type AppTheme struct {
@@ -198,7 +198,7 @@ func accentSoftColors(accent ui.Color) (soft, border ui.Color) {
 }
 
 func newAppTheme(accent ui.Color) AppTheme {
-	white := ui.Hex("#FFFFFF")
+	accentText := ui.Hex("#FFFFFF")
 	soft, ring := accentSoftColors(accent)
 	danger := ui.Hex("#C23B3B")
 	canvas := ui.Hex("#F3F6FA")
@@ -267,6 +267,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		borderWindow = ui.Hex("#E3CCC7")
 		sheetBorder = ui.Hex("#EFE2DF")
 	case len(accentChoices) > 4 && accent == accentChoices[4].Light:
+		accentText = ui.Hex("#FCFBF8")
 		canvas = ui.Hex("#F5F2EB")
 		listPane = ui.Hex("#ECE8DF")
 		surface = ui.Hex("#FCFBF8")
@@ -288,7 +289,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		Canvas:         canvas,
 		ListPane:       listPane,
 		Surface:        surface,
-		SurfaceSubtle:  soft,
+		SurfaceSubtle:  inputRecessed,
 		SurfaceElev:    surfaceElev,
 		SurfaceHover:   surfaceHover,
 		SurfacePress:   surfacePress,
@@ -308,7 +309,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		AccentPress:    accentPressFor(accent),
 		AccentSoft:     soft,
 		AccentRing:     ring,
-		AccentText:     white,
+		AccentText:     accentText,
 		Danger:         danger,
 		DangerHoverBg:  danger.Alpha(0.10),
 		Success:        ui.Hex("#445941"),
@@ -327,11 +328,17 @@ func appTheme(t *ui.Theme) AppTheme {
 	if t == nil {
 		return newAppTheme(defaultAccent())
 	}
+	if at, ok := resolveMobileDarkTheme(t); ok {
+		return at
+	}
 	return newAppTheme(t.Accent)
 }
 
-func lobeThemeConfig(at AppTheme) *lobetheme.Config {
+func lobeThemeConfig(at AppTheme, dark bool) *lobetheme.Config {
 	lt := *lobetheme.Light()
+	if dark {
+		lt = *lobetheme.Dark()
+	}
 	lt.BgBase = at.Surface
 	lt.BgContainer = at.Surface
 	lt.BgContainerSecondary = at.SurfaceHover
@@ -366,21 +373,36 @@ func lobeThemeConfig(at AppTheme) *lobetheme.Config {
 	return lobetheme.NewConfig(lt, lt)
 }
 
+type themeCacheKey struct {
+	accent ui.Color
+	dark   bool
+}
+
 var (
 	themeCacheMu sync.Mutex
-	themeCache   = map[ui.Color]*ui.Theme{}
+	themeCache   = map[themeCacheKey]*ui.Theme{}
 )
 
 func cachedUITheme(accent ui.Color) *ui.Theme {
+	return cachedUIThemeWithMode(accent, false)
+}
+
+func cachedUIThemeWithMode(accent ui.Color, dark bool) *ui.Theme {
+	key := themeCacheKey{accent: accent, dark: dark}
 	themeCacheMu.Lock()
 	defer themeCacheMu.Unlock()
-	if th, ok := themeCache[accent]; ok {
+	if th, ok := themeCache[key]; ok {
 		return th
 	}
-	at := newAppTheme(accent)
-	cfg := lobeThemeConfig(at)
-	th := cfg.Theme(false)
-	th.Dark = false
+	var at AppTheme
+	if dark {
+		at = newDarkAppTheme()
+	} else {
+		at = newAppTheme(accent)
+	}
+	cfg := lobeThemeConfig(at, dark)
+	th := cfg.Theme(dark)
+	th.Dark = dark
 	th.Background = at.Canvas
 	th.Surface = at.Surface
 	th.SurfaceHover = at.SurfaceHover
@@ -402,12 +424,12 @@ func cachedUITheme(accent ui.Color) *ui.Theme {
 	th.Spacing = Space1
 	th.Font = fontUI
 	th.FontSize = FontControl
-	themeCache[accent] = th
+	themeCache[key] = th
 	return th
 }
 
 func applyTheme(c *ui.Context, accentTheme string) {
-	th := cachedUITheme(accentForTheme(accentTheme))
+	th := cachedUIThemeWithMode(accentForTheme(accentTheme), false)
 	if c.Theme() != th {
 		c.SetTheme(th)
 	}
@@ -454,7 +476,7 @@ func PrimaryButton(c *ui.Context, t *ui.Theme, label string, disabled ...bool) u
 	b := ui.ButtonBase(c).Height(HeightControl).Radius(RadiusSM).
 		Padding(0, Space3).Gap(Space2).Center().
 		Background(at.Accent).Border(1, at.AccentHover).
-		Shadow(0, 1, 2, 0, at.BtnShadow).TextColor(at.AccentText)
+		TextColor(at.AccentText)
 	if b.Pressed() {
 		b.Background(at.AccentPress).Border(1, at.AccentPress)
 	} else if b.Hovered() {
@@ -853,15 +875,13 @@ func noticeText(t *ui.Theme) ui.Color {
 }
 
 func cefrColors(t *ui.Theme, level string) (bg, fg ui.Color) {
-	switch {
-	case strings.HasPrefix(level, "A"):
-		return ui.Hex("#EBFDE8"), ui.Hex("#445941")
-	case strings.HasPrefix(level, "B"):
-		return ui.Hex("#F0F8FE"), ui.Hex("#3071A1")
-	case strings.HasPrefix(level, "C"):
-		return ui.Hex("#FFF4F1"), ui.Hex("#B1432C")
-	}
 	at := appTheme(t)
+	switch {
+	case strings.HasPrefix(level, "C"):
+		return at.SurfaceSubtle, at.Text
+	case strings.HasPrefix(level, "B"):
+		return at.SurfaceSubtle, at.TextSec
+	}
 	return at.SurfaceSubtle, at.TextMuted
 }
 

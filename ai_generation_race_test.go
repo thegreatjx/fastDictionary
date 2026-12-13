@@ -264,9 +264,19 @@ func cannedHTTP(status int, body string) *http.Response {
 
 func stubRaceHTTP(t *testing.T, fn stubRoundTripper) {
 	t.Helper()
-	old := httpClient
+	oldHTTP := httpClient
+	oldTencent := tencentClient
+	oldYoudao := youdaoClient
+	resetYoudaoKeyCache()
 	httpClient = &http.Client{Transport: fn}
-	t.Cleanup(func() { httpClient = old })
+	tencentClient = &http.Client{Transport: fn}
+	youdaoClient = &http.Client{Transport: fn}
+	t.Cleanup(func() {
+		httpClient = oldHTTP
+		tencentClient = oldTencent
+		youdaoClient = oldYoudao
+		resetYoudaoKeyCache()
+	})
 }
 
 func freshBreakers(t *testing.T) {
@@ -288,43 +298,36 @@ func assertBreakerClean(t *testing.T, name string) {
 	}
 }
 
-func TestRaceCancellationIsNotAnEngineFailure(t *testing.T) {
-	t.Run("cancelled in flight", func(t *testing.T) {
-		freshBreakers(t)
-		loserCancelled := make(chan struct{}, 1)
-		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
-			if strings.Contains(req.URL.Host, "edge.microsoft.com") {
-				select {
-				case <-req.Context().Done():
-					select {
-					case loserCancelled <- struct{}{}:
-					default:
-					}
-					return nil, req.Context().Err()
-				case <-time.After(10 * time.Second):
-					return nil, fmt.Errorf("stub loser was never cancelled")
-				}
-			}
-			return cannedHTTP(200, `[[["GOOGLE-ANSWER"]],null,"en"]`), nil
-		})
-
-		r := TranslateRace(context.Background(), "the source sentence", "en", "xx", "race")
-		if r.Err != nil || r.Text != "GOOGLE-ANSWER" {
-			t.Fatalf("race = %+v, want GOOGLE-ANSWER", r)
-		}
-		select {
-		case <-loserCancelled:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the loser's request was never cancelled")
-		}
-		deadline := time.Now().Add(500 * time.Millisecond)
-		for time.Now().Before(deadline) {
-			assertBreakerClean(t, "microsoft")
-			time.Sleep(5 * time.Millisecond)
+func withMagpieStore(t *testing.T, enabled bool) {
+	t.Helper()
+	st := newMemoryStore()
+	st.Update(func(c *Config) {
+		c.AIEnabled = enabled
+		if enabled {
+			c.AIProvider = "magpie"
+		} else {
+			c.AIProvider = "gemini"
 		}
 	})
+	old := setActiveStore(st)
+	t.Cleanup(func() { setActiveStore(old) })
+}
 
-	t.Run("context.Canceled error", func(t *testing.T) {
+func TestRaceCancellationIsNotAnEngineFailure(t *testing.T) {
+	t.Run("cancelled context does not trip breaker", func(t *testing.T) {
+		freshBreakers(t)
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			return nil, context.Canceled
+		})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = TranslateRace(ctx, "the source sentence", "en", "xx", "race")
+		assertBreakerClean(t, "microsoft")
+		assertBreakerClean(t, "google")
+	})
+
+	t.Run("context.Canceled error falls through without tripping breaker", func(t *testing.T) {
 		freshBreakers(t)
 		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
 			if strings.Contains(req.URL.Host, "edge.microsoft.com") {
@@ -338,6 +341,156 @@ func TestRaceCancellationIsNotAnEngineFailure(t *testing.T) {
 			t.Fatalf("race = %+v, want GOOGLE-ANSWER", r)
 		}
 		assertBreakerClean(t, "microsoft")
+	})
+
+	t.Run("tencent succeeds without calling microsoft or google", func(t *testing.T) {
+		freshBreakers(t)
+		withMagpieStore(t, true)
+		var called []string
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			called = append(called, req.URL.Host)
+			if strings.Contains(req.URL.Host, "127.0.0.1") {
+				return cannedHTTP(200, `{"choices":[{"message":{"content":"混元译文"}}]}`), nil
+			}
+			return nil, fmt.Errorf("unexpected fallback call to %s", req.URL.Host)
+		})
+
+		r := TranslateRace(context.Background(), "the source sentence", "en", "zh-Hans", "race")
+		if r.Err != nil || r.Engine != "腾讯" || r.Text != "混元译文" {
+			t.Fatalf("race = %+v, want 腾讯 混元译文", r)
+		}
+		if len(called) != 1 {
+			t.Fatalf("called = %v, want only tencent", called)
+		}
+	})
+
+	t.Run("tencent skipped when magpie disabled and starts with youdao", func(t *testing.T) {
+		freshBreakers(t)
+		withMagpieStore(t, false)
+		const (
+			ydSecret = "no-magpie-secret"
+			ydKey    = "ydsecret://query/key/nomagpie"
+			ydIV     = "ydsecret://query/iv/nomagpie"
+		)
+		ydCipher := encryptYoudaoForTest(t, `{"code":0,"type":"en2zh-CHS","translateResult":[[{"src":"the source sentence","tgt":"有道首发"}]]}`, ydKey, ydIV)
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Host, "127.0.0.1") {
+				return nil, fmt.Errorf("tencent must not be called when magpie is disabled")
+			}
+			if strings.Contains(req.URL.Host, "dict.youdao.com") {
+				if strings.Contains(req.URL.Path, "/webtranslate/key") {
+					return cannedHTTP(200, `{"code":0,"data":{"secretKey":"`+ydSecret+`","aesKey":"`+ydKey+`","aesIv":"`+ydIV+`"}}`), nil
+				}
+				return cannedHTTP(200, ydCipher), nil
+			}
+			return nil, fmt.Errorf("unexpected fallback call to %s", req.URL.Host)
+		})
+
+		r := TranslateRace(context.Background(), "the source sentence", "en", "zh-Hans", "race")
+		if r.Err != nil || r.Engine != "有道" || r.Text != "有道首发" {
+			t.Fatalf("race = %+v, want 有道 有道首发", r)
+		}
+	})
+
+	t.Run("tencent failure falls back to youdao then microsoft without calling google", func(t *testing.T) {
+		freshBreakers(t)
+		withMagpieStore(t, true)
+		var called []string
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			called = append(called, req.URL.Host)
+			if strings.Contains(req.URL.Host, "127.0.0.1") {
+				return cannedHTTP(502, `{"error":{"message":"down"}}`), nil
+			}
+			if strings.Contains(req.URL.Host, "dict.youdao.com") {
+				return cannedHTTP(502, `down`), nil
+			}
+			if strings.Contains(req.URL.Host, "edge.microsoft.com") {
+				return cannedHTTP(200, `[{"detectedLanguage":{"language":"en"},"translations":[{"text":"微软兜底"}]}]`), nil
+			}
+			return nil, fmt.Errorf("unexpected google call")
+		})
+
+		r := TranslateRace(context.Background(), "the source sentence", "en", "zh-Hans", "race")
+		if r.Err != nil || r.Engine != "微软" || r.Text != "微软兜底" {
+			t.Fatalf("race = %+v, want 微软 微软兜底", r)
+		}
+		if len(called) < 3 {
+			t.Fatalf("called = %v, want tencent, youdao, then microsoft", called)
+		}
+	})
+
+	t.Run("slow tencent hedges to youdao without tripping tencent breaker", func(t *testing.T) {
+		freshBreakers(t)
+		withMagpieStore(t, true)
+		oldDelay := setHedgeDelay(30 * time.Millisecond)
+		t.Cleanup(func() { setHedgeDelay(oldDelay) })
+
+		const (
+			ydSecret = "hedge-secret"
+			ydKey    = "ydsecret://query/key/hedge"
+			ydIV     = "ydsecret://query/iv/hedge"
+		)
+		ydCipher := encryptYoudaoForTest(t, `{"code":0,"type":"en2zh-CHS","translateResult":[[{"src":"the source sentence","tgt":"有道阶梯补发"}]]}`, ydKey, ydIV)
+
+		tencentCanceled := make(chan struct{}, 1)
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Host, "127.0.0.1") {
+				select {
+				case <-req.Context().Done():
+					select {
+					case tencentCanceled <- struct{}{}:
+					default:
+					}
+					return nil, req.Context().Err()
+				case <-time.After(5 * time.Second):
+					return nil, fmt.Errorf("tencent was never cancelled")
+				}
+			}
+			if strings.Contains(req.URL.Host, "dict.youdao.com") {
+				if strings.Contains(req.URL.Path, "/webtranslate/key") {
+					return cannedHTTP(200, `{"code":0,"data":{"secretKey":"`+ydSecret+`","aesKey":"`+ydKey+`","aesIv":"`+ydIV+`"}}`), nil
+				}
+				return cannedHTTP(200, ydCipher), nil
+			}
+			return nil, fmt.Errorf("unexpected fallback call to %s", req.URL.Host)
+		})
+
+		r := TranslateRace(context.Background(), "the source sentence", "en", "zh-Hans", "race")
+		if r.Err != nil || r.Engine != "有道" || r.Text != "有道阶梯补发" {
+			t.Fatalf("race = %+v, want 有道 有道阶梯补发", r)
+		}
+		select {
+		case <-tencentCanceled:
+		case <-time.After(2 * time.Second):
+			t.Fatal("slow tencent request was not cancelled after youdao won")
+		}
+		deadline := time.Now().Add(300 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			assertBreakerClean(t, "tencent")
+			time.Sleep(5 * time.Millisecond)
+		}
+	})
+
+	t.Run("tencent youdao and microsoft failing falls back to google", func(t *testing.T) {
+		freshBreakers(t)
+		withMagpieStore(t, true)
+		stubRaceHTTP(t, func(req *http.Request) (*http.Response, error) {
+			if strings.Contains(req.URL.Host, "127.0.0.1") {
+				return cannedHTTP(502, `{"error":{"message":"down"}}`), nil
+			}
+			if strings.Contains(req.URL.Host, "dict.youdao.com") {
+				return cannedHTTP(502, `down`), nil
+			}
+			if strings.Contains(req.URL.Host, "edge.microsoft.com") {
+				return cannedHTTP(503, `unavailable`), nil
+			}
+			return cannedHTTP(200, `[[["谷歌最终兜底"]],null,"en"]`), nil
+		})
+
+		r := TranslateRace(context.Background(), "the source sentence", "en", "zh-Hans", "race")
+		if r.Err != nil || r.Engine != "谷歌" || r.Text != "谷歌最终兜底" {
+			t.Fatalf("race = %+v, want 谷歌 谷歌最终兜底", r)
+		}
 	})
 }
 

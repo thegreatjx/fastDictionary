@@ -1,0 +1,12 @@
+{
+  "mobile": {
+    "id": "androidlookup",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "ProcessTextPlugin",
+      "application": [
+        "<activity android:name=\"dev.mygo.ProcessTextActivity\" android:label=\"fast词典\" android:exported=\"true\" android:excludeFromRecents=\"true\" android:theme=\"@android:style/Theme.Translucent.NoTitleBar\"><intent-filter><action android:name=\"android.intent.action.PROCESS_TEXT\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:mimeType=\"text/plain\" /></intent-filter><intent-filter><action android:name=\"android.intent.action.SEND\" /><category android:name=\"android.intent.category.DEFAULT\" /><data android:mimeType=\"text/plain\" /></intent-filter></activity>"
+      ]
+    }
+  }
+}

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/http/httpproxy"
 )
 
 type engineProbeItem struct {
@@ -39,7 +41,7 @@ func proxyStatusSummary(cfg Config) string {
 		}
 		return "当前出口：自定义代理（" + u.String() + "）"
 	default:
-		if envU, err := http.ProxyFromEnvironment(req); err == nil && envU != nil {
+		if envU, err := httpproxy.FromEnvironment().ProxyFunc()(req.URL); err == nil && envU != nil {
 			return "当前出口：环境变量代理（" + envU.String() + "）"
 		}
 		st := cachedSystemProxy()
@@ -89,6 +91,13 @@ func (a *app) probeTranslateEnginesAsync() {
 		}
 		targets := []target{
 			{
+				name: "有道",
+				run: func(ctx context.Context) error {
+					_, err := YoudaoTranslate(ctx, "hello", "en", "zh-Hans")
+					return err
+				},
+			},
+			{
 				name: "微软",
 				run: func(ctx context.Context) error {
 					_, err := MicrosoftTranslate(ctx, "hello", "en", "zh-Hans")
@@ -105,7 +114,7 @@ func (a *app) probeTranslateEnginesAsync() {
 			{
 				name: "腾讯",
 				run: func(ctx context.Context) error {
-					_, err := tencentTranslate(ctx, "hello", "en", "zh-Hans")
+					_, err := tencentTranslate(ctx, "good morning", "en", "zh-Hans")
 					return err
 				},
 			},

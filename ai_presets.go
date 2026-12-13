@@ -3,17 +3,28 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"net/url"
 	"strings"
 )
 
 const (
-	magpieDefaultEndpoint = "http://127.0.0.1:3425/v1/chat/completions"
-	magpieDefaultModel    = "workbuddy-ai/deepseek-v4.1-flash"
-	geminiDefaultEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai/"
-	geminiDefaultModel    = "gemini-3.5-flash-lite"
-	geminiKeyURL          = "https://aistudio.google.com/apikey"
+	magpieDefaultEndpoint      = "http://127.0.0.1:3425/v1/chat/completions"
+	magpieDefaultModel         = "workbuddy-ai/deepseek-v4.1-flash"
+	minimaxDefaultEndpoint     = "https://api.minimaxi.com/v1"
+	minimaxIntlDefaultEndpoint = "https://api.minimax.io/v1"
+	minimaxDefaultModel        = "MiniMax-M3.1-Flash"
+	minimaxKeyURL              = "https://platform.minimaxi.com/user-center/basic-information/interface-key"
+	geminiDefaultEndpoint      = "https://generativelanguage.googleapis.com/v1beta/openai/"
+	geminiDefaultModel         = "gemini-3.5-flash-lite"
+	geminiKeyURL               = "https://aistudio.google.com/apikey"
 )
+
+var defaultMiniMaxModels = []string{
+	minimaxDefaultModel,
+	"MiniMax-M4",
+	"MiniMax-M3",
+}
 
 var defaultGeminiModels = []string{
 	geminiDefaultModel,
@@ -41,6 +52,20 @@ var aiPresets = []aiPreset{
 		ID: "magpie", Name: "本机 Magpie", Magpie: true,
 		BaseURL: magpieDefaultEndpoint,
 		Model:   magpieDefaultModel,
+	},
+	{
+		ID: "minimax", Name: "MiniMax（国内站）", NeedsKey: true,
+		BaseURL:      minimaxDefaultEndpoint,
+		Model:        minimaxDefaultModel,
+		ModelOptions: defaultMiniMaxModels,
+		KeyURL:       minimaxKeyURL,
+	},
+	{
+		ID: "minimax-intl", Name: "MiniMax（国际站）", NeedsKey: true,
+		BaseURL:      minimaxIntlDefaultEndpoint,
+		Model:        minimaxDefaultModel,
+		ModelOptions: defaultMiniMaxModels,
+		KeyURL:       "https://platform.minimax.io/",
 	},
 	{
 		ID: "deepseek", Name: "DeepSeek", NeedsKey: true,
@@ -147,7 +172,9 @@ func applyAIPreset(c *Config, p aiPreset) bool {
 		return false
 	}
 	c.rememberAISettingsFor(oldProvider)
-	_ = c.sealAIKey()
+	if err := c.sealAIKey(); err != nil {
+		log.Printf("fastDictionary: sealAIKey failed while switching from %s: %v", oldProvider, err)
+	}
 
 	c.AIProvider = p.ID
 	c.AIVision = false

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 type Entry struct {
@@ -85,9 +88,26 @@ func (e Entry) ExchangeLabel() string {
 type Store struct {
 	Paths []string
 
-	once   sync.Once
-	idx    *flatIndex
-	loaded bool
+	once  sync.Once
+	mu    sync.RWMutex
+	idx   *flatIndex
+	ready atomic.Bool
+}
+
+func (s *Store) currentIndex() *flatIndex {
+	s.mu.RLock()
+	idx := s.idx
+	s.mu.RUnlock()
+	return idx
+}
+
+func (s *Store) Close() error {
+	s.mu.Lock()
+	idx := s.idx
+	s.idx = nil
+	s.ready.Store(false)
+	s.mu.Unlock()
+	return idx.close()
 }
 
 func NewStore(paths ...string) *Store {
@@ -96,11 +116,25 @@ func NewStore(paths ...string) *Store {
 
 func DefaultPaths() []string {
 	var out []string
+	if res := os.Getenv("MYGO_RESOURCES"); res != "" {
+		out = append(out,
+			filepath.Join(res, "dict", "ecdict.tsv.gz"),
+			filepath.Join(res, "dict", "ecdict.tsv"),
+			filepath.Join(res, "ecdict.tsv.gz"),
+			filepath.Join(res, "ecdict.tsv"),
+		)
+	}
 	if exe, err := os.Executable(); err == nil {
 		base := filepath.Dir(exe)
-		out = append(out, filepath.Join(base, "dict", "ecdict.tsv.gz"))
+		out = append(out,
+			filepath.Join(base, "dict", "ecdict.tsv.gz"),
+			filepath.Join(base, "dict", "ecdict.tsv"),
+		)
 	}
-	out = append(out, filepath.Join("dict", "ecdict.tsv.gz"))
+	out = append(out,
+		filepath.Join("dict", "ecdict.tsv.gz"),
+		filepath.Join("dict", "ecdict.tsv"),
+	)
 	return out
 }
 
@@ -108,6 +142,10 @@ var defaultStore = &Store{}
 
 func Lookup(word string) (Entry, bool) {
 	return defaultStore.Lookup(word)
+}
+
+func LookupIfReady(word string) (Entry, bool) {
+	return defaultStore.LookupIfReady(word)
 }
 
 func PrefixSearch(prefix string, limit int) []Entry {
@@ -118,12 +156,56 @@ func Available() bool {
 	return defaultStore.Count() > 0
 }
 
+func Ready() bool {
+	return defaultStore.ready.Load()
+}
+
+func Count() int {
+	return defaultStore.Count()
+}
+
+func WarmAsync(onReady func()) {
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("fastDictionary: panic in offline.WarmAsync: %v", r)
+			}
+		}()
+		defaultStore.load()
+		if onReady != nil {
+			onReady()
+		}
+	}()
+}
+
+func WordsByTag(tag string, limit int) []Entry {
+	return defaultStore.WordsByTag(tag, limit)
+}
+
+func ScanWordsByTag(tag string, fn func(Entry) bool) {
+	defaultStore.ScanWordsByTag(tag, fn)
+}
+
+func fallbackIndexDir() string {
+	if runtime.GOOS == "android" {
+		if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+			return filepath.Join(dir, "fastDictionary")
+		}
+	}
+	if dir, err := os.UserCacheDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "fastDictionary")
+	}
+	return ""
+}
+
 func (s *Store) load() {
 	s.once.Do(func() {
+		defer s.ready.Store(true)
 		paths := s.Paths
 		if len(paths) == 0 {
 			paths = DefaultPaths()
 		}
+		fbDir := fallbackIndexDir()
 		for _, p := range paths {
 			info, err := os.Stat(p)
 			if err != nil {
@@ -133,17 +215,33 @@ func (s *Store) load() {
 			srcMod := info.ModTime().UnixNano()
 			idxPath := p + ".fdix"
 			if idx, ok := loadFlatIndexFile(idxPath, srcSize, srcMod); ok {
+				s.mu.Lock()
 				s.idx = idx
-				s.loaded = true
+				s.mu.Unlock()
 				return
+			}
+			var cacheIdxPath string
+			if fbDir != "" {
+				cacheIdxPath = filepath.Join(fbDir, filepath.Base(p)+".fdix")
+				if idx, ok := loadFlatIndexFile(cacheIdxPath, srcSize, srcMod); ok {
+					s.mu.Lock()
+					s.idx = idx
+					s.mu.Unlock()
+					return
+				}
 			}
 			f, err := os.Open(p)
 			if err != nil {
 				continue
 			}
+			var magic [2]byte
+			n, _ := f.Read(magic[:])
+			_, _ = f.Seek(0, io.SeekStart)
+			isGzip := (n == 2 && magic[0] == 0x1f && magic[1] == 0x8b) || strings.HasSuffix(strings.ToLower(p), ".gz")
+
 			var r io.Reader = f
 			var idx *flatIndex
-			if strings.HasSuffix(strings.ToLower(p), ".gz") {
+			if isGzip {
 				gz, gzErr := gzip.NewReader(f)
 				if gzErr != nil {
 					f.Close()
@@ -157,9 +255,22 @@ func (s *Store) load() {
 			}
 			f.Close()
 			if err == nil && idx != nil && idx.entryCount > 0 {
+				writtenPath := ""
+				if writeFlatIndexFile(idxPath, idx.data) == nil {
+					writtenPath = idxPath
+				} else if cacheIdxPath != "" {
+					if _ = os.MkdirAll(filepath.Dir(cacheIdxPath), 0o755); writeFlatIndexFile(cacheIdxPath, idx.data) == nil {
+						writtenPath = cacheIdxPath
+					}
+				}
+				if writtenPath != "" && runtime.GOOS != "windows" {
+					if mapped, ok := loadFlatIndexFile(writtenPath, srcSize, srcMod); ok {
+						idx = mapped
+					}
+				}
+				s.mu.Lock()
 				s.idx = idx
-				s.loaded = true
-				writeFlatIndexFile(idxPath, idx.data)
+				s.mu.Unlock()
 				return
 			}
 		}
@@ -168,7 +279,8 @@ func (s *Store) load() {
 
 func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 	s.load()
-	if s.idx == nil || s.idx.entryCount == 0 || limit <= 0 {
+	idx := s.currentIndex()
+	if idx == nil || idx.entryCount == 0 || limit <= 0 {
 		return nil
 	}
 	p := strings.ToLower(strings.TrimSpace(prefix))
@@ -176,7 +288,7 @@ func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 		return nil
 	}
 	pBytes := []byte(p)
-	start, _ := s.idx.findEntry(pBytes)
+	start, _ := idx.findEntry(pBytes)
 	maxScan := limit * 128
 	if maxScan < 8192 {
 		maxScan = 8192
@@ -184,8 +296,8 @@ func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 	exactIdx := -1
 	taggedIdx := make([]int, 0, limit)
 	plainIdx := make([]int, 0, limit)
-	for i := start; i < s.idx.entryCount && i-start < maxScan; i++ {
-		k := s.idx.entryKey(i)
+	for i := start; i < idx.entryCount && i-start < maxScan; i++ {
+		k := idx.entryKey(i)
 		if !bytes.HasPrefix(k, pBytes) {
 			break
 		}
@@ -193,7 +305,7 @@ func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 			exactIdx = i
 			continue
 		}
-		if s.idx.entryFlags(i)&flagHasTag != 0 {
+		if idx.entryFlags(i)&flagHasTag != 0 {
 			if len(taggedIdx) < limit {
 				taggedIdx = append(taggedIdx, i)
 			}
@@ -206,34 +318,92 @@ func (s *Store) PrefixSearch(prefix string, limit int) []Entry {
 	}
 	out := make([]Entry, 0, limit)
 	if exactIdx >= 0 {
-		out = append(out, s.idx.decodeEntry(exactIdx))
+		out = append(out, idx.decodeEntry(exactIdx))
 	}
 	for _, i := range taggedIdx {
 		if len(out) >= limit {
 			break
 		}
-		out = append(out, s.idx.decodeEntry(i))
+		out = append(out, idx.decodeEntry(i))
 	}
 	for _, i := range plainIdx {
 		if len(out) >= limit {
 			break
 		}
-		out = append(out, s.idx.decodeEntry(i))
+		out = append(out, idx.decodeEntry(i))
 	}
 	return out
 }
 
 func (s *Store) Count() int {
 	s.load()
-	if s.idx == nil {
+	idx := s.currentIndex()
+	if idx == nil {
 		return 0
 	}
-	return s.idx.entryCount
+	return idx.entryCount
+}
+
+func (s *Store) ScanWordsByTag(tag string, fn func(Entry) bool) {
+	if fn == nil {
+		return
+	}
+	s.load()
+	idx := s.currentIndex()
+	if idx == nil || idx.entryCount == 0 {
+		return
+	}
+	want := strings.ToLower(strings.TrimSpace(tag))
+	if want == "" {
+		return
+	}
+	for i := 0; i < idx.entryCount; i++ {
+		if idx.entryFlags(i)&flagHasTag == 0 {
+			continue
+		}
+		e := idx.decodeEntry(i)
+		if e.Word == "" || e.Translation == "" {
+			continue
+		}
+		matched := false
+		for _, tok := range strings.Fields(strings.ToLower(e.Tag)) {
+			if tok == want {
+				matched = true
+				break
+			}
+		}
+		if matched && !fn(e) {
+			return
+		}
+	}
+}
+
+func (s *Store) WordsByTag(tag string, limit int) []Entry {
+	if limit <= 0 {
+		return nil
+	}
+	out := make([]Entry, 0, limit)
+	s.ScanWordsByTag(tag, func(e Entry) bool {
+		out = append(out, e)
+		return len(out) < limit
+	})
+	return out
+}
+
+func (s *Store) LookupIfReady(word string) (Entry, bool) {
+	if !s.ready.Load() {
+		return Entry{}, false
+	}
+	return s.lookupIdx(s.currentIndex(), word)
 }
 
 func (s *Store) Lookup(word string) (Entry, bool) {
 	s.load()
-	if s.idx == nil || s.idx.entryCount == 0 {
+	return s.lookupIdx(s.currentIndex(), word)
+}
+
+func (s *Store) lookupIdx(idx *flatIndex, word string) (Entry, bool) {
+	if idx == nil || idx.entryCount == 0 {
 		return Entry{}, false
 	}
 	key := strings.ToLower(strings.TrimSpace(word))
@@ -248,15 +418,15 @@ func (s *Store) Lookup(word string) (Entry, bool) {
 	} else {
 		kb = []byte(key)
 	}
-	if i, ok := s.idx.findEntry(kb); ok {
-		return s.idx.decodeEntry(i), true
+	if i, ok := idx.findEntry(kb); ok {
+		return idx.decodeEntry(i), true
 	}
-	if i, ok := s.idx.findLemma(kb); ok {
-		return s.idx.decodeEntry(i), true
+	if i, ok := idx.findLemma(kb); ok {
+		return idx.decodeEntry(i), true
 	}
 	for _, cand := range simpleStemCandidates(key) {
-		if i, ok := s.idx.findEntry([]byte(cand)); ok {
-			return s.idx.decodeEntry(i), true
+		if i, ok := idx.findEntry([]byte(cand)); ok {
+			return idx.decodeEntry(i), true
 		}
 	}
 	return Entry{}, false

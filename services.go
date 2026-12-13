@@ -224,6 +224,13 @@ func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (s
 		resp, err := client.Do(req)
 		if err != nil {
 			lastErr = err
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+				return "", "", err
+			}
+			var ne interface{ Timeout() bool }
+			if pinned && errors.As(err, &ne) && ne.Timeout() {
+				return "", "", err
+			}
 			continue
 		}
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -232,7 +239,10 @@ func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (s
 			lastErr = readErr
 			continue
 		}
-		if resp.StatusCode == 429 || resp.StatusCode == 503 {
+		if resp.StatusCode == 429 {
+			return "", "", fmt.Errorf("google: http 429")
+		}
+		if resp.StatusCode == 503 {
 			lastErr = fmt.Errorf("google: http %d", resp.StatusCode)
 			continue
 		}
@@ -373,13 +383,30 @@ type raceResult struct {
 	Untranslated bool
 }
 
-const racePreferred = "微软"
+var hedgeDelayNs atomic.Int64
 
-const raceGrace = 350 * time.Millisecond
+func init() {
+	hedgeDelayNs.Store(int64(2500 * time.Millisecond))
+}
+
+func getHedgeDelay() time.Duration {
+	d := time.Duration(hedgeDelayNs.Load())
+	if d <= 0 {
+		return 2500 * time.Millisecond
+	}
+	return d
+}
+
+func setHedgeDelay(d time.Duration) time.Duration {
+	return time.Duration(hedgeDelayNs.Swap(int64(d)))
+}
 
 func shouldRecordBreaker(ctx context.Context, err error) bool {
 	if err == nil {
 		return true
+	}
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return false
 	}
 	if errors.Is(err, context.Canceled) {
 		return false
@@ -394,7 +421,7 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 	ctx2, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	if mode == "microsoft" || mode == "google" || mode == "tencent" {
+	if mode == "microsoft" || mode == "google" || mode == "tencent" || mode == "youdao" {
 		var res raceResult
 		switch mode {
 		case "microsoft":
@@ -409,6 +436,12 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 				currentBreaker().record("tencent", err)
 			}
 			res = raceResult{Text: r.Text, Engine: "腾讯", Detected: r.Detected, Err: err}
+		case "youdao":
+			r, err := YoudaoTranslate(ctx2, text, from, to)
+			if shouldRecordBreaker(ctx2, err) {
+				currentBreaker().record("youdao", err)
+			}
+			res = raceResult{Text: r.Text, Engine: "有道", Detected: r.Detected, Err: err}
 		default:
 			t, d, err := googleTranslate(ctx2, text, from, to, true)
 			if shouldRecordBreaker(ctx2, err) {
@@ -423,8 +456,20 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 		name string
 		run  func() (string, string, error)
 	}
-	cands := make([]contender, 0, 3)
+	cands := make([]contender, 0, 4)
 
+	if tencentRaceEnabled() && tencentSupportsTarget(to) && currentBreaker().allow("tencent") {
+		cands = append(cands, contender{"腾讯", func() (string, string, error) {
+			r, err := tencentTranslate(ctx2, text, from, to)
+			return r.Text, r.Detected, err
+		}})
+	}
+	if youdaoSupportsTarget(to) && currentBreaker().allow("youdao") {
+		cands = append(cands, contender{"有道", func() (string, string, error) {
+			r, err := YoudaoTranslate(ctx2, text, from, to)
+			return r.Text, r.Detected, err
+		}})
+	}
 	if currentBreaker().allow("microsoft") {
 		cands = append(cands, contender{"微软", func() (string, string, error) {
 			r, err := MicrosoftTranslate(ctx2, text, from, to)
@@ -436,13 +481,19 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 			return googleTranslate(ctx2, text, from, to, false)
 		}})
 	}
-	if tencentSupportsTarget(to) && currentBreaker().allow("tencent") {
-		cands = append(cands, contender{"腾讯", func() (string, string, error) {
-			r, err := tencentTranslate(ctx2, text, from, to)
-			return r.Text, r.Detected, err
-		}})
-	}
 	if len(cands) == 0 {
+		if tencentRaceEnabled() && tencentSupportsTarget(to) {
+			cands = append(cands, contender{"腾讯", func() (string, string, error) {
+				r, err := tencentTranslate(ctx2, text, from, to)
+				return r.Text, r.Detected, err
+			}})
+		}
+		if youdaoSupportsTarget(to) {
+			cands = append(cands, contender{"有道", func() (string, string, error) {
+				r, err := YoudaoTranslate(ctx2, text, from, to)
+				return r.Text, r.Detected, err
+			}})
+		}
 		cands = append(cands,
 			contender{"微软", func() (string, string, error) {
 				r, err := MicrosoftTranslate(ctx2, text, from, to)
@@ -452,91 +503,122 @@ func TranslateRace(ctx context.Context, text, from, to, mode string) raceResult 
 				return googleTranslate(ctx2, text, from, to, false)
 			}},
 		)
-		if tencentSupportsTarget(to) {
-			cands = append(cands, contender{"腾讯", func() (string, string, error) {
-				r, err := tencentTranslate(ctx2, text, from, to)
-				return r.Text, r.Detected, err
-			}})
-		}
-	}
-
-	preferredPending := false
-	for _, c := range cands {
-		if c.name == racePreferred {
-			preferredPending = true
-		}
-	}
-
-	ch := make(chan raceResult, len(cands))
-	for _, c := range cands {
-		c := c
-		go func() {
-			defer recoverLog("services.go:TranslateRace")
-			txt, det, err := c.run()
-			if shouldRecordBreaker(ctx2, err) {
-				currentBreaker().record(engineKey(c.name), err)
-			}
-			ch <- raceResult{Text: txt, Engine: c.name, Detected: det, Err: err}
-		}()
 	}
 
 	var errs []string
-	var held *raceResult
 	var echoed *raceResult
-	var graceTimer *time.Timer
-	var grace <-chan time.Time
-	defer func() {
-		if graceTimer != nil {
-			graceTimer.Stop()
-		}
-	}()
-	for i := 0; i < len(cands); i++ {
-		var r raceResult
-		select {
-		case r = <-ch:
-		case <-grace:
-			cancel()
-			return *held
-		}
+
+	evalResult := func(r raceResult) (raceResult, bool) {
 		if r.Err == nil {
 			r.Text = repairSplitLatin(text, r.Text)
 		}
-		if r.Engine == racePreferred {
-			preferredPending = false
-		}
 		if r.Err == nil && r.Text != "" && looksUntranslated(text, r.Text, from, to) {
 			r.Untranslated = true
-			echoed = &r
-			continue
+			if echoed == nil {
+				copied := r
+				echoed = &copied
+			}
+			return r, false
 		}
 		if r.Err == nil && r.Text != "" {
-			if r.Engine == racePreferred || !preferredPending {
-				cancel()
-				return r
-			}
-			if held == nil {
-				held = &r
-				graceTimer = time.NewTimer(raceGrace)
-				grace = graceTimer.C
-			}
-			continue
+			return r, true
 		}
 		if r.Err != nil {
 			errs = append(errs, r.Err.Error())
 		} else {
 			errs = append(errs, r.Engine+": empty result")
 		}
-		if held != nil && !preferredPending {
-			cancel()
-			return *held
+		return r, false
+	}
+
+	idx := 0
+	if len(cands) >= 2 && ctx2.Err() == nil {
+		idx = 2
+		ch := make(chan raceResult, 2)
+		launch := func(c contender) {
+			go func() {
+				sent := false
+				defer func() {
+					if !sent {
+						ch <- raceResult{Engine: c.name, Err: fmt.Errorf("%s: panic", c.name)}
+					}
+				}()
+				defer recoverLog("services.go:TranslateRace")
+				txt, det, err := c.run()
+				if shouldRecordBreaker(ctx2, err) {
+					currentBreaker().record(engineKey(c.name), err)
+				}
+				sent = true
+				ch <- raceResult{Text: txt, Engine: c.name, Detected: det, Err: err}
+			}()
+		}
+
+		launch(cands[0])
+		hedgeTimer := time.NewTimer(getHedgeDelay())
+		defer hedgeTimer.Stop()
+
+		pending := 1
+		hedged := false
+		select {
+		case r := <-ch:
+			pending--
+			if win, ok := evalResult(r); ok {
+				cancel()
+				return win
+			}
+			if ctx2.Err() == nil {
+				launch(cands[1])
+				pending++
+				hedged = true
+			}
+		case <-hedgeTimer.C:
+			if ctx2.Err() == nil {
+				launch(cands[1])
+				pending++
+				hedged = true
+			}
+		case <-ctx2.Done():
+			errs = append(errs, ctx2.Err().Error())
+			pending = 0
+			idx = len(cands)
+		}
+
+		for pending > 0 {
+			select {
+			case r := <-ch:
+				pending--
+				if win, ok := evalResult(r); ok {
+					cancel()
+					return win
+				}
+				if !hedged && ctx2.Err() == nil {
+					launch(cands[1])
+					pending++
+					hedged = true
+				}
+			case <-ctx2.Done():
+				errs = append(errs, ctx2.Err().Error())
+				pending = 0
+				idx = len(cands)
+			}
 		}
 	}
-	if held != nil {
-		cancel()
-		return *held
+
+	for ; idx < len(cands); idx++ {
+		if ctx2.Err() != nil {
+			errs = append(errs, ctx2.Err().Error())
+			break
+		}
+		c := cands[idx]
+		txt, det, err := c.run()
+		if shouldRecordBreaker(ctx2, err) {
+			currentBreaker().record(engineKey(c.name), err)
+		}
+		if win, ok := evalResult(raceResult{Text: txt, Engine: c.name, Detected: det, Err: err}); ok {
+			return win
+		}
 	}
 	if echoed != nil {
-		cancel()
 		return *echoed
 	}
 	return raceResult{Err: fmt.Errorf("all engines failed: %s", strings.Join(errs, " | "))}
@@ -635,18 +717,32 @@ func engineKey(display string) string {
 		return "google"
 	case "腾讯":
 		return "tencent"
+	case "有道":
+		return "youdao"
 	}
 	return display
 }
 
 func (b *engineBreaker) record(name string, err error) {
 	if err != nil {
-		b.fail(name)
 		b.mu.Lock()
+		if b.fails == nil {
+			b.fails = map[string]int{}
+		}
+		if b.until == nil {
+			b.until = map[string]time.Time{}
+		}
 		if b.lastErr == nil {
 			b.lastErr = map[string]string{}
 		}
+		b.fails[name]++
+		if b.fails[name] >= breakerThreshold {
+			b.until[name] = time.Now().Add(breakerCooldown)
+		}
 		b.lastErr[name] = err.Error()
+		if name == "google" && strings.Contains(err.Error(), "http 429") {
+			b.until[name] = time.Now().Add(breakerCooldown429)
+		}
 		b.mu.Unlock()
 		return
 	}
@@ -678,9 +774,10 @@ func (b *engineBreaker) health(name string) engineHealth {
 
 func engineHealths() []engineHealth {
 	names := []struct{ key, label string }{
+		{"tencent", "腾讯"},
+		{"youdao", "有道"},
 		{"microsoft", "微软"},
 		{"google", "谷歌"},
-		{"tencent", "腾讯"},
 	}
 	out := make([]engineHealth, 0, len(names))
 	for _, item := range names {
@@ -734,6 +831,8 @@ const breakerThreshold = 2
 
 const breakerCooldown = 60 * time.Second
 
+const breakerCooldown429 = 5 * time.Minute
+
 func (b *engineBreaker) allow(name string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -744,6 +843,7 @@ func (b *engineBreaker) allow(name string) bool {
 	if time.Now().After(until) {
 		delete(b.until, name)
 		delete(b.fails, name)
+		delete(b.lastErr, name)
 		return true
 	}
 	return false

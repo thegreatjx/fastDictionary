@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -155,7 +156,7 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("User-Agent", "fastDictionary (Windows)")
+	req.Header.Set("User-Agent", aiUserAgent())
 	aiSetAuth(req, conn.Key)
 
 	resp, err := aiHTTPClient.Do(req)
@@ -227,7 +228,7 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 			if msg == "" {
 				msg = "服务在流式响应中返回了错误。"
 			}
-			return sb.String(), &aiFailure{kind: aiFailureBadRequest, msg: redactAIKey(msg, conn.Key)}
+			return sb.String(), &aiFailure{kind: classifyStreamErrorKind(payload, msg), msg: redactAIKey(msg, conn.Key)}
 		}
 		if len(chunk.Choices) > 0 {
 			if c := chunk.Choices[0].Delta.Content; c != "" {
@@ -270,6 +271,22 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 		return out, &aiFailure{kind: aiFailureProtocol, msg: "服务返回的内容超过 8MB，已停止接收。"}
 	}
 	return out, nil
+}
+
+func aiUserAgent() string {
+	return "fastDictionary (" + runtime.GOOS + ")"
+}
+
+func classifyStreamErrorKind(payload, msg string) aiFailureKind {
+	low := strings.ToLower(payload + " " + msg)
+	switch {
+	case strings.Contains(low, "rate_limit"), strings.Contains(low, "rate limit"), strings.Contains(low, "too many requests"), strings.Contains(low, "429"):
+		return aiFailureRateLimit
+	case strings.Contains(low, "overloaded"), strings.Contains(low, "server_error"), strings.Contains(low, "internal error"), strings.Contains(low, "unavailable"), strings.Contains(low, "502"), strings.Contains(low, "503"), strings.Contains(low, "504"):
+		return aiFailureServer
+	default:
+		return aiFailureBadRequest
+	}
 }
 
 func aiSetAuth(req *http.Request, key string) {
@@ -337,7 +354,7 @@ func FetchAvailableModels(ctx context.Context, conn aiConn) ([]string, error) {
 		return nil, &aiFailure{kind: aiFailureBadRequest, msg: "无效的模型列表地址。"}
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "fastDictionary (Windows)")
+	req.Header.Set("User-Agent", aiUserAgent())
 	aiSetAuth(req, conn.Key)
 
 	resp, err := aiHTTPClient.Do(req)

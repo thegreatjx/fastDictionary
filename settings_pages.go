@@ -254,17 +254,18 @@ func (a *app) pageSelection(c *ui.Context, t *ui.Theme, cfg Config) {
 }
 
 func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "翻译", "微软、谷歌、腾讯三家都免密钥，装上就能用；竞速是三家并发，微软有 350ms 宽限，慢一点但更准。")
+	PageTitle(c, t, "翻译", "默认优先有道，超时或失败依次由微软、谷歌兜底；若启用本机 Magpie，自动优先走腾讯混元 HY。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "翻译引擎", func(sc *settingCard) {
-			sc.Row("引擎模式", "竞速：三家并发，先回来先用；腾讯只参与它支持的目标语言。", func() {
-				SegmentedControlMapped(c, false, cfg.EngineMode, func(mode string) {
+			sc.Row("引擎模式", "自动模式：启用 Magpie 时优先腾讯 HY，否则默认有道 → 微软 → 谷歌阶梯兜底。", func() {
+				SegmentedControlMapped(c, true, cfg.EngineMode, func(mode string) {
 					a.store.Update(func(c *Config) { c.EngineMode = mode })
 				},
-					SegmentedOption[string]{Value: "race", Label: "竞速"},
-					SegmentedOption[string]{Value: "microsoft", Label: "仅微软"},
-					SegmentedOption[string]{Value: "google", Label: "仅谷歌"},
-					SegmentedOption[string]{Value: "tencent", Label: "仅腾讯"},
+					SegmentedOption[string]{Value: "race", Label: "自动"},
+					SegmentedOption[string]{Value: "tencent", Label: "腾讯 HY"},
+					SegmentedOption[string]{Value: "youdao", Label: "有道"},
+					SegmentedOption[string]{Value: "microsoft", Label: "微软"},
+					SegmentedOption[string]{Value: "google", Label: "谷歌"},
 				)
 			})
 			sc.Row("引擎状态", "某个引擎连续失败两次会暂时跳过，不影响其他引擎继续翻译。", func() {
@@ -1026,7 +1027,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "版本信息", func(sc *settingCard) {
 			rows := [][2]string{
 				{"构建", buildStamp},
-				{"翻译引擎", "微软 translatetext、谷歌 gtx、腾讯翻译君，免鉴权竞速"},
+				{"翻译引擎", "默认有道 / 微软 / 谷歌阶梯兜底（启用 Magpie 时优先腾讯 HY）"},
 				{"词典与音标", "有道 jsonapi（英/美 IPA）"},
 				{"发音", "Edge TTS 流式语音，失败时回落系统 SAPI"},
 				{"OCR 引擎", "Indra OCR 本地推理，缺模型时回落 Windows.Media.Ocr"},

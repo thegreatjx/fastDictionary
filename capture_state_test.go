@@ -103,3 +103,16 @@ func TestCaptureEntryPointsShareStrategy(t *testing.T) {
 		}
 	}
 }
+
+func TestPreferCopyCaptureBrowsers(t *testing.T) {
+	for _, browser := range []string{"chrome.exe", "MSEdge.exe", "firefox.exe", "brave.exe", "arc.exe"} {
+		if !preferCopyCapture(browser) {
+			t.Errorf("preferCopyCapture(%q) = false, want true", browser)
+		}
+	}
+	for _, nonBrowser := range []string{"notepad.exe", "code.exe", "wt.exe", "Acrobat.exe", ""} {
+		if preferCopyCapture(nonBrowser) {
+			t.Errorf("preferCopyCapture(%q) = true, want false", nonBrowser)
+		}
+	}
+}
