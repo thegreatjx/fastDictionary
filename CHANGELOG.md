@@ -1,5 +1,42 @@
 # 更新日志
 
+## 1.8.0 — 2026-12-13（全链路并发竞态收口 · Windows Hook/OCR/截屏加固 · Android 移动版与双端 UI 精修）
+
+### 变更
+
+- **翻译竞速、熔断器、有道/腾讯引擎与代理竞态修复（`services.go`、`youdao.go`、`tencent.go`、`internal/proxy/proxy.go`、`config.go`、`diagnostics.go`）**：
+  - `TranslateRace` 补全候选协程 panic 兜底回写防止死锁、所有 `select` 补齐 `<-ctx2.Done()` 即时退出、通用化阶梯补位逻辑并将 `hedgeDelay` 迁移为原子变量；`shouldRecordBreaker` 仅忽略明确取消错误，`engineBreaker.record` 合并单锁并在冷却过期后清空 `lastErr`；`googleTranslate` 重试及时响应取消与单引擎超时。
+  - 腾讯混元 `127.0.0.1:3425`（Magpie）仅在明确启用 Magpie 时加入默认竞速，否则默认按「有道 → 微软 → 谷歌」阶梯兜底；`tencentTranslate` 补全 HTTP 200 JSON 解析错误检查。
+  - `youdaoKeyCache` 接入代际校验与单飞合并（`inflight`），仅在使用缓存密钥且触发鉴权类错误时刷新重试；`internal/proxy` 改为动态 `httpproxy.FromEnvironment()` 消除环境变量 `sync.Once` 冻结；`activeStore` 全面迁移至 `atomic.Pointer[store]`；诊断页补充有道引擎连通性测速。
+- **AI 流式分析、离线词典 `.fdix` 索引与生词本 FSRS/学习计划加固（`popup_actions.go`、`ai_client.go`、`home.go`、`internal/offline/*`、`vocabulary.go`、`vocab_review.go`、`vocab_plan.go`、`vocab_session.go`）**：
+  - `a.grammarResult` 在预填与流式增量写入时全部改为 Copy-on-Write，彻底消除与 UI 快照读取的指针数据竞争；`prefillActionTranslation` 绑定调用方 `ctx`；`refineWithAI` 重试可取消并前置校验视觉权限；`ai_client.go` 细分流中途 SSE 限流/服务端错误与平台动态 User-Agent；`homeState` 新增 `transCancel` 与 `recentVer`。
+  - `internal/offline` 为 `.fdix` mmap 补齐失败解映射与 `Store.Close()`，以 64 位无符号校验修复 32 位端负数 `lemmaCount` 越界风险，写入增加 `f.Sync()` 与 Windows 重命名重试，Android 索引改落 `UserConfigDir()` 防缓存淘汰触发 `SIGBUS`，新增非阻塞 `LookupIfReady` 与 `ScanWordsByTag`。
+  - `VocabularyStore` / `StudyPlanStore` 分离 `saveMu`、版本自增并入写锁防止缓存倒退，补齐 `AddLocal`/`DeleteByTerm` 消除背词入库 3 秒 UI 卡顿及撤销误删既有生词；限制 FSRS `Stability` 上限与遗忘后上限（`<= 3.0`）；修复同轮重现卡片重复膨胀间隔、考纲词书计数截断及打卡连胜撤销回滚。
+- **Windows 桌面端 Hook / 取词 / Indra OCR / 截屏 / 生命周期加固（`hook.go`、`capture.go`、`elevation.go`、`selicon.go`、`snip.go`、`uia.go`、`indra_ocr.go`、`internal/ocr/indra.go`、`popup.go`、`main.go`）**：
+  - `hook.go` 过滤 `LLKHF_INJECTED` 注入键、把 `windowAt`/`isOwnProcess` 移出低级钩子回调防止系统摘钩、新增 `inputEpoch` 防止过期划词抢占、修复 Shift+方向键释放时机、启动调用 `PeekMessageW` 消除消息队列竞态并支持 `stopHookThread()` 优雅退出。
+  - `capture.go` 在原地替换与复制取词中补齐前台窗口核验、自进程防护与剪贴板序列号校验；`elevation.go` 将跨进程 `ERROR_ACCESS_DENIED` 正确识别为提权目标；`selicon.go` 为浮层创建加锁、防竞态定时器与逐帧命中区原子替换。
+  - `snip.go` 补全 `LockOSThread` 与桌面句柄恢复、先占位再分配 GDI、`defer EndPaint`、唯一截屏文件（`writeUniqueSnipPNG`）与退出关闭遮罩；`indra_ocr.go` / `internal/ocr/indra.go` 引入 `idleSeq` 与 `loadMu` 串行防止空闲卸载竞态并异步释放；`popup.go`/`ocr.go` 用 UI 线程草稿镜像隔离文本编辑与锁保护窗口几何；`quitApp`/`flushOnBeforeQuit` 统一收尾清理。
+- **桌面端与 Android 移动端双端 UI、主题与交互精修（`theme.go`、`mobile_theme.go`、`popup_translation.go`、`settings_pages.go`、`actions.go`、`home_split.go`、`vocab_review_view.go`、`mobile_*_android.go`、`internal/androidlookup/*`、`mygo.json`、`scripts/build-android.ps1`）**：
+  - **桌面端**：暖纸主题 `AccentText` 去纯白（`#FCFBF8`）、`PrimaryButton` 去投影、CEFR 徽标改为中性墨阶、`SurfaceSubtle` 与 `AccentSoft` 分离；词卡主词头统一 `26px`、底部引擎按钮紧凑化、设置页引擎分段控件改为 5 项单行紧凑布局、工作台长难句与写作切换无框左右双栏、生词复习接入 FSRS 预测间隔提示。
+  - **Android 端**：独立 `mobile_theme.go` 实现完整深色模式（通过 WCAG AA >= 4.5:1 对比度校验）并消除状态栏接缝，软键盘弹出自动隐藏底栏，全面支持系统返回键分层回退与 Toast 反馈；重构 `ProcessTextActivity.kt` 线程安全 TTS（失败正确回调 Go 兜底）与冷启动 URL 缓存去重；查词页采用 `LookupIfReady` 零阻塞、支持联想/历史/收藏切换与联网双语例句；翻译页以原生 `mobile.Sheet` 替代桌面菜单并补齐语言互换、朗读、字数与重试；背词页修复退出空指针崩溃、拆分各子页滚动状态、修复筛词分页与撤销上词、词库管理新增搜索/分页加载与二次删词确认；构建脚本排除桌面资源与 `onnxruntime`/`spell_en.txt`，APK 体积缩减约 1.9 MB。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build -tags mygo_nowebview ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`1088` 项测试及子测试通过，`10` 项跳过，`0` 失败。
+- `go test -race -count=1 ./...` 与 3 轮高频竞态回归压测（`go test -race -count=3 -run "..." ./...`）：全仓 5 个有测试包均 0 竞态、0 失败通过。
+- 原生界面截图：`build/ui-evidence/20261213-152919-home-light-sky`（主工作台）、`build/ui-evidence/20261213-152921-word-light-sky`（词卡弹窗）、`build/ui-evidence/20261213-152922-grammar-light-sky`（长难句分析）、`build/ui-evidence/20261213-152923-settings-light-sky`（设置 → 翻译引擎），manifest 记录 e2e exe SHA256 `EA2B8FBEB2CE127A…`、主题 `light / sky`。
+- Android NDK + Gradle 真机包构建：`.\scripts\build-android.ps1 -Platform android/arm64` 一次编过，产出 `build/android/fastdictionary-1.8.0.apk` 与 `.aab`。
+
+### 分发
+
+- 源码提交：`ab2f3e6`
+- Windows 桌面端：`fastDictionary-v2026.12.13-win64.zip`（`71,412,202 bytes`；内含 `fastDictionary.exe` `18,556,416 bytes`）
+  - SHA256：`0B0F5714E78EC8FF8D4E2A8414EDF9EB11BFA4193E370C40F6701C1DDF76526E`
+- Android 移动端（包名保持 `com.example.fastdictionary`）：
+  - APK：`build/android/fastdictionary-1.8.0.apk`（`35,580,864 bytes`），SHA256：`5494EC8BB64D1FCC83567841D1EBE9984CD0993EE476638939055465B3F012AF`
+  - AAB：`build/android/fastdictionary-1.8.0.aab`（`25,266,720 bytes`），SHA256：`3E369D64470DF15C882412EAD85A1AECDDD5413C8FC8A8C8AD74739F4EF39757`
+
 ## 1.7.0 — 2026-11-30（MyGo 原生架构 · 白昼轻纸面提示气泡 · 跨平台音频/OCR/密钥 · 分栏工作台）
 
 ### 变更
