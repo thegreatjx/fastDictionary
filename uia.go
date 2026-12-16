@@ -118,8 +118,24 @@ func comApt(fn func() error) error {
 }
 
 const (
-	uiaTextPatternID        = 10014
-	uiaIsPasswordPropertyID = 30019
+	uiaTextPatternID                    = 10014
+	uiaControlTypePropertyID            = 30003
+	uiaIsPasswordPropertyID             = 30019
+	uiaIsTextPatternAvailablePropertyID = 30040
+
+	uiaControlTypeEdit      = 50004
+	uiaControlTypeHyperlink = 50005
+	uiaControlTypeMenu      = 50009
+	uiaControlTypeMenuBar   = 50010
+	uiaControlTypeMenuItem  = 50011
+	uiaControlTypeScrollBar = 50014
+	uiaControlTypeSlider    = 50015
+	uiaControlTypeTab       = 50018
+	uiaControlTypeTabItem   = 50019
+	uiaControlTypeText      = 50020
+	uiaControlTypeThumb     = 50027
+	uiaControlTypeDocument  = 50030
+	uiaControlTypeTitleBar  = 50037
 
 	treeScopeSubtree = 7
 )
@@ -128,7 +144,10 @@ const (
 	slotUiaElementFromHandle   = 6
 	slotUiaElementFromPoint    = 7
 	slotUiaGetFocusedElement   = 8
+	slotUiaControlViewWalker   = 14
 	slotUiaCreateTrueCondition = 21
+
+	slotTreeWalkerGetParentElement = 3
 
 	slotElementFindAll                 = 6
 	slotElementGetCurrentPropertyValue = 10
@@ -297,12 +316,15 @@ type uiaWorker struct {
 }
 
 type uiaResult struct {
-	sel selection
-	err error
+	sel         selection
+	surfaceText bool
+	err         error
 }
 
 type uiaJob struct {
-	done chan uiaResult
+	pt    winPoint
+	usePt bool
+	done  chan uiaResult
 }
 
 const (
@@ -339,7 +361,7 @@ func newUIAWorker() *uiaWorker {
 			uiaMu.Unlock()
 		}()
 		_ = comApt(func() error {
-			var uia uintptr
+			var uia, walker uintptr
 			ensureUIA := func() uintptr {
 				if uia != 0 {
 					return uia
@@ -353,9 +375,21 @@ func newUIAWorker() *uiaWorker {
 				}
 				return uia
 			}
+			ensureWalker := func(inst uintptr) uintptr {
+				if walker != 0 || inst == 0 {
+					return walker
+				}
+				if hr := comCall(inst, slotUiaControlViewWalker, uintptr(unsafe.Pointer(&walker))); hr != 0 {
+					walker = 0
+				}
+				return walker
+			}
 			for {
 				select {
 				case <-w.stopCh:
+					if walker != 0 {
+						comRelease(walker)
+					}
 					if uia != 0 {
 						comRelease(uia)
 					}
@@ -366,8 +400,8 @@ func newUIAWorker() *uiaWorker {
 						job.done <- uiaResult{err: ErrNoUIA}
 						continue
 					}
-					sel, err := queryUIAOnce(inst)
-					job.done <- uiaResult{sel: sel, err: err}
+					sel, surfaceText, err := queryUIAOnce(inst, ensureWalker(inst), job.pt, job.usePt)
+					job.done <- uiaResult{sel: sel, surfaceText: surfaceText, err: err}
 				}
 			}
 		})
@@ -401,7 +435,86 @@ func elementProcessID(el uintptr) (int32, bool) {
 	return pid, true
 }
 
-func queryUIAOnce(uia uintptr) (selection, error) {
+func elementTextSignal(el uintptr) (isTextControl, hasTextPattern, isChrome bool) {
+	if el == 0 {
+		return false, false, false
+	}
+	var tp variant
+	if hr := comCall(el, slotElementGetCurrentPropertyValue,
+		uiaIsTextPatternAvailablePropertyID, uintptr(unsafe.Pointer(&tp))); hr == 0 {
+		hasTextPattern = tp.VT == vtBool && int16(tp.Val) != 0
+		tp.clear()
+	}
+	var ct variant
+	if hr := comCall(el, slotElementGetCurrentPropertyValue,
+		uiaControlTypePropertyID, uintptr(unsafe.Pointer(&ct))); hr == 0 {
+		if ct.VT == vtI4 {
+			switch int32(uint32(ct.Val)) {
+			case uiaControlTypeEdit, uiaControlTypeHyperlink, uiaControlTypeText, uiaControlTypeDocument:
+				isTextControl = true
+			case uiaControlTypeMenu, uiaControlTypeMenuBar, uiaControlTypeMenuItem,
+				uiaControlTypeScrollBar, uiaControlTypeSlider, uiaControlTypeTab,
+				uiaControlTypeTabItem, uiaControlTypeThumb, uiaControlTypeTitleBar:
+				isChrome = true
+			}
+		}
+		ct.clear()
+	}
+	return isTextControl, hasTextPattern, isChrome
+}
+
+func selectionFromPointElement(uia, walker uintptr, pt winPoint) (sel selection, surfaceText bool, isChrome bool, ok bool) {
+	var under uintptr
+	if hr := comCall(uia, slotUiaElementFromPoint, pointArg(pt.X, pt.Y), uintptr(unsafe.Pointer(&under))); hr != 0 || under == 0 {
+		return selection{}, false, false, false
+	}
+	if pid, ownOK := elementProcessID(under); ownOK && pid == int32(currentProcessID()) {
+		comRelease(under)
+		return selection{}, false, true, false
+	}
+	isTextControl, hasTextPattern, isChrome := elementTextSignal(under)
+	if isChrome {
+		comRelease(under)
+		return selection{}, false, true, false
+	}
+	surfaceText = isTextControl || hasTextPattern
+
+	if s, err := selectionFromElement(under); err == nil {
+		comRelease(under)
+		return s, true, false, true
+	}
+
+	if walker != 0 {
+		cur := under
+		under = 0
+		const maxParentHops = 5
+		for hop := 0; hop < maxParentHops && cur != 0; hop++ {
+			var parent uintptr
+			if hr := comCall(walker, slotTreeWalkerGetParentElement, cur, uintptr(unsafe.Pointer(&parent))); hr != 0 || parent == 0 {
+				comRelease(cur)
+				cur = 0
+				break
+			}
+			comRelease(cur)
+			cur = parent
+			if pid, ownOK := elementProcessID(cur); ownOK && pid == int32(currentProcessID()) {
+				break
+			}
+			if s, err := selectionFromElement(cur); err == nil {
+				comRelease(cur)
+				return s, true, false, true
+			}
+		}
+		if cur != 0 {
+			comRelease(cur)
+		}
+	} else {
+		comRelease(under)
+	}
+	return selection{}, surfaceText, false, false
+}
+
+func selectionFromFocusedElement(uia uintptr) (selection, bool) {
 	var el uintptr
 	if hr := comCall(uia, slotUiaGetFocusedElement, uintptr(unsafe.Pointer(&el))); hr != 0 {
 		el = 0
@@ -410,28 +523,40 @@ func queryUIAOnce(uia uintptr) (selection, error) {
 		comRelease(el)
 		el = 0
 	}
-	if el != 0 {
-		s, err := selectionFromElement(el)
-		comRelease(el)
-		if err == nil {
-			return s, nil
+	if el == 0 {
+		return selection{}, false
+	}
+	s, err := selectionFromElement(el)
+	comRelease(el)
+	if err == nil {
+		return s, true
+	}
+	return selection{}, false
+}
+
+func queryUIAOnce(uia, walker uintptr, pt winPoint, usePt bool) (selection, bool, error) {
+	if usePt {
+		s, surfaceText, isChrome, ok := selectionFromPointElement(uia, walker, pt)
+		if ok {
+			return s, true, nil
 		}
+		if isChrome {
+			return selection{}, false, ErrNoUIA
+		}
+		if fs, fok := selectionFromFocusedElement(uia); fok {
+			return fs, true, nil
+		}
+		return selection{}, surfaceText, ErrNoUIA
 	}
 
-	pt := cursorPoint()
-	var under uintptr
-	if hr := comCall(uia, slotUiaElementFromPoint, pointArg(pt.X, pt.Y), uintptr(unsafe.Pointer(&under))); hr == 0 && under != 0 {
-		if pid, ok := elementProcessID(under); !ok || pid != int32(currentProcessID()) {
-			s, err := selectionFromElement(under)
-			comRelease(under)
-			if err == nil {
-				return s, nil
-			}
-		} else {
-			comRelease(under)
-		}
+	if fs, ok := selectionFromFocusedElement(uia); ok {
+		return fs, true, nil
 	}
-	return selection{}, ErrNoUIA
+	s, surfaceText, _, ok := selectionFromPointElement(uia, walker, cursorPoint())
+	if ok {
+		return s, true, nil
+	}
+	return selection{}, surfaceText, ErrNoUIA
 }
 
 func retireUIAWorker(w *uiaWorker) {
@@ -448,18 +573,23 @@ func retireUIAWorker(w *uiaWorker) {
 }
 
 func SelectionUIA() (selection, error) {
+	sel, _, err := SelectionUIAWithHint(winPoint{}, false)
+	return sel, err
+}
+
+func SelectionUIAWithHint(pt winPoint, usePt bool) (selection, bool, error) {
 	now := time.Now()
 	uiaMu.Lock()
 	if uiaBusy {
 		uiaMu.Unlock()
-		return selection{}, ErrNoUIA
+		return selection{}, false, ErrNoUIA
 	}
 	w := uiaActive
 	if w == nil {
 		cooling := !uiaLastTimeout.IsZero() && now.Sub(uiaLastTimeout) < uiaWorkerCooldown
 		if cooling || uiaHungWorkers >= uiaMaxHungWorkers {
 			uiaMu.Unlock()
-			return selection{}, ErrNoUIA
+			return selection{}, false, ErrNoUIA
 		}
 		w = newUIAWorker()
 		uiaActive = w
@@ -467,7 +597,7 @@ func SelectionUIA() (selection, error) {
 	uiaBusy = true
 	uiaMu.Unlock()
 
-	job := uiaJob{done: make(chan uiaResult, 1)}
+	job := uiaJob{pt: pt, usePt: usePt, done: make(chan uiaResult, 1)}
 
 	sendTimer := time.NewTimer(uiaTimeout)
 	select {
@@ -475,10 +605,10 @@ func SelectionUIA() (selection, error) {
 		sendTimer.Stop()
 	case <-w.doneCh:
 		sendTimer.Stop()
-		return selection{}, ErrNoUIA
+		return selection{}, false, ErrNoUIA
 	case <-sendTimer.C:
 		retireUIAWorker(w)
-		return selection{}, ErrNoUIA
+		return selection{}, false, ErrNoUIA
 	}
 
 	waitTimer := time.NewTimer(uiaTimeout)
@@ -490,14 +620,14 @@ func SelectionUIA() (selection, error) {
 			uiaBusy = false
 		}
 		uiaMu.Unlock()
-		return res.sel, res.err
+		return res.sel, res.surfaceText, res.err
 	case <-w.doneCh:
 		waitTimer.Stop()
 		select {
 		case res := <-job.done:
-			return res.sel, res.err
+			return res.sel, res.surfaceText, res.err
 		default:
-			return selection{}, ErrNoUIA
+			return selection{}, false, ErrNoUIA
 		}
 	case <-waitTimer.C:
 		select {
@@ -507,10 +637,10 @@ func SelectionUIA() (selection, error) {
 				uiaBusy = false
 			}
 			uiaMu.Unlock()
-			return res.sel, res.err
+			return res.sel, res.surfaceText, res.err
 		default:
 		}
 		retireUIAWorker(w)
-		return selection{}, ErrNoUIA
+		return selection{}, false, ErrNoUIA
 	}
 }

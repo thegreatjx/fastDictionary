@@ -351,6 +351,15 @@ func captureUIA() selection {
 	return s
 }
 
+func captureUIAWithHint(pt winPoint, usePt bool) (selection, bool) {
+	s, surfaceText, err := SelectionUIAWithHint(pt, usePt)
+	if err != nil {
+		return selection{}, surfaceText
+	}
+	s.Text = cleanCapturedSelectionText(s.Text)
+	return s, surfaceText
+}
+
 var appsWhereDragIsNotSelection = map[string]bool{
 	// 资源管理器里拖拽是选中文件，不是划词。
 	"explorer.exe": true,
@@ -414,9 +423,14 @@ func preferCopyCapture(owner string) bool {
 }
 
 func (a *app) captureForGesture(owner string) selection {
+	return a.captureForSelectionGesture(selectionGesture{Owner: owner, Kind: gestureDrag, SawIBeam: true})
+}
+
+func (a *app) captureForSelectionGesture(g selectionGesture) selection {
 	if a.captureSelection != nil {
 		return a.captureSelection()
 	}
+	owner := g.Owner
 	strategy := parseCaptureStrategy(a.store.Get().SelectionCapture)
 	tryUIA, allowCopy := strategy.capturePlan()
 	copyTried := false
@@ -427,8 +441,11 @@ func (a *app) captureForGesture(owner string) selection {
 			return selection{Text: txt}
 		}
 	}
+	uiaTextSurface := false
 	if tryUIA {
-		if s := captureUIA(); s.Text != "" {
+		var s selection
+		s, uiaTextSurface = captureUIAWithHint(winPoint{X: g.X, Y: g.Y}, g.X != 0 || g.Y != 0)
+		if s.Text != "" {
 			log.Printf("fastDictionary: capture path=uia owner=%q bounds=%v", owner, s.Bounds)
 			return s
 		}
@@ -439,6 +456,11 @@ func (a *app) captureForGesture(owner string) selection {
 	}
 	if neverSimulateCopy(owner) {
 		log.Printf("fastDictionary: capture path=uia-empty owner=%q fallback=refused", owner)
+		return selection{}
+	}
+	if !shouldAllowCopyFallback(strategy, g, owner, uiaTextSurface) {
+		log.Printf("fastDictionary: capture path=uia-empty owner=%q copy=refused(non-text ibeam=%v uiaText=%v)",
+			owner, g.SawIBeam, uiaTextSurface)
 		return selection{}
 	}
 	txt := captureByCopy()

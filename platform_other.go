@@ -115,7 +115,13 @@ func maxInt(a, b int) int {
 	return b
 }
 
-func (a *app) CaptureSelection() selection               { return selection{} }
+func (a *app) CaptureSelection() selection { return selection{} }
+func (a *app) captureForSelectionGesture(g selectionGesture) selection {
+	return selection{}
+}
+func probeSelectionEnv(g selectionGesture) selectionEnv {
+	return selectionEnv{CursorVisible: true, ClientContains: true}
+}
 func (a *app) hideSelIcon()                              {}
 func (a *app) closeChipTip()                             {}
 func (a *app) applySelectionMode()                       {}

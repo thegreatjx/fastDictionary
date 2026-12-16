@@ -905,6 +905,23 @@ func (a *app) onSelectionGesture(g selectionGesture) {
 		log.Printf("fastDictionary: selection ignored (%s)", why)
 		return
 	}
+	if g.Kind != gestureKeyboard {
+		var env selectionEnv
+		checkEnv := false
+		if a.selectionEnv != nil {
+			env = a.selectionEnv(g)
+			checkEnv = true
+		} else if a.captureSelection == nil || g.HWND != 0 {
+			env = probeSelectionEnv(g)
+			checkEnv = true
+		}
+		if checkEnv {
+			if why := selectionEnvProblem(g, env); why != "" {
+				log.Printf("fastDictionary: selection ignored (%s)", why)
+				return
+			}
+		}
+	}
 	now := time.Now()
 	if g.Kind != gestureTripleClick {
 		if ok, why := a.gestureGate.canAllow(now, px, py); !ok {
@@ -913,7 +930,7 @@ func (a *app) onSelectionGesture(g selectionGesture) {
 		}
 	}
 
-	sel := a.captureForGesture(owner)
+	sel := a.captureForSelectionGesture(g)
 	if g.Epoch != 0 && inputEpoch.Load() != g.Epoch {
 		log.Printf("fastDictionary: gesture dropped (superseded by user input during capture)")
 		return

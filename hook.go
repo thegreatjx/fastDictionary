@@ -37,6 +37,7 @@ var (
 	keyProc             uintptr
 	hookMu              sync.Mutex
 	dragging            bool
+	dragSawIBeam        bool
 	dragStart           winPoint
 	dragEnd             winPoint
 	hookTarget          uintptr
@@ -100,8 +101,11 @@ type kbdllHookStruct struct {
 }
 
 var (
-	gestureSeq atomic.Uint64
-	inputEpoch atomic.Uint64
+	gestureSeq         atomic.Uint64
+	inputEpoch         atomic.Uint64
+	dragActiveLive     atomic.Bool
+	dragSawIBeamLive   atomic.Bool
+	lastCursorSampleMS atomic.Uint32
 )
 
 func doubleClickSlackXY() (int, int) {
@@ -129,16 +133,37 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 
 	atomic.AddUint64(&hookEvents, 1)
 
+	msg := uint32(wParam)
+	var sampledIBeam bool
+	switch msg {
+	case wmLButtonDown, wmLButtonUp:
+		sampledIBeam = cursorIsIBeam()
+	case wmMouseMove:
+		if dragActiveLive.Load() && !dragSawIBeamLive.Load() {
+			prev := lastCursorSampleMS.Load()
+			if info.Time-prev >= 25 && lastCursorSampleMS.CompareAndSwap(prev, info.Time) {
+				if cursorIsIBeam() {
+					dragSawIBeamLive.Store(true)
+				}
+			}
+		}
+	}
+
 	hookMu.Lock()
-	var fire, press, clickFire, moved, wheel bool
-	var fx, fy, cx, cy, moveX, moveY, wx, wy int32
+	var fire, press, clickFire, moved, wheel, fireIBeam bool
+	var sx, sy, fx, fy, cx, cy, moveX, moveY, wx, wy int32
 	var kind gestureKind
+	var fireHeld time.Duration
 	var lastKey, pressedAt time.Time
-	switch uint32(wParam) {
+	switch msg {
 	case wmLButtonDown:
 		atomic.AddUint64(&hookDowns, 1)
 		inputEpoch.Add(1)
 		dragging = true
+		dragSawIBeam = sampledIBeam
+		dragActiveLive.Store(true)
+		dragSawIBeamLive.Store(sampledIBeam)
+		lastCursorSampleMS.Store(info.Time)
 		dragStart = pt
 		dragEnd = pt
 		pressTime = info.Time
@@ -174,6 +199,9 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 		dblClickPending = false
 		if dragging {
 			dragging = false
+			dragActiveLive.Store(false)
+			sawIBeam := dragSawIBeam || dragSawIBeamLive.Swap(false) || sampledIBeam
+			dragSawIBeam = false
 			held := time.Duration(info.Time-pressTime) * time.Millisecond
 			slackX, slackY := doubleClickSlackXY()
 			if wasDbl && absInt(int(pt.X-dragStart.X)) <= slackX &&
@@ -185,22 +213,29 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 				}
 				lastKey = pressLastKey
 				pressedAt = pressAt
+				sx, sy = dragStart.X, dragStart.Y
 				cx, cy = pt.X, pt.Y
+				fireIBeam = sawIBeam
 			} else if ok, why := dragIsSelection(dragStart, dragEnd, held); !ok {
 				atomic.AddUint64(&hookRejectedDrags, 1)
 				hookRejectedDragWhy.Store(&why)
 			} else {
-				atomic.AddUint64(&hookDrags, 1)
 				fire = true
 				kind = gestureDrag
 				lastKey = pressLastKey
 				pressedAt = pressAt
+				sx, sy = dragStart.X, dragStart.Y
 				fx, fy = dragEnd.X, dragEnd.Y
+				fireHeld = held
+				fireIBeam = sawIBeam
 			}
 		}
 	case wmRButtonDown, wmMButtonDown:
 		inputEpoch.Add(1)
 		dragging = false
+		dragSawIBeam = false
+		dragActiveLive.Store(false)
+		dragSawIBeamLive.Store(false)
 		dblClickPending = false
 		resetClickTrackingLocked()
 	}
@@ -221,7 +256,11 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	}
 
 	if clickFire && OnSelectionGesture != nil {
-		g := selectionGesture{X: cx, Y: cy, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
+		g := selectionGesture{
+			X: cx, Y: cy, StartX: sx, StartY: sy,
+			Kind: kind, SawIBeam: fireIBeam,
+			LastKey: lastKey, PressedAt: pressedAt,
+		}
 		seq := gestureSeq.Add(1)
 		epoch := inputEpoch.Load()
 		go func() {
@@ -235,6 +274,8 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			if gestureSeq.Load() != seq || inputEpoch.Load() != epoch {
 				return
 			}
+			g.DPI = monitorDPIAt(int(cx), int(cy))
+			g.HWND = hwnd
 			g.Owner = processNameOf(hwnd)
 			g.Epoch = epoch
 			OnSelectionGesture(g)
@@ -242,12 +283,24 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 	}
 
 	if fire && OnSelectionGesture != nil {
+		startPt := winPoint{X: sx, Y: sy}
 		dragEnd := winPoint{X: fx, Y: fy}
-		g := selectionGesture{X: dragEnd.X, Y: dragEnd.Y, Kind: kind, LastKey: lastKey, PressedAt: pressedAt}
+		g := selectionGesture{
+			X: dragEnd.X, Y: dragEnd.Y, StartX: startPt.X, StartY: startPt.Y,
+			Kind: kind, SawIBeam: fireIBeam,
+			LastKey: lastKey, PressedAt: pressedAt,
+		}
 		seq := gestureSeq.Add(1)
 		epoch := inputEpoch.Load()
 		go func() {
 			defer recoverLog("hook.go:lowLevelMouseProc")
+			dpi := monitorDPIAt(int(startPt.X), int(startPt.Y))
+			if ok, why := dragIsSelectionAt(startPt, dragEnd, fireHeld, dpi); !ok {
+				atomic.AddUint64(&hookRejectedDrags, 1)
+				hookRejectedDragWhy.Store(&why)
+				return
+			}
+			atomic.AddUint64(&hookDrags, 1)
 			hwnd := windowAt(dragEnd.X, dragEnd.Y)
 			if isOwnProcess(hwnd) {
 				atomic.AddUint64(&hookDragsOwn, 1)
@@ -258,6 +311,8 @@ func lowLevelMouseProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 			if gestureSeq.Load() != seq || inputEpoch.Load() != epoch {
 				return
 			}
+			g.DPI = dpi
+			g.HWND = hwnd
 			g.Owner = processNameOf(hwnd)
 			g.Epoch = epoch
 			OnSelectionGesture(g)
@@ -321,6 +376,8 @@ func lowLevelKeyProc(nCode int, wParam uintptr, lParam uintptr) uintptr {
 						}
 						p := cursorPoint()
 						g.X, g.Y = p.X, p.Y
+						g.HWND = hwnd
+						g.DPI = monitorDPIAt(int(p.X), int(p.Y))
 						g.Owner = processNameOf(hwnd)
 						g.Epoch = epoch
 						OnSelectionGesture(g)
@@ -544,6 +601,9 @@ func removeHooks() {
 	liveMouseHookPtr.Store(0)
 	liveKeyHookPtr.Store(0)
 	dragging = false
+	dragSawIBeam = false
+	dragActiveLive.Store(false)
+	dragSawIBeamLive.Store(false)
 	keyboardSelecting = false
 	hookTarget = 0
 	resetClickTrackingLocked()

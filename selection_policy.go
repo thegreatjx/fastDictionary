@@ -8,9 +8,9 @@ import (
 )
 
 const (
-	minSelectionDrag = 14
+	minSelectionDrag = 16
 
-	minSelectionDragDuration = 45 * time.Millisecond
+	minSelectionDragDuration = 75 * time.Millisecond
 
 	shortSelectionRunes = 1
 
@@ -26,11 +26,81 @@ const (
 
 type selectionGesture struct {
 	X, Y      int32
+	StartX    int32
+	StartY    int32
+	DPI       int
+	HWND      uintptr
 	Owner     string
 	Kind      gestureKind
+	SawIBeam  bool
 	PressedAt time.Time
 	LastKey   time.Time
 	Epoch     uint64
+}
+
+type selectionEnv struct {
+	NotificationState int32
+	CursorVisible     bool
+	CursorClipped     bool
+	WindowFullscreen  bool
+	WindowCaption     bool
+	WindowMoveOrMenu  bool
+	HasClientRect     bool
+	ClientContains    bool
+}
+
+const (
+	qunsNotPresent           int32 = 1
+	qunsBusy                 int32 = 2
+	qunsRunningD3DFullScreen int32 = 3
+	qunsPresentationMode     int32 = 4
+)
+
+func selectionEnvProblem(g selectionGesture, env selectionEnv) string {
+	switch env.NotificationState {
+	case qunsRunningD3DFullScreen:
+		return "env:d3d-fullscreen"
+	case qunsBusy:
+		if env.WindowFullscreen || !g.SawIBeam {
+			return "env:fullscreen-busy"
+		}
+	case qunsPresentationMode:
+		return "env:presentation-mode"
+	case qunsNotPresent:
+		return "env:screen-locked"
+	}
+	if !env.CursorVisible {
+		return "env:cursor-hidden"
+	}
+	if env.CursorClipped {
+		return "env:cursor-clipped"
+	}
+	if env.WindowMoveOrMenu {
+		return "env:move-or-menu"
+	}
+	if env.WindowFullscreen && !env.WindowCaption && !preferCopyCapture(g.Owner) && !g.SawIBeam {
+		return "env:borderless-fullscreen"
+	}
+	if g.Kind == gestureDrag && env.HasClientRect && !env.ClientContains {
+		return "env:non-client-drag"
+	}
+	return ""
+}
+
+func shouldAllowCopyFallback(strategy captureStrategy, g selectionGesture, owner string, uiaTextSurface bool) bool {
+	if neverSimulateCopy(owner) {
+		return false
+	}
+	if strategy == captureUIAOnly {
+		return false
+	}
+	if strategy == captureCopyOnly {
+		return true
+	}
+	if g.Kind == gestureKeyboard || g.SawIBeam || uiaTextSurface || preferCopyCapture(owner) {
+		return true
+	}
+	return false
 }
 
 func typingSuppresses(g selectionGesture) bool {
@@ -72,10 +142,22 @@ func (k gestureKind) String() string {
 	}
 }
 
+func minDragPixelsForDPI(dpi int) int {
+	if dpi <= 96 {
+		return minSelectionDrag
+	}
+	return (minSelectionDrag*dpi + 48) / 96
+}
+
 func dragIsSelection(start, end winPoint, held time.Duration) (bool, string) {
+	return dragIsSelectionAt(start, end, held, 96)
+}
+
+func dragIsSelectionAt(start, end winPoint, held time.Duration, dpi int) (bool, string) {
+	floor := minDragPixelsForDPI(dpi)
 	dx := int(end.X - start.X)
 	dy := int(end.Y - start.Y)
-	if dx*dx+dy*dy < minSelectionDrag*minSelectionDrag {
+	if dx*dx+dy*dy < floor*floor {
 		return false, "drag too short"
 	}
 	if held > 0 && held < minSelectionDragDuration {
