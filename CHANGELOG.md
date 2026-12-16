@@ -1,5 +1,30 @@
 # 更新日志
 
+## 1.8.1 — 2026-12-17（第一性原理划词防误触：全屏/游戏静默 · DPI 自适应手势 · 文本表面前置校验）
+
+### 变更
+
+- **DPI 缩放自适应手势与指针光标采样（`selection_policy.go`、`hook.go`）**：
+  - 将最小拖选门槛从固定 `14` 物理像素与 `45ms` 调整为按指针所在显示器 DPI 换算的 `16` 逻辑像素（如 175% 缩放屏下为 `28` 物理像素）与 `75ms` 最短拖选时长，消除高分屏普通点击伴随微动被误判为拖选的问题。
+  - 在 `lowLevelMouseProc` 按下、拖动（25ms 节流）及抬起阶段无锁采样系统 `IDC_IBEAM` 光标状态（`SawIBeam`），并随 `selectionGesture` 传递起止坐标、DPI 与目标窗口句柄 `HWND`。
+- **Windows 原生环境静默护栏（`selection_guard_windows.go`、`selection_policy.go`、`selicon.go`、`popup.go`、`platform_other.go`）**：
+  - 取词前校验 `SHQueryUserNotificationState`（拦截 D3D 独占全屏、演示模式、锁屏与全屏/非 I-beam 场景下的 `QUNS_BUSY`）、`GetCursorInfo`（隐藏光标）、`GetClipCursor`（游戏锁鼠）、`GetGUIThreadInfo`（窗口拖拽/菜单状态）、无边框全屏非文本窗口及非客户区标题栏拖拽，保留 `Shift+方向键` 键盘选词与显式快捷键触发。
+- **UIA 树能力识别与受控 `Ctrl+C` 兜底（`uia.go`、`capture.go`）**：
+  - `queryUIAOnce` 为带指针坐标的鼠标划词优先检索 `ElementFromPoint` 并通过 `ControlViewWalker` 向上追溯最多 5 层父节点，遇到滚动条/滑块/标题栏/菜单/标签页等 UI 控件时阻止回退读取旧焦点选区。
+  - 默认自动取词模式（`captureAuto`）在 UIA 未取到选区时，不再对未知或非文本应用盲发 `Ctrl+C`，仅当满足「指针出现过 `IDC_IBEAM`」「UIA 命中文本/编辑/超链接/文档或 `TextPattern` 表面」「已知浏览器清单（`preferCopyCapture`）」或「键盘选词」之一时才允许回退模拟复制，彻底消除游戏内点击注入 `Ctrl+C` 及误读游戏悬停复制文本导致的误唤醒。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build ./...` / `go build -tags mygo_nowebview ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`1114` 项测试及子测试通过，`10` 项跳过，`0` 失败。
+- `go test -race -count=1 -run "TestDragIsSelection|TestSelection|TestOnSelectionGesture|TestWindows|TestGesture|TestHook|TestCapture" .`：0 竞态通过。
+
+### 分发
+
+- 源码提交：`d954c8f`
+- Windows 桌面端：`fastDictionary-v2026.12.17-win64.zip`（`71,419,162 bytes`；内含 `fastDictionary.exe` `18,575,360 bytes`）
+  - SHA256：`55B84C2F8DD347B31B7A69EA2327ADE08914ADE3ACBF71D8FA991A6DC0065673`
+
 ## 1.8.0 — 2026-12-13（全链路并发竞态收口 · Windows Hook/OCR/截屏加固 · Android 移动版与双端 UI 精修）
 
 ### 变更
