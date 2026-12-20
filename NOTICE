@@ -1,6 +1,6 @@
 # NOTICE
 
-fastDictionary 的源代码以 MIT License 发布，见 `LICENSE`。发布包还包含以下
+fastDictionary 的源代码以 MIT + NO CLAUDE License (MITNC-1.0) 发布，见 `LICENSE`。发布包还包含以下
 第三方组件，它们各自保留原有许可证。分发时请连同本文件一起提供。
 
 ## Go 依赖
@@ -41,5 +41,5 @@ fastDictionary 的源代码以 MIT License 发布，见 `LICENSE`。发布包还
 
 ## 图标与截图
 
-界面截图和图标由本项目制作，随项目以 MIT License 发布。字体使用 Windows
+界面截图和图标由本项目制作，随项目以 MITNC-1.0 发布。字体使用 Windows
 系统字体，不随包分发。
