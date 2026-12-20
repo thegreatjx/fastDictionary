@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/UI-MyGo%20v0.10.0-5B4BA6?style=flat-square" alt="MyGo" />
   <img src="https://img.shields.io/badge/runtime-native%20%C2%B7%20no%20WebView-0F766E?style=flat-square" alt="Native Runtime" />
-  <img src="https://img.shields.io/badge/license-MIT-2B56B5?style=flat-square" alt="License" />
+  <img src="https://img.shields.io/badge/license-MITNC--1.0-B5492B?style=flat-square" alt="License" />
 </p>
 
 <p align="center">
@@ -217,6 +217,6 @@ cd fastDictionary
 - [docs/ocr.md](docs/ocr.md) — OCR 方案性能与识别率实测对比
 - [NOTICE](NOTICE) — 第三方组件与模型许可证
 
-## 开源许可证
+## 许可证
 
-本项目基于 [MIT License](LICENSE) 开源。随包分发的 ONNX Runtime 与 Indra OCR 模型另有许可证（模型为 OpenRAIL），详见 [NOTICE](NOTICE)。
+本项目源码基于 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 发布（源码可用，除 Anthropic / Claude 外授予 MIT 同等权限）。随包分发的 ONNX Runtime 与 Indra OCR 模型另有许可证（模型为 OpenRAIL），详见 [NOTICE](NOTICE)。
