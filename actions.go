@@ -521,165 +521,130 @@ func renderImproveWritingCard(c *ui.Context, t *ui.Theme, origText string, res *
 func renderImproveWritingCardWithReplace(c *ui.Context, t *ui.Theme, origText string, res *ImproveWritingResult, saved bool, onCopy func(string), onSave func(), onReplace func(string)) {
 	at := appTheme(t)
 	w := writingThemeFor(t)
-	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
-		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				settingText := res.Setting
-				if settingText == "" {
-					settingText = "通用场合"
-				}
-				ui.Box(c).Padding(2, 10).Radius(12).Background(w.setting.background).Border(1, w.setting.border).Children(func() {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "场合：").FontSize(11).TextColor(w.settingLabel)
-						ui.Text(c, settingText).FontSize(11).FontWeight(600).TextColor(w.setting.text)
-					})
-				})
-
-				ui.Spacer(c).Grow(1)
-				statusLabel := "表达自然"
-				if n := len(res.Annotations); n > 0 {
-					statusLabel = fmt.Sprintf("%d 处建议", n)
-				}
+	ui.Column(c).FillWidth().Gap(Space4).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			settingText := res.Setting
+			if settingText == "" {
+				settingText = "通用场合"
+			}
+			ui.Box(c).Padding(2, 10).Radius(12).Background(w.setting.background).Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconPolish).Size(13, 13).TextColor(at.TextMuted)
-					ui.Text(c, statusLabel).FontSize(11).TextColor(at.TextMuted)
+					ui.Text(c, "场合：").Font(fontUI).FontSize(FontMicro).TextColor(w.settingLabel)
+					ui.Text(c, settingText).Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(w.setting.text)
 				})
 			})
-
-			if res.Improved != "" {
-				ui.Box(c).FillWidth().Padding(10, 12).Radius(RadiusSM).
-					Background(w.improved.background).Border(1, w.improved.border).Children(func() {
-					ui.Column(c).FillWidth().Gap(6).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "改后版本").FontSize(11).FontWeight(700).TextColor(w.improvedTitle)
-							ui.Spacer(c).Grow(1)
-							if onReplace != nil {
-								btnReplace := ui.Button(c, "").Height(24).Padding(2, 8).Radius(5).
-									Background(w.save.background).Border(1, w.save.border).TextColor(w.save.text).Tooltip("直接粘贴替换回原输入框")
-								btnReplace.Children(func() {
-									ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-										ui.Icon(c, iconCheck).Size(12, 12).TextColor(w.save.text)
-										ui.Text(c, "原地替换").FontSize(11).FontWeight(600).TextColor(w.save.text)
-									})
-								})
-								if btnReplace.Clicked() {
-									onReplace(res.Improved)
-								}
-							}
-							btnCopy := ui.Button(c, "").Height(24).Padding(2, 8).Radius(5).
-								Background(w.copy.background).Border(1, w.copy.border).TextColor(w.copy.text).Tooltip("复制改后版本")
-							btnCopy.Children(func() {
-								ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-									ui.Icon(c, iconCopy).Size(12, 12).TextColor(w.copy.text)
-									ui.Text(c, "复制").FontSize(11).TextColor(w.copy.text)
-								})
-							})
-							if btnCopy.Clicked() {
-								if onCopy != nil {
-									onCopy(res.Improved)
-								} else {
-									mygo.Clipboard.WriteText(res.Improved)
-								}
-							}
-						})
-						ui.Text(c, res.Improved).FontSize(14).FontWeight(600).LineHeight(1.55).TextColor(w.improved.text).Wrap()
-					})
-				})
+			ui.Spacer(c).Grow(1)
+			statusLabel := "表达自然"
+			if n := len(res.Annotations); n > 0 {
+				statusLabel = fmt.Sprintf("%d 处建议", n)
 			}
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconPolish).Size(13, 13).TextColor(at.TextMuted)
+				ui.Text(c, statusLabel).Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
+			})
+		})
 
-			if len(res.Annotations) > 0 {
-				ui.Box(c).FillWidth().Radius(RadiusSM).
-					Background(at.SurfaceHover).Border(1, at.BorderSubtle).Clip().Children(func() {
-					ui.Column(c).FillWidth().Children(func() {
-						for idx, ann := range res.Annotations {
-							if idx > 0 {
-								ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
+		if res.Improved != "" {
+			ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
+				Background(w.improved.background).Clip().Children(func() {
+				ui.Box(c).Width(inkRuleWidth).Background(at.Accent).Shrink(0)
+				ui.Column(c).Grow(1).Padding(Space3, Space4).Gap(Space2).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+						ui.Text(c, "改后版本").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(w.improvedTitle)
+						ui.Spacer(c).Grow(1)
+						if onReplace != nil {
+							btnReplace := GhostButton(c, t, "原地替换").Height(26).Padding(0, Space2).Tooltip("替换回原输入框（可撤销）")
+							if btnReplace.Clicked() {
+								onReplace(res.Improved)
 							}
-							ui.Box(c).FillWidth().Padding(8, 10).Children(func() {
-								ui.Column(c).FillWidth().Gap(3).Children(func() {
-									ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
-										spans := []ui.Span{
-											{Text: ann.Text, Weight: 600, Color: w.removed, Strikethrough: true, DecorationColor: w.removed},
-											{Text: "  →  ", Color: at.TextMuted},
-										}
-										if ann.Fix != "" {
-											spans = append(spans, ui.Span{Text: ann.Fix, Weight: 600, Color: w.added})
-										} else {
-											spans = append(spans, ui.Span{Text: "(删除)", Size: 11, Color: w.deleted})
-										}
-										ui.RichText(c, spans...).Font(fontUI).FontSize(13).LineHeight(1.5).Wrap().Grow(1)
-										tagLabel := ann.Tag
-										if tagLabel == "" {
-											tagLabel = ann.Type
-										}
-										if tagLabel != "" {
-											ui.Box(c).Padding(1, 6).Radius(4).Shrink(0).Background(w.tag.background).Border(1, w.tag.border).Children(func() {
-												ui.Text(c, tagLabel).FontSize(10).FontWeight(600).TextColor(w.tag.text).SingleLine()
-											})
-										}
-									})
-									if ann.Note != "" {
-										ui.Text(c, ann.Note).FontSize(11.5).TextColor(w.note).Wrap()
-									}
-								})
-							})
+						}
+						btnCopy := GhostButton(c, t, "复制").Height(26).Padding(0, Space2).Tooltip("复制改后版本")
+						if btnCopy.Clicked() {
+							if onCopy != nil {
+								onCopy(res.Improved)
+							} else {
+								mygo.Clipboard.WriteText(res.Improved)
+							}
 						}
 					})
+					ui.Text(c, res.Improved).Font(fontUI).FontSize(14.5).FontWeight(400).
+						LineHeight(1.65).TextColor(w.improved.text).Wrap()
 				})
-			} else {
-				ui.Box(c).FillWidth().Padding(8, 10).Radius(RadiusSM).
-					Background(w.success.background).Border(1, w.success.border).Children(func() {
-					ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, iconCheck).Size(12, 12).TextColor(w.success.text)
-						ui.Text(c, "原文表达地道得体，无需修改。").FontSize(12).TextColor(w.success.text)
-					})
-				})
-			}
+			})
+		}
 
-			if res.Summary != "" {
-				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
-					Background(at.SurfaceHover).Clip().Children(func() {
-					ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-					ui.Box(c).Grow(1).Padding(8, 10).Children(func() {
-						ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
-							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.TextSec)
-							ui.Column(c).Grow(1).Gap(2).Children(func() {
-								ui.Text(c, "导师总评").FontSize(11).FontWeight(600).TextColor(at.TextSec)
-								ui.Text(c, res.Summary).FontSize(12).TextColor(at.Text).Wrap()
+		if len(res.Annotations) > 0 {
+			ui.Column(c).FillWidth().Children(func() {
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				for idx, ann := range res.Annotations {
+					ui.Row(c).FillWidth().Padding(Space3, 0).AlignItems(ui.Start).Gap(Space3).Children(func() {
+						ui.Textf(c, "%02d", idx+1).Font(fontUI).FontFeatures("tnum").
+							FontSize(FontMicro).FontWeight(400).Width(22).TextColor(at.TextMuted).SingleLine().Shrink(0)
+						ui.Column(c).Grow(1).Gap(3).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space2).Children(func() {
+								spans := []ui.Span{
+									{Text: ann.Text, Weight: 500, Color: w.removed, Strikethrough: true, DecorationColor: w.removed},
+									{Text: "  →  ", Color: at.TextMuted},
+								}
+								if ann.Fix != "" {
+									spans = append(spans, ui.Span{Text: ann.Fix, Weight: 600, Color: w.added})
+								} else {
+									spans = append(spans, ui.Span{Text: "(删除)", Size: 12, Color: w.deleted})
+								}
+								ui.RichText(c, spans...).Font(fontUI).FontSize(13.5).LineHeight(1.55).Wrap().Grow(1)
+								tagLabel := ann.Tag
+								if tagLabel == "" {
+									tagLabel = ann.Type
+								}
+								if tagLabel != "" {
+									ui.Box(c).Padding(1, 8).Radius(RadiusXS).Shrink(0).Background(w.tag.background).Children(func() {
+										ui.Text(c, tagLabel).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(w.tag.text).SingleLine()
+									})
+								}
 							})
+							if ann.Note != "" {
+								ui.Text(c, ann.Note).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+									LineHeight(1.5).TextColor(w.note).Wrap()
+							}
 						})
 					})
+					ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				}
+			})
+		} else {
+			ui.Row(c).FillWidth().Gap(Space2).Padding(Space2, 0).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconCheck).Size(14, 14).TextColor(w.success.text)
+				ui.Text(c, "原文表达地道得体，无需修改。").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(w.success.text)
+			})
+		}
+
+		if res.Summary != "" {
+			ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Children(func() {
+				ui.Box(c).Width(inkRuleWidth).Radius(2).Background(at.Accent).Shrink(0)
+				ui.Column(c).Grow(1).Gap(3).Padding(2, 0).Children(func() {
+					ui.Text(c, "导师总评").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextSec)
+					ui.Text(c, res.Summary).Font(fontUI).FontSize(FontControl).FontWeight(400).
+						LineHeight(1.6).TextColor(at.Text).Wrap()
 				})
-			}
+			})
+		}
 
-			ui.Divider(c).FillWidth()
-
+		if saved || onSave != nil {
+			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				if saved {
 					ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
 						ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.TextMuted)
-						ui.Text(c, "已存入写作笔记").FontSize(11).FontWeight(500).TextColor(at.TextMuted)
+						ui.Text(c, "已存入写作笔记").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted)
 					})
 					return
 				}
-				if onSave == nil {
-					return
-				}
-				btnSave := ui.Button(c, "").Height(HeightCompact).Padding(2, Space3).Radius(RadiusSM).
-					Tooltip("保存改后版本与批注到写作笔记")
-				saveFG := saveButtonStyle(btnSave, t)
-				btnSave.Children(func() {
-					ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, iconBookmark).Size(12, 12).TextColor(saveFG)
-						ui.Text(c, "存入写作笔记").FontSize(11).FontWeight(600)
-					})
-				})
-				if btnSave.Clicked() {
+				if PrimaryButton(c, t, "存入写作笔记").Height(HeightControl).Padding(0, Space4).
+					Tooltip("保存改后版本与批注到写作笔记").Clicked() {
 					onSave()
 				}
 			})
-		})
+		}
 	})
 }
 

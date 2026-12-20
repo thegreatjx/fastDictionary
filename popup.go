@@ -124,6 +124,7 @@ type notebookUIState struct {
 	notebookSearchQuery     string
 	notebookList            ui.ListState
 	notebookExpandedID      string
+	notebookGrammarLayer    int
 	notebookOnlyTrunk       bool
 	notebookShowSlashes     bool
 	notebookShowTree        bool
@@ -186,6 +187,7 @@ type app struct {
 	sourceExpanded       bool
 	snipExpanded         bool
 	notesExpanded        bool
+	grammarLayer         int
 	onlyTrunk            bool
 	showSlashes          bool
 	showTree             bool

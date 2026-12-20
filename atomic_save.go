@@ -39,7 +39,7 @@ func atomicWriteFile(path string, data []byte, opts atomicWriteOptions) error {
 		cleanup()
 		return err
 	}
-	if err := f.Chmod(0o644); err != nil {
+	if err := f.Chmod(0o600); err != nil {
 		cleanup()
 		return err
 	}

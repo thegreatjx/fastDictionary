@@ -223,7 +223,7 @@ func streamAI(ctx context.Context, conn aiConn, messages []aiMessage, effort str
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			continue
 		}
-		if (len(chunk.Error) > 0 && string(chunk.Error) != "null") || chunk.Message != "" {
+		if (len(chunk.Error) > 0 && string(chunk.Error) != "null") || (chunk.Message != "" && len(chunk.Choices) == 0) {
 			msg := aiErrorMessage([]byte(payload))
 			if msg == "" {
 				msg = "服务在流式响应中返回了错误。"

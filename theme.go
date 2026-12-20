@@ -44,7 +44,7 @@ const (
 	ControlColumn   float32 = 520
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
-	NavWidth                = 64
+	NavWidth                = 72
 	ListPaneWidth           = 272
 
 	fieldGap      float32 = 16
@@ -212,14 +212,14 @@ func newAppTheme(accent ui.Color) AppTheme {
 	textSec := ui.Hex("#3E4C5E")
 	textMuted := ui.Hex("#56657A")
 	borderHairline := ui.Hex("#E6EAF0")
-	borderSubtle := ui.Hex("#E6EAF0")
+	borderSubtle := ui.Hex("#DCE3EC")
 	borderCtrl := ui.Hex("#CBD5E1")
 	borderHover := ui.Hex("#94A3B8")
 	borderWindow := ui.Hex("#CBD5E1")
-	sheetBorder := ui.Hex("#E6EAF0")
+	sheetBorder := ui.Hex("#DCE3EC")
 	switch {
 	case len(accentChoices) > 1 && accent == accentChoices[1].Light:
-		canvas = ui.Hex("#EBEEF0")
+		canvas = ui.Hex("#E8EEEC")
 		listPane = ui.Hex("#F4F7F6")
 		surface = ui.Hex("#FFFFFF")
 		surfaceHover = ui.Hex("#E7EEEC")
@@ -229,13 +229,13 @@ func newAppTheme(accent ui.Color) AppTheme {
 		textSec = ui.Hex("#3E524E")
 		textMuted = ui.Hex("#4B615C")
 		borderHairline = ui.Hex("#DCE5E3")
-		borderSubtle = ui.Hex("#DCE5E3")
+		borderSubtle = ui.Hex("#D0DDD9")
 		borderCtrl = ui.Hex("#C4D4D0")
 		borderHover = ui.Hex("#9FB8B2")
 		borderWindow = ui.Hex("#C4D4D0")
-		sheetBorder = ui.Hex("#DCE5E3")
+		sheetBorder = ui.Hex("#D0DDD9")
 	case len(accentChoices) > 2 && accent == accentChoices[2].Light:
-		canvas = ui.Hex("#F4F4F5")
+		canvas = ui.Hex("#EFEFF2")
 		listPane = ui.Hex("#FAFAFA")
 		surface = ui.Hex("#FFFFFF")
 		surfaceHover = ui.Hex("#F0F0F2")
@@ -245,13 +245,13 @@ func newAppTheme(accent ui.Color) AppTheme {
 		textSec = ui.Hex("#4B5563")
 		textMuted = ui.Hex("#525B69")
 		borderHairline = ui.Hex("#E5E7EB")
-		borderSubtle = ui.Hex("#E5E7EB")
+		borderSubtle = ui.Hex("#DCDEE3")
 		borderCtrl = ui.Hex("#D1D5DB")
 		borderHover = ui.Hex("#9CA3AF")
 		borderWindow = ui.Hex("#D1D5DB")
-		sheetBorder = ui.Hex("#E5E7EB")
+		sheetBorder = ui.Hex("#DCDEE3")
 	case len(accentChoices) > 3 && accent == accentChoices[3].Light:
-		canvas = ui.Hex("#FAF4F2")
+		canvas = ui.Hex("#F5ECE9")
 		listPane = ui.Hex("#FCF8F6")
 		surface = ui.Hex("#FFFFFF")
 		surfaceHover = ui.Hex("#F5E9E6")
@@ -261,15 +261,15 @@ func newAppTheme(accent ui.Color) AppTheme {
 		textSec = ui.Hex("#5C433D")
 		textMuted = ui.Hex("#6E534C")
 		borderHairline = ui.Hex("#EFE2DF")
-		borderSubtle = ui.Hex("#EFE2DF")
+		borderSubtle = ui.Hex("#E6D5D1")
 		borderCtrl = ui.Hex("#E3CCC7")
 		borderHover = ui.Hex("#CEAFA8")
 		borderWindow = ui.Hex("#E3CCC7")
-		sheetBorder = ui.Hex("#EFE2DF")
+		sheetBorder = ui.Hex("#E6D5D1")
 	case len(accentChoices) > 4 && accent == accentChoices[4].Light:
 		accentText = ui.Hex("#FCFBF8")
-		canvas = ui.Hex("#F5F2EB")
-		listPane = ui.Hex("#ECE8DF")
+		canvas = ui.Hex("#EDE8DC")
+		listPane = ui.Hex("#F5F0E6")
 		surface = ui.Hex("#FCFBF8")
 		surfaceElev = ui.Hex("#FCF9F2")
 		surfaceHover = ui.Hex("#EFEAE0")
@@ -279,11 +279,11 @@ func newAppTheme(accent ui.Color) AppTheme {
 		textSec = ui.Hex("#4A443C")
 		textMuted = ui.Hex("#5E574E")
 		borderHairline = ui.Hex("#E5DFD3")
-		borderSubtle = ui.Hex("#E5DFD3")
+		borderSubtle = ui.Hex("#D9D1C1")
 		borderCtrl = ui.Hex("#D4CBB8")
 		borderHover = ui.Hex("#BCB099")
 		borderWindow = ui.Hex("#D4CBB8")
-		sheetBorder = ui.Hex("#E5DFD3")
+		sheetBorder = ui.Hex("#D9D1C1")
 	}
 	return AppTheme{
 		Canvas:         canvas,
@@ -610,6 +610,22 @@ func SurfaceCard(c *ui.Context, t *ui.Theme) ui.Element {
 	at := appTheme(t)
 	return ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
 		Background(at.Surface).Border(1, at.BorderSubtle)
+}
+
+func PaperPane(c *ui.Context, t *ui.Theme) ui.Element {
+	at := appTheme(t)
+	return ui.Box(c).Radius(RadiusWindow).Background(at.Surface).
+		Border(1, at.BorderSubtle).Clip()
+}
+
+func Keycap(c *ui.Context, at AppTheme, label string) ui.Element {
+	el := ui.Box(c).Height(22).Padding(0, 6).Radius(RadiusXS).
+		Background(at.SurfaceHover).Border(1, at.BorderCtrl).Center().Shrink(0)
+	el.Children(func() {
+		ui.Text(c, label).Font(fontMono).FontSize(12).FontWeight(400).
+			TextColor(at.TextSec).SingleLine()
+	})
+	return el
 }
 
 type settingCard struct {

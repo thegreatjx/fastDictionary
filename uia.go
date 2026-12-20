@@ -165,7 +165,10 @@ const (
 	slotRangeArrayGetElement = 4
 )
 
-var ErrNoUIA = errors.New("uia: no selection")
+var (
+	ErrNoUIA             = errors.New("uia: no selection")
+	ErrPasswordProtected = errors.New("uia: password field")
+)
 
 func pointArg(x, y int32) uintptr {
 	return uintptr(uint64(uint32(x)) | uint64(uint32(y))<<32)
@@ -191,7 +194,7 @@ func selectionFromElement(el uintptr) (selection, error) {
 		isPassword := pw.VT == vtBool && int16(pw.Val) != 0
 		pw.clear()
 		if isPassword {
-			return out, ErrNoUIA
+			return out, ErrPasswordProtected
 		}
 	}
 
@@ -463,25 +466,28 @@ func elementTextSignal(el uintptr) (isTextControl, hasTextPattern, isChrome bool
 	return isTextControl, hasTextPattern, isChrome
 }
 
-func selectionFromPointElement(uia, walker uintptr, pt winPoint) (sel selection, surfaceText bool, isChrome bool, ok bool) {
+func selectionFromPointElement(uia, walker uintptr, pt winPoint) (sel selection, surfaceText bool, isChrome bool, isPassword bool, ok bool) {
 	var under uintptr
 	if hr := comCall(uia, slotUiaElementFromPoint, pointArg(pt.X, pt.Y), uintptr(unsafe.Pointer(&under))); hr != 0 || under == 0 {
-		return selection{}, false, false, false
+		return selection{}, false, false, false, false
 	}
 	if pid, ownOK := elementProcessID(under); ownOK && pid == int32(currentProcessID()) {
 		comRelease(under)
-		return selection{}, false, true, false
+		return selection{}, false, true, false, false
 	}
 	isTextControl, hasTextPattern, isChrome := elementTextSignal(under)
 	if isChrome {
 		comRelease(under)
-		return selection{}, false, true, false
+		return selection{}, false, true, false, false
 	}
 	surfaceText = isTextControl || hasTextPattern
 
 	if s, err := selectionFromElement(under); err == nil {
 		comRelease(under)
-		return s, true, false, true
+		return s, true, false, false, true
+	} else if errors.Is(err, ErrPasswordProtected) {
+		comRelease(under)
+		return selection{}, false, false, true, false
 	}
 
 	if walker != 0 {
@@ -502,7 +508,10 @@ func selectionFromPointElement(uia, walker uintptr, pt winPoint) (sel selection,
 			}
 			if s, err := selectionFromElement(cur); err == nil {
 				comRelease(cur)
-				return s, true, false, true
+				return s, true, false, false, true
+			} else if errors.Is(err, ErrPasswordProtected) {
+				comRelease(cur)
+				return selection{}, false, false, true, false
 			}
 		}
 		if cur != 0 {
@@ -511,10 +520,10 @@ func selectionFromPointElement(uia, walker uintptr, pt winPoint) (sel selection,
 	} else {
 		comRelease(under)
 	}
-	return selection{}, surfaceText, false, false
+	return selection{}, surfaceText, false, false, false
 }
 
-func selectionFromFocusedElement(uia uintptr) (selection, bool) {
+func selectionFromFocusedElement(uia uintptr) (selection, bool, bool) {
 	var el uintptr
 	if hr := comCall(uia, slotUiaGetFocusedElement, uintptr(unsafe.Pointer(&el))); hr != 0 {
 		el = 0
@@ -524,35 +533,48 @@ func selectionFromFocusedElement(uia uintptr) (selection, bool) {
 		el = 0
 	}
 	if el == 0 {
-		return selection{}, false
+		return selection{}, false, false
 	}
 	s, err := selectionFromElement(el)
 	comRelease(el)
 	if err == nil {
-		return s, true
+		return s, true, false
 	}
-	return selection{}, false
+	if errors.Is(err, ErrPasswordProtected) {
+		return selection{}, false, true
+	}
+	return selection{}, false, false
 }
 
 func queryUIAOnce(uia, walker uintptr, pt winPoint, usePt bool) (selection, bool, error) {
 	if usePt {
-		s, surfaceText, isChrome, ok := selectionFromPointElement(uia, walker, pt)
+		s, surfaceText, isChrome, isPassword, ok := selectionFromPointElement(uia, walker, pt)
+		if isPassword {
+			return selection{}, false, ErrPasswordProtected
+		}
 		if ok {
 			return s, true, nil
 		}
 		if isChrome {
 			return selection{}, false, ErrNoUIA
 		}
-		if fs, fok := selectionFromFocusedElement(uia); fok {
+		if fs, fok, fpw := selectionFromFocusedElement(uia); fpw {
+			return selection{}, false, ErrPasswordProtected
+		} else if fok {
 			return fs, true, nil
 		}
 		return selection{}, surfaceText, ErrNoUIA
 	}
 
-	if fs, ok := selectionFromFocusedElement(uia); ok {
+	if fs, ok, fpw := selectionFromFocusedElement(uia); fpw {
+		return selection{}, false, ErrPasswordProtected
+	} else if ok {
 		return fs, true, nil
 	}
-	s, surfaceText, _, ok := selectionFromPointElement(uia, walker, cursorPoint())
+	s, surfaceText, _, isPassword, ok := selectionFromPointElement(uia, walker, cursorPoint())
+	if isPassword {
+		return selection{}, false, ErrPasswordProtected
+	}
 	if ok {
 		return s, true, nil
 	}

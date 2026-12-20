@@ -232,6 +232,7 @@ func (a *app) openPinnedScreenshot(rect winRect, imgPath string, bmp *ui.Bitmap)
 	a.notes, a.notesBusy, a.notesSaved = nil, false, false
 	a.grammarSaved, a.writingSaved = false, false
 	a.tabStates = nil
+	oldOCRPath := a.ocrPath
 	a.inputText, a.ocrText, a.ocrPath, a.ocrCrop = "", "", imgPath, rect
 	a.ocrBusy, a.ocrError = true, ""
 	a.ocrCompare, a.ocrExpanded = false, false
@@ -240,6 +241,9 @@ func (a *app) openPinnedScreenshot(rect winRect, imgPath string, bmp *ui.Bitmap)
 	a.snipBitmap = bmp
 	a.popupX, a.popupY, a.popupW = x, y, w
 	a.mu.Unlock()
+	if oldOCRPath != "" && oldOCRPath != imgPath {
+		removeTempOCRFile(oldOCRPath)
+	}
 
 	win.SetSize(w, 420)
 	win.SetPosition(x, y)
@@ -454,5 +458,17 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 				a.visionRefine()
 			}
 		})
+	}
+}
+
+func removeTempOCRFile(path string) {
+	if path == "" {
+		return
+	}
+	clean := filepath.Clean(path)
+	tmpDir := filepath.Clean(os.TempDir())
+	if strings.HasPrefix(strings.ToLower(clean), strings.ToLower(tmpDir+string(filepath.Separator))) &&
+		strings.HasSuffix(strings.ToLower(clean), ".png") {
+		_ = os.Remove(clean)
 	}
 }

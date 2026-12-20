@@ -17,12 +17,12 @@ import (
 )
 
 func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "偏好设置", "所有修改即时生效，无需手动保存。")
+	PageTitle(c, t, "通用", "外观主题、触发方式与弹窗行为。所有修改即时生效。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "白昼外观主题", func(sc *settingCard) {
 			at := appTheme(t)
 			current := accentThemeChoice(cfg.AccentTheme).Value
-			themeOrder := []string{"sky", "violet", "mint", "paper"}
+			themeOrder := []string{"sky", "violet", "mint", "coral", "paper"}
 			ui.Row(c).FillWidth().Padding(Space4, Space4).Gap(Space3).Children(func() {
 				for _, key := range themeOrder {
 					choice := accentThemeChoice(key)
@@ -38,12 +38,23 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 					}
 					card.Children(func() {
 						ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-							ui.Box(c).FillWidth().Height(32).Radius(RadiusSM).
-								Background(choice.Swatch).Border(1, choice.LightSoftBorder)
-							weight := 500
+							ui.Box(c).FillWidth().Height(44).Radius(RadiusSM).
+								Background(choice.Swatch).Border(1, choice.LightSoftBorder).Children(func() {
+								ui.Row(c).FillWidth().FillHeight().Padding(0, Space3).AlignItems(ui.Center).Gap(6).Children(func() {
+									ui.Text(c, "Aa").Font(fontHeadword).FontSize(17).FontWeight(700).
+										TextColor(choice.Light).SingleLine()
+									ui.Text(c, "词").Font(fontUI).FontSize(13).FontWeight(400).
+										TextColor(newAppTheme(choice.Light).Text).SingleLine()
+									ui.Spacer(c).Grow(1)
+									if selected {
+										ui.Icon(c, iconCheck).Size(13, 13).TextColor(choice.Light)
+									}
+								})
+							})
+							weight := 400
 							txtCol := at.TextSec
 							if selected {
-								weight = 700
+								weight = 600
 								txtCol = at.Text
 							}
 							ui.Text(c, choice.Label).Font(fontUI).FontSize(FontControl).
@@ -81,6 +92,7 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 			sc.Row("划词触发方式", "选中其他窗口文字后的响应方式。", func() {
 				SegmentedControlMapped(c, true, trig, func(v string) {
 					a.store.Update(func(c *Config) { c.SelectionTrigger = v })
+					a.applySelectionMode()
 				},
 					SegmentedOption[string]{Value: "icon", Label: "显示图标"},
 					SegmentedOption[string]{Value: "auto", Label: "直接翻译"},
@@ -254,15 +266,15 @@ func (a *app) pageSelection(c *ui.Context, t *ui.Theme, cfg Config) {
 }
 
 func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "翻译", "默认优先有道，超时或失败依次由微软、谷歌兜底；若启用本机 Magpie，自动优先走腾讯混元 HY。")
+	PageTitle(c, t, "翻译", "默认优先有道，超时或失败依次切换微软、谷歌；若启用本机 Magpie，优先使用腾讯混元（HY）。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "翻译引擎", func(sc *settingCard) {
-			sc.Row("引擎模式", "自动模式：启用 Magpie 时优先腾讯 HY，否则默认有道 → 微软 → 谷歌阶梯兜底。", func() {
+			sc.Row("引擎模式", "自动选择引擎：启用 Magpie 时优先腾讯混元（HY），否则按有道 → 微软 → 谷歌顺序切换。", func() {
 				SegmentedControlMapped(c, true, cfg.EngineMode, func(mode string) {
 					a.store.Update(func(c *Config) { c.EngineMode = mode })
 				},
 					SegmentedOption[string]{Value: "race", Label: "自动"},
-					SegmentedOption[string]{Value: "tencent", Label: "腾讯 HY"},
+					SegmentedOption[string]{Value: "tencent", Label: "腾讯混元"},
 					SegmentedOption[string]{Value: "youdao", Label: "有道"},
 					SegmentedOption[string]{Value: "microsoft", Label: "微软"},
 					SegmentedOption[string]{Value: "google", Label: "谷歌"},
@@ -1027,7 +1039,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "版本信息", func(sc *settingCard) {
 			rows := [][2]string{
 				{"构建", buildStamp},
-				{"翻译引擎", "默认有道 / 微软 / 谷歌阶梯兜底（启用 Magpie 时优先腾讯 HY）"},
+				{"翻译引擎", "自动选择有道 / 微软 / 谷歌（启用 Magpie 时优先腾讯混元（HY））"},
 				{"词典与音标", "有道 jsonapi（英/美 IPA）"},
 				{"发音", "Edge TTS 流式语音，失败时回落系统 SAPI"},
 				{"OCR 引擎", "Indra OCR 本地推理，缺模型时回落 Windows.Media.Ocr"},

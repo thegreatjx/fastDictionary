@@ -189,6 +189,24 @@ const googleSingleDefaultURL = "https://translate.googleapis.com/translate_a/sin
 
 var googleSingleURL = googleSingleDefaultURL
 
+func sanitizeURLError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue != nil {
+		cleanURL := ue.URL
+		if parsed, parseErr := url.Parse(cleanURL); parseErr == nil {
+			parsed.RawQuery = ""
+			cleanURL = parsed.String()
+		} else if idx := strings.IndexByte(cleanURL, '?'); idx >= 0 {
+			cleanURL = cleanURL[:idx]
+		}
+		return &url.Error{Op: ue.Op, URL: cleanURL, Err: ue.Err}
+	}
+	return err
+}
+
 func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (string, string, error) {
 	q := url.Values{}
 	if from == "" {
@@ -200,7 +218,7 @@ func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (s
 	q.Set("ie", "UTF-8")
 	q.Set("oe", "UTF-8")
 	q.Set("dt", "t")
-	q.Set("q", text)
+	formBody := url.Values{"q": {text}}.Encode()
 
 	var lastErr error
 	for attempt := 0; attempt < len(googleClients); attempt++ {
@@ -212,10 +230,11 @@ func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (s
 			}
 		}
 		q.Set("client", googleClients[attempt])
-		req, err := http.NewRequestWithContext(ctx, "GET", googleSingleURL+"?"+q.Encode(), nil)
+		req, err := http.NewRequestWithContext(ctx, "POST", googleSingleURL+"?"+q.Encode(), strings.NewReader(formBody))
 		if err != nil {
-			return "", "", err
+			return "", "", sanitizeURLError(err)
 		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("User-Agent", userAgent)
 		client := httpClient
 		if pinned {
@@ -223,6 +242,7 @@ func googleTranslate(ctx context.Context, text, from, to string, pinned bool) (s
 		}
 		resp, err := client.Do(req)
 		if err != nil {
+			err = sanitizeURLError(err)
 			lastErr = err
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 				return "", "", err
@@ -295,15 +315,16 @@ func GoogleDict(ctx context.Context, word, from, to string) (*DictResult, error)
 	q.Set("oe", "UTF-8")
 	q.Add("dt", "bd")
 	q.Add("dt", "rm")
-	q.Set("q", word)
-	req, err := http.NewRequestWithContext(ctx, "GET", googleSingleURL+"?"+q.Encode(), nil)
+	formBody := url.Values{"q": {word}}.Encode()
+	req, err := http.NewRequestWithContext(ctx, "POST", googleSingleURL+"?"+q.Encode(), strings.NewReader(formBody))
 	if err != nil {
-		return nil, err
+		return nil, sanitizeURLError(err)
 	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", userAgent)
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, sanitizeURLError(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -413,6 +434,10 @@ func shouldRecordBreaker(ctx context.Context, err error) bool {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return ctx.Err() == nil
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "http 400") || strings.Contains(msg, "http 414") {
+		return false
 	}
 	return true
 }

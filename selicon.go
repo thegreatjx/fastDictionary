@@ -950,7 +950,8 @@ func (a *app) capture() selection {
 	if a.captureSelection != nil {
 		return a.captureSelection()
 	}
-	return captureUIA()
+	s, _ := captureUIA()
+	return s
 }
 
 func (a *app) deliverSelection(sel selection, px, py int32) {

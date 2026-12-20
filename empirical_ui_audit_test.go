@@ -11,7 +11,7 @@ import (
 func TestEmpiricalUIAudit_AllMainPagesAndNavHitTargets(t *testing.T) {
 	pages := []string{"home", "split_translate", "split_grammar", "split_writing", "vocabulary", "notebook", "hotkey"}
 	sizes := [][2]int{{960, 680}, {740, 520}}
-	navLabels := []string{"词典", "翻译", "长难句", "写作", "生词本", "句法笔记", "偏好设置"}
+	navLabels := []string{"查词", "翻译", "句法", "写作", "生词", "笔记", "设置"}
 
 	for _, sz := range sizes {
 		for _, p := range pages {
@@ -28,8 +28,8 @@ func TestEmpiricalUIAudit_AllMainPagesAndNavHitTargets(t *testing.T) {
 				if r.W < 28 || r.H < 28 {
 					t.Errorf("size=%dx%d page=%q: nav %q hit target %.0fx%.0f < 28x28", sz[0], sz[1], p, label, r.W, r.H)
 				}
-				if r.Y < 0 || r.Y+r.H > 56 {
-					t.Errorf("size=%dx%d page=%q: nav %q bounds %+v escape 54px top bar", sz[0], sz[1], p, label, r)
+				if r.X < 0 || r.X+r.W > float32(NavWidth)+1 {
+					t.Errorf("size=%dx%d page=%q: nav %q bounds %+v escape %dpx sidebar rail", sz[0], sz[1], p, label, r, NavWidth)
 				}
 			}
 		}

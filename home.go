@@ -42,6 +42,7 @@ type homeState struct {
 	grammarResult        *SentenceAnalysisResult
 	grammarResultPrefill bool
 	grammarSaved         bool
+	grammarLayer         int
 	onlyTrunk            bool
 	showSlashes          bool
 	showTree             bool
@@ -51,15 +52,21 @@ type homeState struct {
 	wordSaved     bool
 	transSaved    bool
 
-	recent            []string
-	recentVer         uint64
-	dictQuery         string
-	dictListTab       string
-	dictSection       string
-	dictSelected      string
-	dictListScroll    ui.ScrollState
-	dictDetailScroll  ui.ScrollState
-	splitResultScroll ui.ScrollState
+	recent              []string
+	recentVer           uint64
+	sourceLang          string
+	historyQuery        string
+	historyClearConfirm bool
+	historyScroll       ui.ScrollState
+	dictQuery           string
+	dictListTab         string
+	dictSection         string
+	dictSelected        string
+	dictListScroll      ui.ScrollState
+	dictDetailScroll    ui.ScrollState
+	splitResultScroll   ui.ScrollState
+	writingUndoOrig     string
+	writingUndoUntil    time.Time
 }
 
 func (h *homeState) cancelTranslateLocked() {
@@ -293,11 +300,23 @@ func (a *app) renderHomeGrammarTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 	}
 	if h.grammarResult != nil {
 		text := grammarAnalysisText(h.source)
+		layer := h.grammarLayer
+		if layer == grammarLayerDefault {
+			layer = grammarLayerBackbone
+		}
 		st := grammarCardState{
+			Layer:       layer,
 			OnlyTrunk:   h.onlyTrunk,
 			ShowSlashes: h.showSlashes,
 			ShowTree:    h.showTree,
 			Prefill:     h.grammarResultPrefill,
+			OnSetLayer: func(next int) {
+				a.mu.Lock()
+				a.home.grammarLayer = next
+				a.home.showTree = false
+				a.mu.Unlock()
+				a.settingsRefresh()
+			},
 			OnToggleTrunk: func() {
 				a.mu.Lock()
 				a.home.onlyTrunk = !a.home.onlyTrunk
@@ -362,7 +381,30 @@ func (a *app) renderHomeWritingTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 		return
 	}
 	if h.writingResult != nil {
-		renderImproveWritingCard(c, t, h.source, h.writingResult, h.writingSaved, func(txt string) {
+		if h.writingUndoOrig != "" && time.Now().Before(h.writingUndoUntil) {
+			ui.Row(c).FillWidth().Padding(Space2, Space3).Radius(RadiusSM).
+				Background(at.AccentSoft).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.Accent)
+				ui.Text(c, "已用改后版本替换左侧原文。").Font(fontUI).FontSize(FontHelper).
+					FontWeight(400).TextColor(at.Text).Grow(1)
+				btnUndo := ui.ButtonBase(c).Key("writing-undo").Height(24).Padding(0, Space2).
+					Radius(RadiusXS).Background(at.Surface).Center()
+				btnUndo.Children(func() {
+					ui.Text(c, "撤销").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent).SingleLine()
+				})
+				if btnUndo.Clicked() {
+					a.mu.Lock()
+					orig := a.home.writingUndoOrig
+					a.home.input = orig
+					a.home.source = orig
+					a.home.writingUndoOrig = ""
+					a.home.writingUndoUntil = time.Time{}
+					a.mu.Unlock()
+					a.settingsRefresh()
+				}
+			})
+		}
+		renderImproveWritingCardWithReplace(c, t, h.source, h.writingResult, h.writingSaved, func(txt string) {
 			mygo.Clipboard.WriteText(txt)
 			a.mu.Lock()
 			a.actionSavedMsg = "改后版本已复制 ✓"
@@ -370,6 +412,31 @@ func (a *app) renderHomeWritingTab(c *ui.Context, t *ui.Theme, at AppTheme, cfg 
 			a.settingsRefresh()
 		}, func() {
 			a.homeSaveWriting()
+		}, func(next string) {
+			a.mu.Lock()
+			if a.home.input == next {
+				a.mu.Unlock()
+				return
+			}
+			a.home.writingUndoOrig = a.home.input
+			until := time.Now().Add(5 * time.Second)
+			a.home.writingUndoUntil = until
+			a.home.input = next
+			a.home.source = next
+			a.mu.Unlock()
+			a.settingsRefresh()
+			time.AfterFunc(5*time.Second+50*time.Millisecond, func() {
+				a.mu.Lock()
+				expired := a.home.writingUndoUntil.Equal(until)
+				if expired {
+					a.home.writingUndoOrig = ""
+					a.home.writingUndoUntil = time.Time{}
+				}
+				a.mu.Unlock()
+				if expired {
+					a.settingsRefresh()
+				}
+			})
 		})
 		return
 	}
@@ -403,11 +470,19 @@ func (a *app) homeClear() {
 	a.home.aiGen++
 	recent := a.home.recent
 	recentVer := a.home.recentVer
+	sourceLang := a.home.sourceLang
+	historyQuery := a.home.historyQuery
 	tab := a.home.tab
 	if tab == "" {
 		tab = "translate"
 	}
-	a.home = homeState{tab: tab, recent: recent, recentVer: recentVer}
+	a.home = homeState{
+		tab:          tab,
+		recent:       recent,
+		recentVer:    recentVer,
+		sourceLang:   sourceLang,
+		historyQuery: historyQuery,
+	}
 	a.mu.Unlock()
 	a.settingsRefresh()
 }
@@ -490,10 +565,36 @@ func (a *app) homeRunTab(tab, text string, fresh bool) {
 	}
 }
 
+func homeTranslateLangs(cfg Config, text, manualSource string) (from, to string) {
+	src := strings.TrimSpace(manualSource)
+	if src != "" && src != "auto" {
+		to = cfg.TargetLang
+		if to == "" {
+			to = "zh-Hans"
+		}
+		if src == to || sameLang(src, to) {
+			to = cfg.SecondLang
+			if to == "" || sameLang(src, to) {
+				if langPrefix(src) == "zh" {
+					to = "en"
+				} else {
+					to = "zh-Hans"
+				}
+			}
+		}
+		return src, to
+	}
+	return translateLangs(cfg, text)
+}
+
 func (a *app) homeTranslate(text string, fresh bool) {
 	cfg := a.store.Get()
 	mode := normalizeLayoutMode(cfg.LayoutMode)
-	from, to := translateLangs(cfg, text)
+	a.mu.Lock()
+	manualSource := a.home.sourceLang
+	recordHistory := a.page == "split_translate"
+	a.mu.Unlock()
+	from, to := homeTranslateLangs(cfg, text, manualSource)
 	transKey := translationCacheKey(cfg.EngineMode, from, to, mode, false, text)
 	qc := a.ensureCache()
 
@@ -518,6 +619,23 @@ func (a *app) homeTranslate(text string, fresh bool) {
 			a.home.dict = cached.Dict
 			a.home.gdict = cached.GDict
 			a.mu.Unlock()
+			if recordHistory && cached.Target != "" {
+				srcLang := manualSource
+				if srcLang == "" || srcLang == "auto" {
+					srcLang = cached.Detected
+				}
+				if srcLang == "" {
+					srcLang = "auto"
+				}
+				GetTranslateHistoryStore().Record(TranslateHistoryEntry{
+					Source:     text,
+					Target:     cached.Target,
+					SourceLang: srcLang,
+					TargetLang: to,
+					Engine:     cached.Engine,
+					CreatedAt:  time.Now(),
+				})
+			}
 			a.settingsRefresh()
 			if !isWord(text) && cfg.AIEnabled && cfg.AISetupProblem() == "" && cfg.AIMode == "always" {
 				a.homeRefineWithAI()
@@ -586,6 +704,23 @@ func (a *app) homeTranslate(text string, fresh bool) {
 		a.mu.Unlock()
 		if shouldCache {
 			qc.putTranslation(transKey, toCache)
+			if recordHistory {
+				srcLang := manualSource
+				if srcLang == "" || srcLang == "auto" {
+					srcLang = toCache.Detected
+				}
+				if srcLang == "" {
+					srcLang = "auto"
+				}
+				GetTranslateHistoryStore().Record(TranslateHistoryEntry{
+					Source:     text,
+					Target:     toCache.Target,
+					SourceLang: srcLang,
+					TargetLang: to,
+					Engine:     toCache.Engine,
+					CreatedAt:  time.Now(),
+				})
+			}
 		}
 		a.settingsRefresh()
 		if r.Err == nil && !isWord(text) && cfg.AIEnabled && cfg.AISetupProblem() == "" && cfg.AIMode == "always" {
@@ -680,11 +815,16 @@ func (a *app) homeRefineWithAI() {
 	}
 	a.mu.Lock()
 	source := a.home.source
+	manualSource := a.home.sourceLang
+	recordHistory := a.page == "split_translate"
 	if source == "" {
 		a.mu.Unlock()
 		return
 	}
 	_, refineTo := translateLangs(cfg, source)
+	if manualSource != "" && manualSource != "auto" {
+		_, refineTo = homeTranslateLangs(cfg, source, manualSource)
+	}
 	if a.home.aiRefineCancel != nil {
 		a.home.aiRefineCancel()
 	}
@@ -725,6 +865,7 @@ func (a *app) homeRefineWithAI() {
 		}
 		a.home.aiRefining = false
 		a.home.aiRefineCancel = nil
+		var histEntry *TranslateHistoryEntry
 		if err != nil {
 			a.home.aiRefineErr = friendlyAIError(err)
 		} else if txt := strings.TrimSpace(out); txt != "" {
@@ -736,9 +877,30 @@ func (a *app) homeRefineWithAI() {
 				a.home.engine = "AI 精翻"
 				a.home.elapsed = time.Since(started)
 				a.storeAIResult(refineKey, txt)
+				if recordHistory {
+					srcLang := manualSource
+					if srcLang == "" || srcLang == "auto" {
+						srcLang = a.home.detected
+					}
+					if srcLang == "" {
+						srcLang = "auto"
+					}
+					e := TranslateHistoryEntry{
+						Source:     source,
+						Target:     formatted,
+						SourceLang: srcLang,
+						TargetLang: refineTo,
+						Engine:     "AI 精翻",
+						CreatedAt:  time.Now(),
+					}
+					histEntry = &e
+				}
 			}
 		}
 		a.mu.Unlock()
+		if histEntry != nil {
+			GetTranslateHistoryStore().Record(*histEntry)
+		}
 		a.settingsRefresh()
 	}()
 }

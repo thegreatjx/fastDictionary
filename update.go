@@ -58,12 +58,30 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (r
 	if strings.TrimSpace(out.TagName) == "" {
 		return releaseInfo{}, fmt.Errorf("更新信息缺少版本号")
 	}
+	if out.HTMLURL != "" && !isTrustedReleaseURL(out.HTMLURL, resp.Request.URL) {
+		out.HTMLURL = ""
+	}
 	return out, nil
+}
+
+func isTrustedReleaseURL(raw string, reqURL *url.URL) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.EqualFold(u.Scheme, "https") && (host == "github.com" || strings.HasSuffix(host, ".github.com")) {
+		return true
+	}
+	if reqURL != nil && strings.EqualFold(u.Host, reqURL.Host) && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+		return true
+	}
+	return false
 }
 
 func prereleaseTag(v string) string {
 	v = strings.TrimSpace(v)
-	v = strings.TrimPrefix(v, "v")
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
 	if i := strings.IndexByte(v, '+'); i >= 0 {
 		v = v[:i]
 	}
@@ -114,7 +132,7 @@ func compareVersions(a, b string) int {
 
 func numericVersion(v string) []int {
 	v = strings.TrimSpace(v)
-	v = strings.TrimPrefix(v, "v")
+	v = strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
 	if i := strings.IndexAny(v, "-+ "); i >= 0 {
 		v = v[:i]
 	}
@@ -170,6 +188,9 @@ func fetchLatestReleaseFromWeb(ctx context.Context, client *http.Client, webURL 
 	resolved, err := resp.Request.URL.Parse(loc)
 	if err != nil {
 		return releaseInfo{}, err
+	}
+	if !isTrustedReleaseURL(resolved.String(), resp.Request.URL) {
+		return releaseInfo{}, fmt.Errorf("更新跳转地址不受信任")
 	}
 	const marker = "/releases/tag/"
 	idx := strings.Index(resolved.Path, marker)

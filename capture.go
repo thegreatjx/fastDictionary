@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ var (
 	kernel32               = windows.NewLazySystemDLL("kernel32.dll")
 	dwmapi                 = windows.NewLazySystemDLL("dwmapi.dll")
 	procKeybdEvent         = user32.NewProc("keybd_event")
+	procSendInput          = user32.NewProc("SendInput")
 	procGetForegroundWnd   = user32.NewProc("GetForegroundWindow")
 	procSetForegroundWnd   = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos       = user32.NewProc("GetCursorPos")
@@ -138,22 +140,49 @@ func waitForModifiersReleased(timeout time.Duration) bool {
 	}
 }
 
+const (
+	inputKeyboard          = 1
+	maxClipboardBackupSize = 4 << 20
+	maxClipboardFormatSize = 2 << 20
+)
+
+type winKeyboardInput struct {
+	wVk         uint16
+	wScan       uint16
+	dwFlags     uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+type winInput struct {
+	typ uint32
+	_   uint32
+	ki  winKeyboardInput
+	_   [8]byte
+}
+
+func sendCtrlChord(vk uint16) {
+	inputs := [4]winInput{
+		{typ: inputKeyboard, ki: winKeyboardInput{wVk: vkControl}},
+		{typ: inputKeyboard, ki: winKeyboardInput{wVk: vk}},
+		{typ: inputKeyboard, ki: winKeyboardInput{wVk: vk, dwFlags: keyeventfKeyUp}},
+		{typ: inputKeyboard, ki: winKeyboardInput{wVk: vkControl, dwFlags: keyeventfKeyUp}},
+	}
+	sent, _, _ := procSendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+	if sent != uintptr(len(inputs)) {
+		keybd(vkControl, false)
+		keybd(uintptr(vk), false)
+		keybd(uintptr(vk), true)
+		keybd(vkControl, true)
+	}
+}
+
 func sendCtrlC() {
-	keybd(vkControl, false)
-	time.Sleep(8 * time.Millisecond)
-	keybd(vkC, false)
-	time.Sleep(12 * time.Millisecond)
-	keybd(vkC, true)
-	keybd(vkControl, true)
+	sendCtrlChord(vkC)
 }
 
 func sendCtrlV() {
-	keybd(vkControl, false)
-	time.Sleep(8 * time.Millisecond)
-	keybd(vkV, false)
-	time.Sleep(12 * time.Millisecond)
-	keybd(vkV, true)
-	keybd(vkControl, true)
+	sendCtrlChord(vkV)
 }
 
 func externalForegroundWindow() uintptr {
@@ -216,16 +245,21 @@ func snapshotClipboard() transfer.Data {
 
 func restoreClipboard(snap transfer.Data, text string) {
 	var items []transfer.Item
+	totalBytes := 0
 	for _, item := range snap.Items() {
 		var reps []transfer.Representation
 		for _, f := range item.Formats() {
 			if privateClipboardFormat(f) {
 				continue
 			}
+			if totalBytes >= maxClipboardBackupSize {
+				break
+			}
 			b, err := item.Read(f)
-			if err != nil {
+			if err != nil || len(b) > maxClipboardFormatSize || totalBytes+len(b) > maxClipboardBackupSize {
 				continue
 			}
+			totalBytes += len(b)
 			reps = append(reps, transfer.Bytes(f, b))
 		}
 		if len(reps) > 0 {
@@ -320,7 +354,12 @@ func (a *app) CaptureSelection() selection {
 		}
 	}
 	if tryUIA {
-		if s := captureUIA(); s.Text != "" {
+		s, passwordProtected := captureUIA()
+		if passwordProtected {
+			log.Printf("fastDictionary: capture path=uia foreground=%q refused=password", fg)
+			return selection{}
+		}
+		if s.Text != "" {
 			return s
 		}
 	}
@@ -342,22 +381,22 @@ const (
 
 const uiaTimeout = 300 * time.Millisecond
 
-func captureUIA() selection {
+func captureUIA() (selection, bool) {
 	s, err := SelectionUIA()
 	if err != nil {
-		return selection{}
+		return selection{}, errors.Is(err, ErrPasswordProtected)
 	}
 	s.Text = cleanCapturedSelectionText(s.Text)
-	return s
+	return s, false
 }
 
-func captureUIAWithHint(pt winPoint, usePt bool) (selection, bool) {
+func captureUIAWithHint(pt winPoint, usePt bool) (selection, bool, bool) {
 	s, surfaceText, err := SelectionUIAWithHint(pt, usePt)
 	if err != nil {
-		return selection{}, surfaceText
+		return selection{}, surfaceText, errors.Is(err, ErrPasswordProtected)
 	}
 	s.Text = cleanCapturedSelectionText(s.Text)
-	return s, surfaceText
+	return s, surfaceText, false
 }
 
 var appsWhereDragIsNotSelection = map[string]bool{
@@ -444,7 +483,12 @@ func (a *app) captureForSelectionGesture(g selectionGesture) selection {
 	uiaTextSurface := false
 	if tryUIA {
 		var s selection
-		s, uiaTextSurface = captureUIAWithHint(winPoint{X: g.X, Y: g.Y}, g.X != 0 || g.Y != 0)
+		var passwordProtected bool
+		s, uiaTextSurface, passwordProtected = captureUIAWithHint(winPoint{X: g.X, Y: g.Y}, g.X != 0 || g.Y != 0)
+		if passwordProtected {
+			log.Printf("fastDictionary: capture path=uia owner=%q refused=password", owner)
+			return selection{}
+		}
 		if s.Text != "" {
 			log.Printf("fastDictionary: capture path=uia owner=%q bounds=%v", owner, s.Bounds)
 			return s

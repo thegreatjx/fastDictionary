@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,6 +26,30 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 	notebookStore := GetNotebookStore()
 	PageTitle(c, t, "句法笔记", "集中归档长难句句法拆解与写作润色记录，随时展开复盘结构树与批注。")
 
+	if notebookStore.Count() == 0 && strings.TrimSpace(a.notebookSearchQuery) == "" {
+		a.renderNotebookUndoButton(c, t, notebookStore)
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+		ui.Column(c).FillWidth().Padding(Space8, Space4).AlignItems(ui.Center).Gap(Space4).Children(func() {
+			ui.Column(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Text(c, "句法笔记还是空的").Font(fontUI).FontSize(18).FontWeight(600).TextColor(at.Text)
+				ui.Text(c, "在「句法」或「写作」中保存结果，即可在这里随时回看结构树与润色批注。").
+					Font(fontUI).FontSize(FontControl).FontWeight(400).LineHeight(1.6).TextColor(at.TextSec).Wrap()
+			})
+			ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				if PrimaryButton(c, t, "去句法拆解 →").Clicked() {
+					a.page = "split_grammar"
+					a.settingsRefresh()
+				}
+				if SecondaryButton(c, t, "去写作润色 →").Clicked() {
+					a.page = "split_writing"
+					a.settingsRefresh()
+				}
+			})
+		})
+		renderNotebookPathFooter(c, t, notebookStore.Path())
+		return
+	}
+
 	cAll, cGrammar, cWriting := notebookStore.KindCounts()
 	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 		SegmentedControlCompact(c, &a.notebookCategoryIdx,
@@ -40,20 +65,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 			OnChange(func() { a.resetNotebookViewState() })
 
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			if a.lastDeletedNotebook != nil {
-				btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedNotebook.Source, 16)+"」").
-					Height(HeightCompact).Tooltip("恢复刚刚删除的笔记条目")
-				if btnUndo.Clicked() {
-					notebookStore.Add(*a.lastDeletedNotebook)
-					if err := notebookStore.LastSaveError(); err != nil {
-						a.setActionSavedMsg("恢复失败: " + err.Error())
-					} else {
-						a.setActionSavedMsg("已恢复笔记 ✓")
-						a.lastDeletedNotebook = nil
-					}
-					a.settingsRefresh()
-				}
-			}
+			a.renderNotebookUndoButton(c, t, notebookStore)
 
 			ui.Spacer(c).Grow(1)
 
@@ -253,10 +265,20 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 					}
 				} else {
 					if entry.Grammar != nil {
+						layer := a.notebookGrammarLayer
+						if layer == grammarLayerDefault {
+							layer = grammarLayerBackbone
+						}
 						st := grammarCardState{
+							Layer:       layer,
 							OnlyTrunk:   a.notebookOnlyTrunk,
 							ShowSlashes: a.notebookShowSlashes,
 							ShowTree:    a.notebookShowTree,
+							OnSetLayer: func(next int) {
+								a.notebookGrammarLayer = next
+								a.notebookShowTree = false
+								a.settingsRefresh()
+							},
 							OnToggleTrunk: func() {
 								a.notebookOnlyTrunk = !a.notebookOnlyTrunk
 								if a.notebookOnlyTrunk {
@@ -320,10 +342,40 @@ func notebookEntrySummary(e NotebookEntry) string {
 	return strings.TrimSpace(e.Translation)
 }
 
-func renderNotebookPathFooter(c *ui.Context, t *ui.Theme, nbPath string) {
-	if nbPath == "" {
-		nbPath = "仅内存（未落盘）"
+func (a *app) renderNotebookUndoButton(c *ui.Context, t *ui.Theme, notebookStore *NotebookStore) {
+	if a.lastDeletedNotebook == nil {
+		return
 	}
+	btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedNotebook.Source, 16)+"」").
+		Height(HeightCompact).Tooltip("恢复刚刚删除的笔记条目")
+	if btnUndo.Clicked() {
+		notebookStore.Add(*a.lastDeletedNotebook)
+		if err := notebookStore.LastSaveError(); err != nil {
+			a.setActionSavedMsg("恢复失败: " + err.Error())
+		} else {
+			a.setActionSavedMsg("已恢复笔记 ✓")
+			a.lastDeletedNotebook = nil
+		}
+		a.settingsRefresh()
+	}
+}
+
+func renderNotebookPathFooter(c *ui.Context, t *ui.Theme, nbPath string) {
 	at := appTheme(t)
-	ui.Text(c, "存储位置："+nbPath).Font(fontMono).FontSize(FontMicro).TextColor(at.TextMuted).Wrap()
+	ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+		if nbPath == "" {
+			ui.Text(c, "句法笔记仅保存在内存中").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+			return
+		}
+		ui.MenuButton(c, "管理数据文件", func(m *ui.Menu) {
+			if m.Item("复制文件路径").Chosen() {
+				mygo.Clipboard.WriteText(nbPath)
+			}
+			if m.Item("打开所在文件夹").Chosen() {
+				go mygo.Shell.OpenExternal(filepath.Dir(nbPath))
+			}
+		}).Height(26).FontSize(FontMicro).TextColor(at.TextMuted)
+		ui.Text(c, "数据保存在本机").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+	})
 }

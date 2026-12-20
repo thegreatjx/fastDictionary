@@ -119,7 +119,12 @@ func (a *app) flushOnBeforeQuit() {
 		a.feedbackTimer.Stop()
 		a.feedbackTimer = nil
 	}
+	ocrPath := a.ocrPath
+	a.ocrPath = ""
 	a.mu.Unlock()
+	if ocrPath != "" {
+		removeTempOCRFile(ocrPath)
+	}
 	for _, cancel := range cancels {
 		if cancel != nil {
 			cancel()
@@ -358,6 +363,19 @@ func safeView(name string, view func(*ui.Context)) func(*ui.Context) {
 }
 
 func main() {
+	if runtime.GOOS != "android" {
+		takeover := elevatedTakeoverRequested()
+		locked := acquireSingleInstanceLock(takeover, mygo.App.RequestSingleInstanceLock, 5*time.Second, 100*time.Millisecond)
+		if !locked {
+			if takeover {
+				setupLogging()
+				log.Printf("fastDictionary: elevated takeover could not acquire single-instance lock within 5s, exiting")
+			}
+			return
+		}
+		setupLogging()
+	}
+
 	migration := migrateUserData()
 
 	a := &app{
@@ -369,15 +387,6 @@ func main() {
 	}
 	cfg := a.store.Get()
 
-	takeover := elevatedTakeoverRequested()
-	locked := acquireSingleInstanceLock(takeover, mygo.App.RequestSingleInstanceLock, 5*time.Second, 100*time.Millisecond)
-	if !locked && !takeover {
-		return
-	}
-	setupLogging()
-	if takeover && !locked {
-		log.Printf("fastDictionary: elevated takeover could not acquire single-instance lock within 5s")
-	}
 	log.Printf("fastDictionary: build %s", buildStamp)
 	if migration != "" {
 		log.Print(migration)

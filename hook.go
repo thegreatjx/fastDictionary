@@ -495,9 +495,8 @@ var (
 	wheelWorker sync.Once
 	latestWheel atomic.Uint64
 
-	keyWake   = make(chan struct{}, 1)
+	keyCh     = make(chan uint32, 32)
 	keyWorker sync.Once
-	latestKey atomic.Uint32
 )
 
 func dispatchOwnReject(hwnd uintptr) {
@@ -565,10 +564,9 @@ func dispatchMouseWheel(x, y int32) {
 func dispatchKeyDown(vk uint32) {
 	keyWorker.Do(func() {
 		go func() {
-			for range keyWake {
+			for k := range keyCh {
 				func() {
 					defer recoverLog("hook.go:keyWorker")
-					k := latestKey.Load()
 					if fn := OnKeyDown; fn != nil {
 						fn(k)
 					}
@@ -576,9 +574,8 @@ func dispatchKeyDown(vk uint32) {
 			}
 		}()
 	})
-	latestKey.Store(vk)
 	select {
-	case keyWake <- struct{}{}:
+	case keyCh <- vk:
 	default:
 	}
 }

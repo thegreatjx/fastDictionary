@@ -93,7 +93,9 @@ type Config struct {
 	MainWinY      int  `json:"main_win_y,omitempty"`
 	MainWinHasPos bool `json:"main_win_has_pos,omitempty"`
 
-	Onboarded bool `json:"onboarded"`
+	Onboarded           bool `json:"onboarded"`
+	aiKeyDecryptFailed  bool `json:"-"`
+	ttsKeyDecryptFailed bool `json:"-"`
 }
 
 func (c Config) IsMagpie() bool {
@@ -158,23 +160,29 @@ func (c Config) AIConn(model string) aiConn {
 func (c *Config) sealAIKey() error {
 	provider := normalizeAIProvider(c.AIProvider)
 	if c.AIKey == "" {
-		c.AIKeyEnc = ""
-		c.setProviderKeyEnc(provider, "")
+		if !c.aiKeyDecryptFailed {
+			c.AIKeyEnc = ""
+			c.setProviderKeyEnc(provider, "")
+		}
 	} else {
 		enc, err := protectSecret(c.AIKey)
 		if err != nil {
 			return err
 		}
+		c.aiKeyDecryptFailed = false
 		c.AIKeyEnc = enc
 		c.setProviderKeyEnc(provider, enc)
 	}
 	if c.TTSKey == "" {
-		c.TTSKeyEnc = ""
+		if !c.ttsKeyDecryptFailed {
+			c.TTSKeyEnc = ""
+		}
 	} else {
 		enc, err := protectSecret(c.TTSKey)
 		if err != nil {
 			return err
 		}
+		c.ttsKeyDecryptFailed = false
 		c.TTSKeyEnc = enc
 	}
 	return nil
@@ -228,17 +236,19 @@ func (c *Config) restoreAIKeyFor(provider string) error {
 	if blob == "" {
 		c.AIKey = ""
 		c.AIKeyEnc = ""
+		c.aiKeyDecryptFailed = false
 		return nil
 	}
 	key, err := unprotectSecret(blob)
 	if err != nil {
 		c.AIKey = ""
-		c.AIKeyEnc = ""
-		c.setProviderKeyEnc(provider, "")
+		c.AIKeyEnc = blob
+		c.aiKeyDecryptFailed = true
 		return err
 	}
 	c.AIKey = key
 	c.AIKeyEnc = blob
+	c.aiKeyDecryptFailed = false
 	return nil
 }
 
@@ -531,10 +541,11 @@ func (s *store) load() bool {
 	if cfg.TTSKeyEnc != "" {
 		if k, err := unprotectSecret(cfg.TTSKeyEnc); err == nil {
 			cfg.TTSKey = k
+			cfg.ttsKeyDecryptFailed = false
 		} else {
 			log.Printf("fastDictionary: TTS key could not be decrypted: %v", err)
 			cfg.TTSKey = ""
-			cfg.TTSKeyEnc = ""
+			cfg.ttsKeyDecryptFailed = true
 		}
 	}
 	cfg.TTSMode = normalizeTTSMode(cfg.TTSMode)

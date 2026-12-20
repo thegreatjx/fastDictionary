@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -251,6 +252,35 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 		})
 	}
 
+	totalVocab := vocabStore.Count()
+	if totalVocab == 0 && strings.TrimSpace(a.vocabSearchQuery) == "" {
+		a.renderVocabUndoButton(c, t, vocabStore)
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+		ui.Column(c).FillWidth().Padding(Space8, Space4).AlignItems(ui.Center).Gap(Space4).Children(func() {
+			ui.Column(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				ui.Text(c, "生词本还是空的").Font(fontUI).FontSize(18).FontWeight(600).TextColor(at.Text)
+				ui.Text(c, "查词或划词时点「收进生词本」，词条会自动归档到这里并按间隔复习。").
+					Font(fontUI).FontSize(FontControl).FontWeight(400).LineHeight(1.6).TextColor(at.TextSec).Wrap()
+			})
+			ui.Row(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
+				if PrimaryButton(c, t, "去查词 →").Clicked() {
+					a.page = "home"
+					a.settingsRefresh()
+				}
+				if SecondaryButton(c, t, "导入词集").Clicked() {
+					a.startVocabImport(vocabStore)
+				}
+			})
+			ui.Row(c).Wrap().AlignItems(ui.Center).Gap(Space3).Padding(Space2, 0, 0, 0).Children(func() {
+				renderShortcutPair(c, at, cfg.HotkeySelection, "划词翻译")
+				renderShortcutPair(c, at, cfg.HotkeyInput, "输入翻译")
+				renderShortcutPair(c, at, cfg.HotkeyScreenshot, "截图翻译")
+			})
+		})
+		renderVocabPathFooter(c, t, vocabStore.Path())
+		return
+	}
+
 	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 		cAll, cWords, cSentences, _ := vocabStore.CategoryCounts()
 		if a.vocabCategoryIdx < 0 || a.vocabCategoryIdx > 2 {
@@ -271,51 +301,12 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			OnChange(func() { a.resetVocabularyViewState() })
 
 		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(Space2).Children(func() {
-			if a.lastDeletedVocab != nil {
-				btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedVocab.Term, 10)+"」").
-					Height(HeightCompact).Tooltip("恢复刚刚删除的生词条目")
-				if btnUndo.Clicked() {
-					vocabStore.Add(*a.lastDeletedVocab)
-					if err := vocabStore.LastSaveError(); err != nil {
-						a.setActionSavedMsg("恢复失败: " + err.Error())
-					} else {
-						a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
-						a.lastDeletedVocab = nil
-					}
-					a.settingsRefresh()
-				}
-			}
+			a.renderVocabUndoButton(c, t, vocabStore)
 
 			btnImport := SecondaryButton(c, t, "导入").Height(HeightCompact).
 				Tooltip("从外部 JSON/CSV/TXT 导入生词")
 			if btnImport.Clicked() {
-				go func() {
-					defer recoverLog("settings_vocab.go:pageVocabulary")
-					if !a.tryBeginVocabJob() {
-						return
-					}
-					defer a.settingsRefresh()
-					defer endVocabJob()
-					paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-						Title:   "导入生词文件",
-						Filters: []mygo.FileFilter{{Name: "生词文件 (*.json, *.csv, *.txt)", Extensions: []string{"json", "csv", "txt"}}},
-					})
-					if err == nil && len(paths) > 0 {
-						setVocabJobLabel("正在导入生词…")
-						a.settingsRefresh()
-						n, err := vocabStore.ImportFile(paths[0])
-						a.mu.Lock()
-						if err == nil {
-							a.actionSavedMsg = fmt.Sprintf("成功导入 %d 条生词 ✓", n)
-						} else {
-							a.actionSavedMsg = "导入失败: " + err.Error()
-						}
-						a.mu.Unlock()
-						if a.cfgWin != nil {
-							a.cfgWin.Update(func() {})
-						}
-					}
-				}()
+				a.startVocabImport(vocabStore)
 			}
 
 			btnExport := ui.MenuButton(c, "导出", func(m *ui.Menu) {
@@ -643,12 +634,72 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 	renderVocabPathFooter(c, t, vocabStore.Path())
 }
 
-func renderVocabPathFooter(c *ui.Context, t *ui.Theme, vocabPath string) {
-	if vocabPath == "" {
-		vocabPath = "仅内存（未落盘）"
+func (a *app) renderVocabUndoButton(c *ui.Context, t *ui.Theme, vocabStore *VocabularyStore) {
+	if a.lastDeletedVocab == nil {
+		return
 	}
+	btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedVocab.Term, 10)+"」").
+		Height(HeightCompact).Tooltip("恢复刚刚删除的生词条目")
+	if btnUndo.Clicked() {
+		vocabStore.Add(*a.lastDeletedVocab)
+		if err := vocabStore.LastSaveError(); err != nil {
+			a.setActionSavedMsg("恢复失败: " + err.Error())
+		} else {
+			a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
+			a.lastDeletedVocab = nil
+		}
+		a.settingsRefresh()
+	}
+}
+
+func (a *app) startVocabImport(vocabStore *VocabularyStore) {
+	go func() {
+		defer recoverLog("settings_vocab.go:startVocabImport")
+		if !a.tryBeginVocabJob() {
+			return
+		}
+		defer a.settingsRefresh()
+		defer endVocabJob()
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Title:   "导入生词文件",
+			Filters: []mygo.FileFilter{{Name: "生词文件 (*.json, *.csv, *.txt)", Extensions: []string{"json", "csv", "txt"}}},
+		})
+		if err == nil && len(paths) > 0 {
+			setVocabJobLabel("正在导入生词…")
+			a.settingsRefresh()
+			n, err := vocabStore.ImportFile(paths[0])
+			a.mu.Lock()
+			if err == nil {
+				a.actionSavedMsg = fmt.Sprintf("成功导入 %d 条生词 ✓", n)
+			} else {
+				a.actionSavedMsg = "导入失败: " + err.Error()
+			}
+			a.mu.Unlock()
+			if a.cfgWin != nil {
+				a.cfgWin.Update(func() {})
+			}
+		}
+	}()
+}
+
+func renderVocabPathFooter(c *ui.Context, t *ui.Theme, vocabPath string) {
 	at := appTheme(t)
-	ui.Text(c, "存储位置："+vocabPath).Font(fontMono).FontSize(FontMicro).TextColor(at.TextMuted).Wrap()
+	ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space3, 0, 0, 0).Children(func() {
+		if vocabPath == "" {
+			ui.Text(c, "生词本仅保存在内存中").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+			return
+		}
+		ui.MenuButton(c, "管理数据文件", func(m *ui.Menu) {
+			if m.Item("复制文件路径").Chosen() {
+				mygo.Clipboard.WriteText(vocabPath)
+			}
+			if m.Item("打开所在文件夹").Chosen() {
+				go mygo.Shell.OpenExternal(filepath.Dir(vocabPath))
+			}
+		}).Height(26).FontSize(FontMicro).TextColor(at.TextMuted)
+		ui.Text(c, "数据保存在本机").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
+	})
 }
 
 func renderVocabWordCard(c *ui.Context, t *ui.Theme, entry VocabularyEntry) {

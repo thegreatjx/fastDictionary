@@ -187,7 +187,7 @@ func TestTranslateDropsStaleAnswer(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if strings.Contains(r.URL.Query().Get("q"), "OLD-SELECTION") {
+		if strings.Contains(r.FormValue("q"), "OLD-SELECTION") {
 			select {
 			case oldStarted <- struct{}{}:
 			default:

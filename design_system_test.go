@@ -173,25 +173,31 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 	tt := ui.NewTester(a.settingsView, 920, 660)
 	tt.Frame()
 
-	labels := []string{"词典", "翻译", "长难句", "写作", "生词本", "句法笔记", "偏好设置"}
-	var wantY float32
+	labels := []string{"翻译", "查词", "生词", "句法", "写作", "笔记", "设置"}
+	var wantX float32
 	for i, label := range labels {
 		r, ok := tt.Find(label)
 		if !ok {
-			t.Fatalf("顶栏缺少 %q", label)
+			t.Fatalf("左侧导航栏缺少 %q", label)
 		}
 		if i == 0 {
-			wantY = r.Y
-			continue
+			wantX = r.X
+		} else if diff := r.X - wantX; diff < -1 || diff > 1 {
+			t.Errorf("左侧导航 %q 左缘 x=%v，应为 %v", label, r.X, wantX)
 		}
-		if diff := r.Y - wantY; diff < -1 || diff > 1 {
-			t.Errorf("顶栏导航 %q 顶缘 y=%v，应为 %v", label, r.Y, wantY)
+		if r.X+r.W > float32(NavWidth)+1 {
+			t.Errorf("左侧导航 %q 超出 %dpx 竖栏: %+v", label, NavWidth, r)
 		}
 	}
 
+	for _, grp := range []string{"常规", "翻译与 AI", "其他"} {
+		if !tt.HasText(grp) {
+			t.Errorf("设置目录缺少分组标题 %q", grp)
+		}
+	}
 	for _, tab := range []string{"通用", "快捷键", "划词", "翻译", "词典", "AI 精翻", "AI 指令", "关于"} {
 		if !tt.HasText(tab) {
-			t.Errorf("偏好设置顶部缺少横向标签 %q", tab)
+			t.Errorf("设置目录缺少页面项 %q", tab)
 		}
 	}
 }
