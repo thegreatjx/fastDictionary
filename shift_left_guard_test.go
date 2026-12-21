@@ -329,6 +329,14 @@ func TestShiftLeft_AllThemesRenderedAndReadmeVersionSynced(t *testing.T) {
 	if !strings.Contains(readme, wantVer) {
 		t.Errorf("README.md is out of sync with update.go appVersion=%q (expected %s)", appVersion, wantVer)
 	}
+	mygoBytes, err := os.ReadFile(filepath.Join(".", "mygo.json"))
+	if err != nil {
+		t.Fatalf("read mygo.json: %v", err)
+	}
+	wantMyGoVer := `"version": "` + strings.TrimPrefix(appVersion, "v") + `"`
+	if !strings.Contains(string(mygoBytes), wantMyGoVer) {
+		t.Errorf("mygo.json is out of sync with update.go appVersion=%q (expected %s)", appVersion, wantMyGoVer)
+	}
 }
 
 func TestShiftLeft_PropertyHomeTranslateLangsNeverSame(t *testing.T) {
