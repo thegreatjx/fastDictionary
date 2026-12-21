@@ -1,5 +1,33 @@
 # 更新日志
 
+## 1.9.0 — 2026-12-21（桌面工作台视觉与交互重构 · 翻译历史 · 核心运行时加固 · 左移守卫）
+
+### 变更
+
+- **桌面工作台、分层句法与翻译历史（`settings.go`、`settings_pages.go`、`home.go`、`home_split.go`、`grammar_render.go`、`actions.go`、`settings_vocab.go`、`settings_notebook.go`、`translate_history.go`、`theme.go`、`naming.go`）**：
+  - 左侧竖栏导航收拢为统一短标签，设置页改用「常规 / 翻译与 AI / 其他」三组目录与 `760px` 阅读窄栏；主面采用单层 `PaperPane` 纸面布局，写作结果去多层套框并支持 5 秒定时失效的原地替换撤销条。
+  - 新增持久化翻译历史 `translate_history.json`（上限 100 条、去重提顶、损坏 `.bak` 恢复、按本地日历日格式化时间、命中缓存同步记入历史），并完善翻译 / 句法 / 写作 / 生词本 / 笔记的引导空态。
+  - 长难句拆解引入「① 主干 / ② 从句 / ③ 全览」三级分层并统一接入主工作台、划词弹窗与句法笔记；控制栏「折叠从句」与分层名称解耦，图例字号与字重符合 Windows 清晰显示约束；设置页主题卡由 `accentChoices` 单一驱动，完整呈现全部 5 套主题。
+- **核心安全与稳定性加固（`uia.go`、`capture.go`、`main.go`、`config.go`、`services.go`、`hook.go`、`update.go`、`ai_client.go`、`ocr.go`、`atomic_save.go`、`logging.go`）**：
+  - UIA 识别密码框（`IsPassword`）改为返回专用 `ErrPasswordProtected`，阻断模拟 `Ctrl+C` 回退穿透；`sendCtrlC`/`sendCtrlV` 换用 `SendInput` 单次原子注入；`snapshotClipboard` 先通过 `Clipboard.Formats()` 过滤安全格式再 `Read`，配合 `restoreClipboard` 体积上限避免拉取重型 OLE 载荷。
+  - 桌面端将 `acquireSingleInstanceLock` 与 `setupLogging()` 提前至配置加载与数据迁移之前，管理员接管超时直接退出避免双实例并存；DPAPI 瞬时解密失败时保留磁盘密文防止下次保存误抹。
+  - Google 翻译与词典将原文 `q` 移至 `POST` 表单体并对 `*url.Error` 查询串脱敏，`shouldRecordBreaker` 排除 HTTP `400`/`414`；键盘钩子改用 32 容量缓冲队列防丢键；更新检查校验 `https://github.com` 跳转并兼容大写 `V` 版本号；SSE 顶层 `message` 仅在无 `choices` 时判错；用户数据、备份与日志权限统一收紧为 `0o600`；切换截图与退出时自动清理 `snipCacheDir()` 临时截图。
+- **左移守卫与发布门禁（`shift_left_guard_test.go`、`review_fixes_test.go`、`review_fixes_windows_test.go`、`build.ps1`、`.github/workflows/ci.yml`）**：
+  - 收口唯一入口 `app.setSelectionTrigger`、`Config.SetAIKey`/`ClearAIKey`/`SetTTSKey` 与 `resolveTargetLang`；新增 9 项基于 Go AST 与属性测试的左移守卫，覆盖全仓 UI 禁硬编码色、单写路径、剪贴板过滤、0600 权限、锁顺序、句法分层接入、主题/版本同步与 `from != to` 不变量。
+  - `build.ps1 -Package` 出包前强制执行 `go test ./... -count=1`，CI 新增 `go build -tags mygo_nowebview ./...` 生产标签编译检查。
+
+### 验证
+
+- `gofmt -l .` / `go vet ./...` / `go build -tags mygo_nowebview ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`1133` 项测试及子测试通过，`10` 项跳过，`0` 失败。
+- `go test -race -count=1 .`：0 竞态通过。
+
+### 分发
+
+- 源码提交：`85e2542`
+- Windows 桌面端：`fastDictionary-v2026.12.21-win64.zip`（`71,466,640 bytes`；内含 `fastDictionary.exe` `18,676,224 bytes`）
+  - SHA256：`E39B0C8742D1BE6BC179A79C4031CAE045734E9FC95118AF5BDA1B98AB38AB42`
+
 ## 1.8.1 — 2026-12-17（第一性原理划词防误触：全屏/游戏静默 · DPI 自适应手势 · 文本表面前置校验）
 
 ### 变更
