@@ -86,7 +86,7 @@ func (s *NotebookStore) load() {
 		log.Printf("fastDictionary: failed to parse notebook.json: %v", err)
 		recovery := s.path + ".corrupt"
 		if _, statErr := os.Stat(recovery); os.IsNotExist(statErr) {
-			if writeErr := os.WriteFile(recovery, data, 0o644); writeErr != nil {
+			if writeErr := os.WriteFile(recovery, data, 0o600); writeErr != nil {
 				log.Printf("fastDictionary: could not keep corrupt notebook copy: %v", writeErr)
 			} else {
 				log.Printf("fastDictionary: damaged notebook kept at %s", recovery)

@@ -81,7 +81,7 @@ func (s *TranslateHistoryStore) load() {
 		log.Printf("fastDictionary: failed to parse translate_history.json: %v", err)
 		recovery := s.path + ".corrupt"
 		if _, statErr := os.Stat(recovery); os.IsNotExist(statErr) {
-			if writeErr := os.WriteFile(recovery, data, 0o644); writeErr != nil {
+			if writeErr := os.WriteFile(recovery, data, 0o600); writeErr != nil {
 				log.Printf("fastDictionary: could not keep corrupt translate history copy: %v", writeErr)
 			}
 		}

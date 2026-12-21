@@ -22,10 +22,8 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "白昼外观主题", func(sc *settingCard) {
 			at := appTheme(t)
 			current := accentThemeChoice(cfg.AccentTheme).Value
-			themeOrder := []string{"sky", "violet", "mint", "coral", "paper"}
 			ui.Row(c).FillWidth().Padding(Space4, Space4).Gap(Space3).Children(func() {
-				for _, key := range themeOrder {
-					choice := accentThemeChoice(key)
+				for _, choice := range accentChoices {
 					selected := choice.Value == current
 					card := ui.ButtonBase(c).Key("theme-card-"+choice.Value).Grow(1).Radius(RadiusWindow).
 						Padding(Space3, Space3).Label(choice.Label)
@@ -91,8 +89,7 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 			}
 			sc.Row("划词触发方式", "选中其他窗口文字后的响应方式。", func() {
 				SegmentedControlMapped(c, true, trig, func(v string) {
-					a.store.Update(func(c *Config) { c.SelectionTrigger = v })
-					a.applySelectionMode()
+					a.setSelectionTrigger(v)
 				},
 					SegmentedOption[string]{Value: "icon", Label: "显示图标"},
 					SegmentedOption[string]{Value: "auto", Label: "直接翻译"},
@@ -206,8 +203,7 @@ func (a *app) pageSelection(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "触发方式", func(sc *settingCard) {
 			sc.Row("划词模式", "显示图标：选完浮出小图标；直接翻译：选完立刻弹窗；仅快捷键：只响应全局快捷键。", func() {
 				SegmentedControlMapped(c, false, cfg.SelectionTrigger, func(mode string) {
-					a.store.Update(func(c *Config) { c.SelectionTrigger = mode })
-					a.applySelectionMode()
+					a.setSelectionTrigger(mode)
 				},
 					SegmentedOption[string]{Value: "icon", Label: "显示图标"},
 					SegmentedOption[string]{Value: "auto", Label: "直接翻译"},
@@ -470,10 +466,7 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 					ui.TextInput(c, &k).Placeholder("sk-...").Password().
 						Height(HeightControl).Radius(RadiusSM).Width(InputWidth).
 						OnChange(func() {
-							a.store.Update(func(c *Config) {
-								c.TTSKey = normalizeAPIKey(k)
-								c.ttsKeyDecryptFailed = false
-							})
+							a.store.Update(func(c *Config) { c.SetTTSKey(k) })
 						})
 				})
 				sc.Row("模型与音色", "默认模型 tts-1，音色 alloy。", func() {
@@ -599,9 +592,7 @@ func (a *app) aiDirectFields(sc *settingCard, t *ui.Theme, cfg Config) {
 				oldHost := endpointHost(c.AIURL)
 				c.AIURL = v
 				if endpointHost(v) != oldHost && (c.AIKey != "" || c.AIKeyEnc != "" || c.aiKeyDecryptFailed) {
-					c.AIKey = ""
-					c.AIKeyEnc = ""
-					c.aiKeyDecryptFailed = false
+					c.ClearAIKey()
 					cleared = true
 				}
 			})
@@ -649,10 +640,7 @@ func (a *app) aiKeyField(sc *settingCard, t *ui.Theme, cfg Config, preset aiPres
 				input.Password()
 			}
 			input.OnChange(func() {
-				a.store.Update(func(c *Config) {
-					c.AIKey = normalizeAPIKey(v)
-					c.aiKeyDecryptFailed = false
-				})
+				a.store.Update(func(c *Config) { c.SetAIKey(v) })
 			})
 			label := "显示"
 			if a.aiShowKey {

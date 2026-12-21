@@ -30,7 +30,8 @@ param(
     [switch]$Startup,
     [switch]$NoShortcuts,
     [string]$Version = "",
-    [switch]$Sign
+    [switch]$Sign,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -82,6 +83,12 @@ if ($unformatted) {
 Write-Host "go vet..." -ForegroundColor Cyan
 & go vet ./...
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+if ($Package -and -not $SkipTests) {
+    Write-Host "go test..." -ForegroundColor Cyan
+    & go test ./... -count=1
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 if (-not $NoStop) {
     $running = Get-Process fastDictionary, fastDictionary-dev -ErrorAction SilentlyContinue

@@ -25,6 +25,9 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      - name: go build (release tags)
+        run: go build -tags mygo_nowebview ./...
+
       - name: go test
         run: go test ./... -count=1
 

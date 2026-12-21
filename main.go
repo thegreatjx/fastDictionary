@@ -296,15 +296,24 @@ func elevationMenuItem(a *app) *mygo.MenuItem {
 	}
 }
 
+func (a *app) setSelectionTrigger(mode string) {
+	a.store.Update(func(c *Config) { c.SelectionTrigger = mode })
+	a.applySelectionMode()
+	a.mu.Lock()
+	hasTray := a.tray != nil
+	a.mu.Unlock()
+	if hasTray {
+		a.rebuildTray()
+	}
+}
+
 func selectionModeItem(a *app, mode, label string, cfg Config) *mygo.MenuItem {
 	return &mygo.MenuItem{
 		Label:   label,
 		Type:    mygo.MenuItemRadio,
 		Checked: cfg.SelectionTrigger == mode,
 		Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.store.Update(func(c *Config) { c.SelectionTrigger = mode })
-			a.applySelectionMode()
-			a.rebuildTray()
+			a.setSelectionTrigger(mode)
 		},
 	}
 }

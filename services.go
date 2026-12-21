@@ -98,9 +98,8 @@ func sourceLangFor(text string) string {
 	return ""
 }
 
-func translateLangs(cfg Config, text string) (from, to string) {
-	from = sourceLangFor(text)
-	to = cfg.TargetLang
+func resolveTargetLang(cfg Config, from string) string {
+	to := cfg.TargetLang
 	if to == "" {
 		to = "zh-Hans"
 	}
@@ -114,7 +113,12 @@ func translateLangs(cfg Config, text string) (from, to string) {
 			}
 		}
 	}
-	return from, to
+	return to
+}
+
+func translateLangs(cfg Config, text string) (from, to string) {
+	from = sourceLangFor(text)
+	return from, resolveTargetLang(cfg, from)
 }
 
 type msResult struct {

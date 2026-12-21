@@ -568,21 +568,7 @@ func (a *app) homeRunTab(tab, text string, fresh bool) {
 func homeTranslateLangs(cfg Config, text, manualSource string) (from, to string) {
 	src := strings.TrimSpace(manualSource)
 	if src != "" && src != "auto" {
-		to = cfg.TargetLang
-		if to == "" {
-			to = "zh-Hans"
-		}
-		if src == to || sameLang(src, to) {
-			to = cfg.SecondLang
-			if to == "" || sameLang(src, to) {
-				if langPrefix(src) == "zh" {
-					to = "en"
-				} else {
-					to = "zh-Hans"
-				}
-			}
-		}
-		return src, to
+		return src, resolveTargetLang(cfg, src)
 	}
 	return translateLangs(cfg, text)
 }

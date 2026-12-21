@@ -73,7 +73,7 @@ func (w *rotatingLogWriter) rotateLocked() error {
 	backup := w.path + logBackupSuffix
 	_ = os.Remove(backup)
 	_ = os.Rename(w.path, backup)
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}

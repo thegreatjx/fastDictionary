@@ -157,6 +157,22 @@ func (c Config) AIConn(model string) aiConn {
 	}
 }
 
+func (c *Config) SetAIKey(raw string) {
+	c.AIKey = normalizeAPIKey(raw)
+	c.aiKeyDecryptFailed = false
+}
+
+func (c *Config) ClearAIKey() {
+	c.AIKey = ""
+	c.AIKeyEnc = ""
+	c.aiKeyDecryptFailed = false
+}
+
+func (c *Config) SetTTSKey(raw string) {
+	c.TTSKey = normalizeAPIKey(raw)
+	c.ttsKeyDecryptFailed = false
+}
+
 func (c *Config) sealAIKey() error {
 	provider := normalizeAIProvider(c.AIProvider)
 	if c.AIKey == "" {

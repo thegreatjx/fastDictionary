@@ -135,7 +135,7 @@ func (s *StudyPlanStore) load() {
 		log.Printf("fastDictionary: study_plan parse failed: %v", err)
 		corruptPath := s.path + ".corrupt"
 		if _, statErr := os.Stat(corruptPath); os.IsNotExist(statErr) {
-			_ = os.WriteFile(corruptPath, data, 0o644)
+			_ = os.WriteFile(corruptPath, data, 0o600)
 		}
 		if bak, bakErr := os.ReadFile(s.path + ".bak"); bakErr == nil && len(bak) > 0 {
 			bak = bytes.TrimPrefix(bak, []byte{0xEF, 0xBB, 0xBF})

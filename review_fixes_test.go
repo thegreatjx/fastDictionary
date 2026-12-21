@@ -95,22 +95,6 @@ func TestUpdateNumericVersionAndTrustedURL(t *testing.T) {
 	}
 }
 
-func TestSettingsGeneralTriggerCallsApplySelectionMode(t *testing.T) {
-	data, err := os.ReadFile("settings_pages.go")
-	if err != nil {
-		t.Fatalf("read settings_pages.go: %v", err)
-	}
-	src := string(data)
-	idx := strings.Index(src, `sc.Row("划词触发方式"`)
-	if idx < 0 {
-		t.Fatal("pageGeneral 划词触发方式 not found")
-	}
-	chunk := src[idx : idx+450]
-	if !strings.Contains(chunk, "a.applySelectionMode()") {
-		t.Fatal("pageGeneral 划词触发方式 missing a.applySelectionMode()")
-	}
-}
-
 func TestIsRemovableOCRPath_SnipCacheAndTempOnly(t *testing.T) {
 	if cacheDir, err := snipCacheDir(); err == nil && cacheDir != "" {
 		if !isRemovableOCRPath(cacheDir + string(os.PathSeparator) + "snip-12345-1.png") {

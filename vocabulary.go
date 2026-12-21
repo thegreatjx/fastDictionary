@@ -149,7 +149,7 @@ func (s *VocabularyStore) load() {
 		log.Printf("fastDictionary: failed to parse vocabulary.json: %v", err)
 		recovery := s.path + ".corrupt"
 		if _, statErr := os.Stat(recovery); os.IsNotExist(statErr) {
-			if writeErr := os.WriteFile(recovery, data, 0o644); writeErr != nil {
+			if writeErr := os.WriteFile(recovery, data, 0o600); writeErr != nil {
 				log.Printf("fastDictionary: could not keep a copy of the damaged vocabulary: %v", writeErr)
 			} else {
 				log.Printf("fastDictionary: damaged vocabulary kept at %s; repair or delete the original file to reset", recovery)
