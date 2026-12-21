@@ -553,7 +553,7 @@ func renderImproveWritingCardWithReplace(c *ui.Context, t *ui.Theme, origText st
 						ui.Text(c, "改后版本").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(w.improvedTitle)
 						ui.Spacer(c).Grow(1)
 						if onReplace != nil {
-							btnReplace := GhostButton(c, t, "原地替换").Height(26).Padding(0, Space2).Tooltip("替换回原输入框（可撤销）")
+							btnReplace := GhostButton(c, t, "原地替换").Height(26).Padding(0, Space2).Tooltip("用改后版本替换原文")
 							if btnReplace.Clicked() {
 								onReplace(res.Improved)
 							}

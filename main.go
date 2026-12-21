@@ -368,8 +368,7 @@ func main() {
 		locked := acquireSingleInstanceLock(takeover, mygo.App.RequestSingleInstanceLock, 5*time.Second, 100*time.Millisecond)
 		if !locked {
 			if takeover {
-				setupLogging()
-				log.Printf("fastDictionary: elevated takeover could not acquire single-instance lock within 5s, exiting")
+				fmt.Fprintln(os.Stderr, "fastDictionary: elevated takeover could not acquire single-instance lock within 5s, exiting")
 			}
 			return
 		}

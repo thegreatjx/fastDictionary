@@ -19,7 +19,7 @@ func openLogFile(path string, maxBytes int64) (*os.File, error) {
 		_ = os.Remove(backup)
 		_ = os.Rename(path, backup)
 	}
-	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 }
 
 type rotatingLogWriter struct {

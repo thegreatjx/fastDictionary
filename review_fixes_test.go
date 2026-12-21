@@ -110,3 +110,20 @@ func TestSettingsGeneralTriggerCallsApplySelectionMode(t *testing.T) {
 		t.Fatal("pageGeneral 划词触发方式 missing a.applySelectionMode()")
 	}
 }
+
+func TestIsRemovableOCRPath_SnipCacheAndTempOnly(t *testing.T) {
+	if cacheDir, err := snipCacheDir(); err == nil && cacheDir != "" {
+		if !isRemovableOCRPath(cacheDir + string(os.PathSeparator) + "snip-12345-1.png") {
+			t.Fatal("snipCacheDir snip-*.png should be removable")
+		}
+		if isRemovableOCRPath(cacheDir + string(os.PathSeparator) + "other.png") {
+			t.Fatal("non-snip png inside cacheDir should not be removable")
+		}
+	}
+	if !isRemovableOCRPath(os.TempDir() + string(os.PathSeparator) + "ocr-123.png") {
+		t.Fatal("TempDir png should be removable")
+	}
+	if isRemovableOCRPath(`C:\Windows\System32\important.png`) {
+		t.Fatal("arbitrary system path must not be removable")
+	}
+}

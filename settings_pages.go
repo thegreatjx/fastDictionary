@@ -470,7 +470,10 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 					ui.TextInput(c, &k).Placeholder("sk-...").Password().
 						Height(HeightControl).Radius(RadiusSM).Width(InputWidth).
 						OnChange(func() {
-							a.store.Update(func(c *Config) { c.TTSKey = normalizeAPIKey(k) })
+							a.store.Update(func(c *Config) {
+								c.TTSKey = normalizeAPIKey(k)
+								c.ttsKeyDecryptFailed = false
+							})
 						})
 				})
 				sc.Row("模型与音色", "默认模型 tts-1，音色 alloy。", func() {
@@ -595,9 +598,10 @@ func (a *app) aiDirectFields(sc *settingCard, t *ui.Theme, cfg Config) {
 			a.store.Update(func(c *Config) {
 				oldHost := endpointHost(c.AIURL)
 				c.AIURL = v
-				if endpointHost(v) != oldHost && c.AIKey != "" {
+				if endpointHost(v) != oldHost && (c.AIKey != "" || c.AIKeyEnc != "" || c.aiKeyDecryptFailed) {
 					c.AIKey = ""
 					c.AIKeyEnc = ""
+					c.aiKeyDecryptFailed = false
 					cleared = true
 				}
 			})
@@ -645,7 +649,10 @@ func (a *app) aiKeyField(sc *settingCard, t *ui.Theme, cfg Config, preset aiPres
 				input.Password()
 			}
 			input.OnChange(func() {
-				a.store.Update(func(c *Config) { c.AIKey = normalizeAPIKey(v) })
+				a.store.Update(func(c *Config) {
+					c.AIKey = normalizeAPIKey(v)
+					c.aiKeyDecryptFailed = false
+				})
 			})
 			label := "显示"
 			if a.aiShowKey {

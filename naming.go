@@ -54,7 +54,7 @@ func copyUserData(src, dst string) (int, error) {
 			}
 			return copied, err
 		}
-		if err := os.WriteFile(filepath.Join(dst, name), data, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
 			return copied, err
 		}
 		copied++

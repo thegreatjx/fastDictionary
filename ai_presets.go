@@ -205,7 +205,6 @@ func applyAIPreset(c *Config, p aiPreset) bool {
 	c.rememberAISettingsFor(p.ID)
 	if err := c.restoreAIKeyFor(p.ID); err != nil {
 		c.AIKey = ""
-		c.AIKeyEnc = ""
 	}
 	return p.NeedsKey && p.ID != "custom" && normalizeAPIKey(c.AIKey) == ""
 }

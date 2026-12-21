@@ -461,14 +461,28 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 	}
 }
 
-func removeTempOCRFile(path string) {
+func isRemovableOCRPath(path string) bool {
 	if path == "" {
-		return
+		return false
 	}
 	clean := filepath.Clean(path)
-	tmpDir := filepath.Clean(os.TempDir())
-	if strings.HasPrefix(strings.ToLower(clean), strings.ToLower(tmpDir+string(filepath.Separator))) &&
-		strings.HasSuffix(strings.ToLower(clean), ".png") {
-		_ = os.Remove(clean)
+	lower := strings.ToLower(clean)
+	if !strings.HasSuffix(lower, ".png") {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(clean))
+	if cacheDir, err := snipCacheDir(); err == nil && cacheDir != "" {
+		cachePrefix := strings.ToLower(filepath.Clean(cacheDir) + string(filepath.Separator))
+		if strings.HasPrefix(lower, cachePrefix) && strings.HasPrefix(base, "snip-") {
+			return true
+		}
+	}
+	tmpPrefix := strings.ToLower(filepath.Clean(os.TempDir()) + string(filepath.Separator))
+	return strings.HasPrefix(lower, tmpPrefix)
+}
+
+func removeTempOCRFile(path string) {
+	if isRemovableOCRPath(path) {
+		_ = os.Remove(filepath.Clean(path))
 	}
 }

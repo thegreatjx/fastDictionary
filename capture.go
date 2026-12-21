@@ -235,8 +235,33 @@ func privateClipboardFormat(f transfer.Format) bool {
 	return s == "DataObject" || s == "Ole Private Data" || strings.HasPrefix(s, "MyGo.Transfer.Length:")
 }
 
+func safeClipboardFormat(f transfer.Format) bool {
+	if privateClipboardFormat(f) {
+		return false
+	}
+	switch f {
+	case transfer.Text, transfer.HTML, transfer.URIList, transfer.FileList, transfer.PNG, transfer.Markdown:
+		return true
+	}
+	s := strings.ToLower(strings.TrimSpace(string(f)))
+	return s == "text/rtf" || s == "rich text format" || s == "image/jpeg" || s == "image/bmp"
+}
+
 func snapshotClipboard() transfer.Data {
-	data, err := mygo.Clipboard.Read()
+	available := mygo.Clipboard.Formats()
+	if len(available) == 0 {
+		return transfer.Data{}
+	}
+	selected := make([]transfer.Format, 0, len(available))
+	for _, f := range available {
+		if safeClipboardFormat(f) {
+			selected = append(selected, f)
+		}
+	}
+	if len(selected) == 0 {
+		return transfer.Data{}
+	}
+	data, err := mygo.Clipboard.Read(selected...)
 	if err != nil {
 		return transfer.Data{}
 	}
