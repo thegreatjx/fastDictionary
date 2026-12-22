@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fastDictionary/internal/androidlookup"
 	"fastDictionary/internal/offline"
 	"fmt"
@@ -29,10 +30,12 @@ var mobileNavItems = []mobileNavItem{
 }
 
 var (
-	mobileReady         bool
-	mobilePendingLookup string
-	mobileLastURLTS     string
-	mobilePreferUS      = true
+	mobileReady            bool
+	mobilePendingLookup    string
+	mobileLastURLTS        string
+	mobilePreferUS         = true
+	mobileOverlayStatus    androidlookup.OverlayStatus
+	mobileOverlayAutoStart bool
 )
 
 func fixDoubledLettersAll(text string) string {
@@ -56,6 +59,70 @@ func stopMobileSpeak() {
 	go func() {
 		defer recoverLog("mobile_android.go:stopMobileSpeak")
 		androidlookup.StopSpeak()
+	}()
+}
+
+func (a *app) syncAndroidOverlayConfig() {
+	cfg := a.store.Get()
+	preferUS := mobilePreferUS
+	go func() {
+		defer recoverLog("mobile_android.go:syncAndroidOverlayConfig")
+		_ = androidlookup.SyncConfig(buildOverlayConfig(cfg, preferUS))
+	}()
+}
+
+func (a *app) refreshAndroidOverlayStatus() {
+	go func() {
+		defer recoverLog("mobile_android.go:refreshAndroidOverlayStatus")
+		st := androidlookup.GetOverlayStatus()
+		mygo.RunOnMain(func() {
+			mobileOverlayStatus = st
+			if mobileOverlayAutoStart && st.HasPermission && !st.Running {
+				mobileOverlayAutoStart = false
+				a.toggleAndroidFloatingOverlay(true)
+				return
+			}
+			a.settingsRefresh()
+		})
+	}()
+}
+
+func (a *app) toggleAndroidFloatingOverlay(enable bool) {
+	if enable {
+		go func() {
+			defer recoverLog("mobile_android.go:enableFloatingOverlay")
+			st := androidlookup.GetOverlayStatus()
+			if !st.HasPermission {
+				mygo.RunOnMain(func() {
+					mobileOverlayStatus = st
+					mobileOverlayAutoStart = true
+					a.setActionSavedMsg("请开启「显示在其他应用上层」权限")
+					a.settingsRefresh()
+				})
+				_ = androidlookup.RequestOverlayPermission()
+				return
+			}
+			next, err := androidlookup.SetFloatingEnabled(true)
+			mygo.RunOnMain(func() {
+				mobileOverlayAutoStart = false
+				mobileOverlayStatus = next
+				if err == nil && next.Running {
+					a.setActionSavedMsg("悬浮翻译球已开启")
+				}
+				a.settingsRefresh()
+			})
+		}()
+		return
+	}
+	mobileOverlayAutoStart = false
+	go func() {
+		defer recoverLog("mobile_android.go:disableFloatingOverlay")
+		next, _ := androidlookup.SetFloatingEnabled(false)
+		mygo.RunOnMain(func() {
+			mobileOverlayStatus = next
+			a.setActionSavedMsg("悬浮翻译球已关闭")
+			a.settingsRefresh()
+		})
 	}()
 }
 
@@ -118,6 +185,34 @@ func runMobileApp(a *app) bool {
 	setActiveStore(a.store)
 	initAndroidDefaults(a)
 
+	androidlookup.OnLookupRequest(func(req androidlookup.LookupRequest) {
+		cfg := a.store.Get()
+		go func() {
+			defer recoverLog("mobile_android.go:overlayLookup")
+			res := executeOverlayLookup(context.Background(), cfg, a.cache, GetVocabularyStore(), req)
+			_ = androidlookup.DeliverLookupResult(res)
+		}()
+	})
+
+	androidlookup.OnVocabToggle(func(req androidlookup.VocabToggleRequest) {
+		go func() {
+			defer recoverLog("mobile_android.go:overlayVocabToggle")
+			res := executeOverlayToggleVocab(GetVocabularyStore(), req)
+			_ = androidlookup.DeliverVocabResult(res)
+			mygo.RunOnMain(func() {
+				a.settingsRefresh()
+			})
+		}()
+	})
+
+	androidlookup.OnOverlayStateChanged(func(st androidlookup.OverlayStatus) {
+		mobileOverlayStatus = st
+		if st.Running {
+			mobileOverlayAutoStart = false
+		}
+		a.settingsRefresh()
+	})
+
 	mygo.App.OnOpenURL(func(rawURL string) {
 		u, err := url.Parse(rawURL)
 		if err != nil {
@@ -137,6 +232,10 @@ func runMobileApp(a *app) bool {
 			return
 		}
 		a.handleMobileLookupText(text)
+	})
+
+	mygo.App.OnDidBecomeActive(func() {
+		a.refreshAndroidOverlayStatus()
 	})
 
 	mygo.App.OnDidResignActive(func() {
@@ -178,6 +277,16 @@ func runMobileApp(a *app) bool {
 			mobilePendingLookup = ""
 			a.handleMobileLookupText(pending)
 		}
+
+		go func() {
+			defer recoverLog("mobile_android.go:notifyGoReady")
+			_ = androidlookup.NotifyGoReady(buildOverlayConfig(a.store.Get(), mobilePreferUS))
+			st := androidlookup.GetOverlayStatus()
+			mygo.RunOnMain(func() {
+				mobileOverlayStatus = st
+				a.settingsRefresh()
+			})
+		}()
 
 		offline.WarmAsync(func() {
 			mygo.RunOnMain(func() {

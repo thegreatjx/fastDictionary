@@ -71,6 +71,7 @@ func (a *app) renderMobileSettingsView(c *ui.Context, t *ui.Theme, at AppTheme, 
 								a.store.Update(func(c *Config) {
 									c.EngineMode = nextMode
 								})
+								a.syncAndroidOverlayConfig()
 								a.settingsRefresh()
 							}
 						}
@@ -78,6 +79,57 @@ func (a *app) renderMobileSettingsView(c *ui.Context, t *ui.Theme, at AppTheme, 
 					ui.Text(c, "自动兜底按「有道 → 微软 → 谷歌」阶梯补位，首位超时或出错时自动无缝切换，全部免费直连。").
 						Font(fontUI).FontSize(12.5).LineHeight(1.45).TextColor(at.TextMuted).Wrap()
 				})
+			})
+
+			mobile.Section(c, "悬浮翻译球与划词弹窗", func() {
+				ui.Column(c).FillWidth().Padding(12, 16, 14, 16).Gap(12).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+						ui.Text(c, "屏幕边缘悬浮球").Font(fontUI).FontSize(14.5).FontWeight(500).TextColor(at.Text).Grow(1)
+						badgeLabel := "已关闭"
+						badgeBg := at.SurfaceSubtle
+						badgeFg := at.TextMuted
+						if mobileOverlayStatus.Running {
+							badgeLabel = "运行中"
+							badgeBg = at.AccentSoft
+							badgeFg = at.Accent
+						} else if !mobileOverlayStatus.HasPermission {
+							badgeLabel = "待授权"
+						}
+						ui.Box(c).Padding(4, 10).Radius(12).Background(badgeBg).Children(func() {
+							ui.Text(c, badgeLabel).Font(fontUI).FontSize(12).FontWeight(600).TextColor(badgeFg).SingleLine()
+						})
+					})
+
+					ui.Text(c, "在任意 App 划词点击「复制」后轻点边缘悬浮球，即可就地弹出原文与译文卡片，无需切换窗口；按住悬浮球拖到底部 ✕ 可随时关闭。").
+						Font(fontUI).FontSize(12.5).LineHeight(1.5).TextColor(at.TextMuted).Wrap()
+
+					if mobileOverlayStatus.Running {
+						c.Key("moverlay-stop")
+						if SecondaryButton(c, t, "关闭悬浮翻译球").FillWidth().Height(44).Radius(12).Clicked() {
+							mygo.Haptics.Light()
+							a.toggleAndroidFloatingOverlay(false)
+						}
+					} else if mobileOverlayStatus.HasPermission {
+						c.Key("moverlay-start")
+						if PrimaryButton(c, t, "开启悬浮翻译球").FillWidth().Height(44).Radius(12).Clicked() {
+							mygo.Haptics.Light()
+							a.toggleAndroidFloatingOverlay(true)
+						}
+					} else {
+						c.Key("moverlay-perm")
+						if PrimaryButton(c, t, "授权并开启悬浮球").FillWidth().Height(44).Radius(12).Clicked() {
+							mygo.Haptics.Light()
+							a.toggleAndroidFloatingOverlay(true)
+						}
+					}
+				})
+
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+
+				renderMobileInfoRow(c, at,
+					"快捷磁贴与划词就地弹窗",
+					"• 下拉状态栏编辑快捷开关，添加「fast悬浮译」磁贴，随时一键呼出或关闭。\n• 选中文字后点击系统菜单里的「fast词典」，也会直接弹出悬浮卡片，看完点空白处即可回到原页面。",
+				)
 			})
 
 			mobile.Section(c, "翻译语言与发音", func() {
@@ -121,6 +173,7 @@ func (a *app) renderMobileSettingsView(c *ui.Context, t *ui.Theme, at AppTheme, 
 						if b.Clicked() && !active {
 							mygo.Haptics.Light()
 							mobilePreferUS = acc.us
+							a.syncAndroidOverlayConfig()
 							a.settingsRefresh()
 						}
 					}
@@ -156,17 +209,11 @@ func (a *app) renderMobileSettingsView(c *ui.Context, t *ui.Theme, at AppTheme, 
 							nextTheme := themeOpt.id
 							a.store.Update(func(c *Config) { c.AccentTheme = nextTheme })
 							applyMobileSystemBars(nextTheme)
+							a.syncAndroidOverlayConfig()
 							a.settingsRefresh()
 						}
 					}
 				})
-			})
-
-			mobile.Section(c, "系统划词翻译", func() {
-				renderMobileInfoRow(c, at,
-					"任意 App 选中英文即点即翻",
-					"在浏览器、微信、推特或阅读器中长按选中英文，点弹出菜单里的「fast词典」即可直接查词或翻译。",
-				)
 			})
 
 			mobile.Section(c, "性能与离线词典", func() {
@@ -182,5 +229,6 @@ func (a *app) renderMobileSettingsView(c *ui.Context, t *ui.Theme, at AppTheme, 
 
 	a.renderMobileLangSheet(c, at, cfg, func(code string) {
 		a.store.Update(func(c *Config) { c.TargetLang = code })
+		a.syncAndroidOverlayConfig()
 	})
 }
