@@ -136,7 +136,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 	if h.dict != nil || h.gdict != nil {
 		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, strings.TrimSpace(h.source)).Font(fontHeadword).FontSize(28).FontWeight(700).TextColor(at.Text).Grow(1)
+				ui.Text(c, strings.TrimSpace(h.source)).Font(fontHeadword).FontSize(28).FontWeight(700).TextColor(at.Text).Grow(1).Selectable()
 				if IconButton(c, t, iconCopy, "复制单词").Clicked() {
 					mygo.Clipboard.WriteText(h.source)
 					a.mu.Lock()
@@ -183,7 +183,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 					ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
 					ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(Space2).Children(func() {
 						ui.Text(c, "速译").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.TextMuted).SingleLine()
-						ui.Text(c, flattenTranslation(h.target)).Font(fontUI).FontSize(13.5).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1)
+						ui.Text(c, flattenTranslation(h.target)).Font(fontUI).FontSize(13.5).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1).Selectable()
 						if IconButton(c, t, iconCopy, "复制译文").Clicked() {
 							mygo.Clipboard.WriteText(h.target)
 							a.mu.Lock()
@@ -238,7 +238,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 
 	if h.target != "" {
 		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-			ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+			ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
 				for _, para := range splitDisplayParagraphs(h.target) {
 					ui.Text(c, para).Font(fontUI).FontSize(15).FontWeight(400).
 						TextColor(at.Text).LineHeight(1.7).Wrap()

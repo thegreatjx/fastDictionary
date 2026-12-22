@@ -408,7 +408,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 							ui.Text(c, pos).Font(fontHeadword).FontSize(12.5).FontWeight(400).TextColor(at.Accent).SingleLine()
 						}
 					})
-					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
+					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62).Selectable()
 				})
 			}
 			if dict.Exchange != "" {
@@ -416,7 +416,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 					ui.Row(c).Width(hangW).Justify(ui.End).Shrink(0).Children(func() {
 						ui.Text(c, "词形").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 					})
-					ui.Text(c, dict.Exchange).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1)
+					ui.Text(c, dict.Exchange).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().Grow(1).Selectable()
 				})
 			}
 			if len(dict.WebTrans) > 0 {
@@ -424,7 +424,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 					ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
 						ui.Text(c, "网络").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 					})
-					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.55)
+					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.55).Selectable()
 				})
 			}
 			if len(dict.Collins) > 0 {

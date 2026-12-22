@@ -1363,10 +1363,29 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 					} else if h.engine != "" {
 						engineCaption = h.engine
 					}
-					ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Children(func() {
+					resultTargetLabel := targetLabel
+					if showResult {
+						fromLang := strings.TrimSpace(h.detected)
+						if fromLang == "" {
+							fromLang = sourceLangFor(h.source)
+						}
+						if resolved := resolveTargetLang(cfg, fromLang); resolved != "" {
+							if name := langDisplayName(resolved); name != "" {
+								resultTargetLabel = name
+							}
+						}
+					}
+					ui.Row(c).FillWidth().Height(28).AlignItems(ui.Center).Gap(Space2).Children(func() {
 						ui.Text(c, engineCaption).Font(fontUI).FontSize(FontHelper).FontWeight(500).TextColor(at.TextMuted).SingleLine()
 						ui.Spacer(c).Grow(1)
-						ui.Text(c, "目标："+targetLabel).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+						ui.Text(c, "目标："+resultTargetLabel).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+						if copyTarget != "" {
+							if GhostButton(c, t, "复制").Height(24).Padding(0, 6).Clicked() {
+								a.copyToClipboard(copyTarget)
+								a.setActionSavedMsg("已复制译文 ✓")
+								a.settingsRefresh()
+							}
+						}
 					})
 					ui.Scroll(c).TrackScroll(&a.home.splitResultScroll).Grow(1).FillWidth().
 						Padding(Space3, 0, Space4, 0).ScrollbarInsets(0, 0, Space2).Children(func() {
@@ -1385,6 +1404,11 @@ func (a *app) renderTranslateSplitView(c *ui.Context, t *ui.Theme, cfg Config) {
 						}
 						ui.Text(c, status).Font(fontUI).FontFeatures("tnum").FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
 						if showResult && h.target != "" {
+							if IconButton(c, t, iconCopy, "复制译文").Clicked() {
+								a.copyToClipboard(copyTarget)
+								a.setActionSavedMsg("已复制译文 ✓")
+								a.settingsRefresh()
+							}
 							spText, spLang, spTip := primarySpeechTarget(h.source, h.target)
 							if spText != "" && IconButton(c, t, iconSpeak, spTip).Clicked() {
 								PlaySpeechLang(spText, spLang, false)

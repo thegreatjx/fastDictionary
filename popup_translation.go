@@ -242,7 +242,7 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 			ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
 				Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
 				ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-					ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+					ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
 						for _, para := range splitDisplayParagraphs(s.target) {
 							ui.Text(c, para).FontSize(15).FontWeight(400).
 								TextColor(at.Text).Wrap().LineHeight(1.6)
@@ -427,7 +427,7 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 						ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
 								ui.Text(c, "速译").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).SingleLine()
-								ui.Text(c, flattenTranslation(s.target)).Font(fontUI).FontSize(13.5).FontWeight(500).TextColor(at.TextSec).Wrap().Grow(1)
+								ui.Text(c, flattenTranslation(s.target)).Font(fontUI).FontSize(13.5).FontWeight(500).TextColor(at.TextSec).Wrap().Grow(1).Selectable()
 								if renderIconButton(c, iconCopy, "复制译文", 22, 12, false).Clicked() {
 									a.copyToClipboard(s.target)
 								}
@@ -451,7 +451,7 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 									if body == "" {
 										body = "正在结合语境解读…"
 									}
-									ui.Text(c, body).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().Grow(1)
+									ui.Text(c, body).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().Grow(1).Selectable()
 								})
 							})
 						})
@@ -473,7 +473,7 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 				}
 			} else if s.target != "" {
 				ui.Divider(c).FillWidth()
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
 					for _, para := range splitDisplayParagraphs(s.target) {
 						ui.Text(c, para).FontSize(17).FontWeight(600).TextColor(at.Text).Wrap().LineHeight(1.45)
 					}

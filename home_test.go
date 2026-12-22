@@ -166,3 +166,33 @@ func TestMainWindowIsTheDefaultEntry(t *testing.T) {
 		t.Error("启动弹窗没有排除无头模式与最小化启动")
 	}
 }
+
+func TestHomeTranslateResultIsSelectableAndCopyable(t *testing.T) {
+	a := newTestApp()
+	a.store.Update(func(c *Config) {
+		c.TargetLang = "zh-Hans"
+		c.SecondLang = "en"
+	})
+	a.home.input = "记账软件"
+	a.home.source = "记账软件"
+	a.home.target = "Accounting software"
+	a.home.detected = "zh-Hans"
+	a.home.engine = "腾讯"
+	a.home.tab = "translate"
+
+	texts := strings.Join(renderTranslateSplit(t, a), " | ")
+	for _, want := range []string{"Accounting software", "目标：英语", "复制"} {
+		if !strings.Contains(texts, want) {
+			t.Errorf("右栏译文缺少 %q，实际渲染：%q", want, texts)
+		}
+	}
+
+	homeSrc := readSourceFile(t, "home.go")
+	if !containsText(homeSrc, "ui.Column(c).FillWidth().Gap(Space2).Selectable()") {
+		t.Error("home.go 译文段落容器缺少 Selectable()，无法划词复制")
+	}
+	popupSrc := readSourceFile(t, "popup_translation.go")
+	if countOccurrences(popupSrc, "ui.Column(c).FillWidth().Gap(Space2).Selectable()") < 2 {
+		t.Error("popup_translation.go 译文段落容器缺少 Selectable()，无法划词复制")
+	}
+}
