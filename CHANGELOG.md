@@ -1,5 +1,30 @@
 # 更新日志
 
+## 1.9.0（续） — 2026-12-23（桌面端译文划词复制修复 · Android 悬浮翻译球 · 非 Windows 编译桩补齐）
+
+### 变更
+
+- **桌面端译文划词与复制交互（`0770f60`：`home.go`、`home_split.go`、`popup_translation.go`、`popup_view.go`）**：
+  - 译文与词典正文支持划词选中，右侧译文栏补齐复制控件并展示实际解析后的目标语言。
+- **Android 悬浮翻译球与原生浮窗（`a4aa874`：`internal/androidlookup/`、`mobile_android.go`、`mobile_overlay_logic.go`、`mobile_settings_android.go`）**：
+  - 新增悬浮翻译球服务、原生浮窗卡片、快捷设置磁贴与原地 `ProcessText` 划词弹窗。
+- **跨平台构建修复（`platform_other.go`）**：
+  - 补齐 `!windows` 平台缺失的 `snipCacheDir`、`neverSimulateCopy` 与 `preferCopyCapture` 桩函数，修复 Android 交叉编译未定义符号报错。
+
+### 验证
+
+- `gofmt -w platform_other.go` / `go vet ./...` / `go build ./...`：全部通过（退出码 `0`）。
+- `go test -v -count=1 ./...`：`800` 项顶层测试通过，`10` 项跳过，`0` 失败。
+- `.\build.ps1 -Package`：桌面端构建、快捷方式校验、分发包生成与自启全部通过。
+- `.\scripts\build-android.ps1`：构建 `fastdictionary-1.9.0.apk` 成功，并通过 `adb install -r` 保留数据覆盖安装至实机。
+
+### 分发
+
+- 桌面构建源码提交：`0770f60`
+- Windows 桌面端：`fastDictionary-v2026.12.23-win64.zip`（`71,468,429 bytes`；内含 `fastDictionary.exe` `18,677,248 bytes`）
+  - SHA256：`EC920661F2F6DA7EA444CD7C5365B32C2765464286A62A264A8AEBEA23450ADB`
+- Android 移动端：`build/android/fastdictionary-1.9.0.apk`（`34.0 MB`，沿用本机 debug 签名）
+
 ## 1.9.0 — 2026-12-21（桌面工作台视觉与交互重构 · 翻译历史 · 核心运行时加固 · 左移守卫）
 
 ### 变更
