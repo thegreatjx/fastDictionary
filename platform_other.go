@@ -96,6 +96,11 @@ func workAreaAt(displays []geomDisplay, primary geomDisplay, x, y int) mygo.Rect
 }
 func displayGeom() []geomDisplay                     { return nil }
 func primaryGeom(displays []geomDisplay) geomDisplay { return geomDisplay{} }
+func snipCacheDir() (string, error) {
+	return "", errors.New("native snip is not supported on this platform")
+}
+func neverSimulateCopy(owner string) bool { return false }
+func preferCopyCapture(owner string) bool { return false }
 func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError func(err error)) {
 	if onError != nil {
 		onError(errors.New("native snip is not supported on this platform"))
