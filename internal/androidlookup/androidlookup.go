@@ -3,6 +3,7 @@ package androidlookup
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -60,13 +61,46 @@ func RequestOverlayPermission() error {
 	return mygo.Native(pluginID).Call(ctx, "request_overlay_permission", nil, nil)
 }
 
-// SetFloatingEnabled starts or stops the floating bubble overlay service.
+// SetFloatingEnabled is kept for legacy callers; enabling now opens a single-shot card without a persistent ball.
 func SetFloatingEnabled(enabled bool) (OverlayStatus, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	var st OverlayStatus
 	err := mygo.Native(pluginID).Call(ctx, "set_floating_enabled", map[string]any{
 		"enabled": enabled,
+	}, &st)
+	return st, err
+}
+
+// GetOverlayEntryMode reads the persisted overlay entry mode ("tile" or "off"; legacy "ball" migrates to "tile").
+func GetOverlayEntryMode() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var resp struct {
+		Mode string `json:"mode"`
+	}
+	if err := mygo.Native(pluginID).Call(ctx, "get_entry_mode", nil, &resp); err != nil {
+		return "tile"
+	}
+	return normalizeEntryModeString(resp.Mode)
+}
+
+func normalizeEntryModeString(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "off":
+		return "off"
+	default:
+		return "tile"
+	}
+}
+
+// SetOverlayEntryMode persists the overlay entry mode and applies service state immediately.
+func SetOverlayEntryMode(mode string) (OverlayStatus, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var st OverlayStatus
+	err := mygo.Native(pluginID).Call(ctx, "set_entry_mode", map[string]any{
+		"mode": mode,
 	}, &st)
 	return st, err
 }

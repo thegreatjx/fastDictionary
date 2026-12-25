@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.TileService
 import android.speech.tts.TextToSpeech
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -17,11 +18,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 internal data class OverlayRuntimeConfig(
-    val theme: String = "classic",
+    val theme: String = "sky",
     val targetLang: String = "zh-Hans",
     val targetLangLabel: String = "简体中文",
     val engineMode: String = "race",
     val preferUS: Boolean = true,
+    val palette: OverlayPalette = OverlayThemes.skyFallback,
 )
 
 internal data class OverlayLookupResult(
@@ -60,15 +62,14 @@ internal data class OverlayVocabResult(
     val term: String,
     val saved: Boolean,
     val message: String,
+    val error: String = "",
 )
 
-/**
- * Process-wide coordinator between Android native overlay components (FloatingOverlayService,
- * ProcessTextActivity, FloatingTileService) and the Go runtime via MyGo's PluginHost.
- */
 internal object OverlayBridge {
+    private const val TAG = "FastDictOverlay"
     private const val PLUGIN_ID = "androidlookup"
     private const val LOOKUP_TIMEOUT_MS = 9000L
+    private const val VOCAB_TIMEOUT_MS = 6000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lock = Any()
@@ -83,14 +84,22 @@ internal object OverlayBridge {
     var runtimeConfig = OverlayRuntimeConfig()
         private set
 
-    // Last clipboard result cache for instant 0ms re-open on unchanged text.
-    @Volatile
-    var lastClipText: String = ""
-        private set
+    private data class ClipCacheEntry(
+        val text: String,
+        val targetLang: String,
+        val engineMode: String,
+        val forceOnline: Boolean,
+        val result: OverlayLookupResult,
+    )
 
     @Volatile
-    var lastClipResult: OverlayLookupResult? = null
-        private set
+    private var lastClipCache: ClipCacheEntry? = null
+
+    @Volatile
+    private var activeCardOwner: Any? = null
+
+    @Volatile
+    private var activeCardDismiss: (() -> Unit)? = null
 
     private data class QueuedEvent(val name: String, val payload: JSONObject)
 
@@ -98,28 +107,94 @@ internal object OverlayBridge {
     private val lookupCallbacks = HashMap<Long, (OverlayLookupResult) -> Unit>()
     private val lookupTimeouts = HashMap<Long, Runnable>()
     private val vocabCallbacks = HashMap<Long, (OverlayVocabResult) -> Unit>()
+    private val vocabTimeouts = HashMap<Long, Runnable>()
     private val configListeners = ArrayList<(OverlayRuntimeConfig) -> Unit>()
 
-    // Shared Android TTS engine across main app and overlay card.
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsInitializing = false
     private var pendingSpeakText: String? = null
     private var pendingSpeakUS: Boolean = true
+    private var pendingSpeakLang: String = ""
     private var pendingSpeakReply: PluginReply? = null
+
+    fun registerActiveCard(owner: Any, dismiss: () -> Unit) {
+        synchronized(lock) {
+            activeCardOwner = owner
+            activeCardDismiss = dismiss
+        }
+    }
+
+    fun unregisterActiveCard(owner: Any) {
+        synchronized(lock) {
+            if (activeCardOwner === owner) {
+                activeCardOwner = null
+                activeCardDismiss = null
+            }
+        }
+    }
+
+    fun dismissActiveCard(except: Any? = null) {
+        val dismiss: (() -> Unit)? = synchronized(lock) {
+            if (activeCardOwner != null && activeCardOwner !== except) {
+                val cb = activeCardDismiss
+                activeCardOwner = null
+                activeCardDismiss = null
+                cb
+            } else {
+                null
+            }
+        }
+        if (dismiss != null) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                try {
+                    dismiss()
+                } catch (e: Exception) {
+                    Log.e(TAG, "dismissActiveCard failed", e)
+                }
+            } else {
+                mainHandler.post {
+                    try {
+                        dismiss()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "dismissActiveCard failed", e)
+                    }
+                }
+            }
+        }
+    }
 
     fun loadPersistedConfig(ctx: Context): OverlayRuntimeConfig {
         val cfg = runtimeConfig
         if (!goReady) {
+            val theme = OverlayPrefs.loadTheme(ctx)
             val loaded = OverlayRuntimeConfig(
-                theme = OverlayPrefs.loadTheme(ctx),
+                theme = theme,
+                targetLang = OverlayPrefs.loadTargetLang(ctx),
                 targetLangLabel = OverlayPrefs.loadTargetLabel(ctx),
+                engineMode = OverlayPrefs.loadEngineMode(ctx),
                 preferUS = OverlayPrefs.loadPreferUS(ctx),
+                palette = OverlayThemes.parsePaletteJson(theme, OverlayPrefs.loadColorsJson(ctx)),
             )
             runtimeConfig = loaded
             return loaded
         }
         return cfg
+    }
+
+    fun getEntryMode(ctx: Context): String {
+        if (serviceRunning.get()) {
+            stopFloatingService(ctx)
+        }
+        return OverlayPrefs.loadEntryMode(ctx)
+    }
+
+    fun setEntryMode(ctx: Context, mode: String): JSONObject {
+        val normalized = OverlayPrefs.normalizeEntryMode(mode)
+        OverlayPrefs.saveEntryMode(ctx, normalized)
+        stopFloatingService(ctx)
+        requestTileRefresh(ctx)
+        return statusJson(ctx)
     }
 
     fun addConfigListener(listener: (OverlayRuntimeConfig) -> Unit) {
@@ -152,23 +227,42 @@ internal object OverlayBridge {
 
     fun updateConfig(ctx: Context, args: JSONObject) {
         val prev = runtimeConfig
+        val nextTheme = OverlayThemes.normalizeThemeId(args.optString("theme", prev.theme))
+        val colorsObj = args.optJSONObject("colors")
+        val nextPalette = when {
+            colorsObj != null -> OverlayThemes.parsePalette(nextTheme, colorsObj)
+            prev.palette.id == nextTheme -> with(OverlayThemes) { prev.palette.ensurePaperNoWhite() }
+            else -> OverlayThemes.parsePalette(nextTheme, null)
+        }
         val next = OverlayRuntimeConfig(
-            theme = args.optString("theme", prev.theme).ifBlank { prev.theme },
+            theme = nextTheme,
             targetLang = args.optString("targetLang", prev.targetLang).ifBlank { prev.targetLang },
             targetLangLabel = args.optString("targetLangLabel", prev.targetLangLabel).ifBlank { prev.targetLangLabel },
             engineMode = args.optString("engineMode", prev.engineMode).ifBlank { prev.engineMode },
             preferUS = if (args.has("preferUS")) args.optBoolean("preferUS", prev.preferUS) else prev.preferUS,
+            palette = nextPalette,
         )
         runtimeConfig = next
-        OverlayPrefs.saveConfig(ctx, next.theme, next.targetLangLabel, next.preferUS)
+        OverlayPrefs.saveConfig(
+            ctx,
+            next.theme,
+            next.targetLang,
+            next.targetLangLabel,
+            next.engineMode,
+            next.preferUS,
+            colorsObj?.toString(),
+        )
         if (prev.targetLang != next.targetLang || prev.engineMode != next.engineMode) {
-            // Invalidate clip shortcut cache when target language or engine changes.
-            lastClipResult = null
+            lastClipCache = null
         }
         val listeners = synchronized(lock) { ArrayList(configListeners) }
         mainHandler.post {
             for (l in listeners) {
-                runCatching { l(next) }
+                try {
+                    l(next)
+                } catch (e: Exception) {
+                    Log.e(TAG, "configListener error", e)
+                }
             }
         }
     }
@@ -177,7 +271,11 @@ internal object OverlayBridge {
         if (goReady) return
         val appCtx = ctx.applicationContext
         val start = Runnable {
-            runCatching { HostImpl.startHeadless(appCtx) }
+            try {
+                HostImpl.startHeadless(appCtx)
+            } catch (e: Exception) {
+                Log.e(TAG, "startHeadless failed", e)
+            }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             start.run()
@@ -201,6 +299,12 @@ internal object OverlayBridge {
         }
     }
 
+    private fun cacheMatches(entry: ClipCacheEntry, text: String, cfg: OverlayRuntimeConfig): Boolean {
+        return entry.text == text &&
+            entry.targetLang == cfg.targetLang &&
+            entry.engineMode == cfg.engineMode
+    }
+
     fun requestLookup(
         ctx: Context,
         rawText: String,
@@ -210,11 +314,12 @@ internal object OverlayBridge {
     ): Long {
         val text = rawText.trim()
         val reqId = reqCounter.getAndIncrement()
+        val cfg = runtimeConfig
 
-        if (!forceOnline && rememberClip && text.isNotEmpty() && text == lastClipText) {
-            val cached = lastClipResult
-            if (cached != null && cached.error.isEmpty()) {
-                mainHandler.post { onResult(cached.copy(reqId = reqId)) }
+        if (!forceOnline && rememberClip && text.isNotEmpty()) {
+            val cached = lastClipCache
+            if (cached != null && cacheMatches(cached, text, cfg) && cached.result.error.isEmpty()) {
+                mainHandler.post { onResult(cached.result.copy(reqId = reqId)) }
                 return reqId
             }
         }
@@ -240,16 +345,25 @@ internal object OverlayBridge {
                     targetLang = runtimeConfig.targetLangLabel,
                     saved = false,
                     offline = false,
-                    error = "响应超时，请点击重试",
-                )
+                    error = "响应超时，请点击重试翻译",
+                ),
             )
         }
 
         synchronized(lock) {
             lookupCallbacks[reqId] = { res ->
-                if (rememberClip && res.error.isEmpty() && text.isNotEmpty()) {
-                    lastClipText = text
-                    lastClipResult = res
+                if (res.error.isEmpty() && text.isNotEmpty() && (rememberClip || forceOnline)) {
+                    val existing = lastClipCache
+                    val shouldUpdate = rememberClip || (existing != null && cacheMatches(existing, text, cfg))
+                    if (shouldUpdate) {
+                        lastClipCache = ClipCacheEntry(
+                            text = text,
+                            targetLang = cfg.targetLang,
+                            engineMode = cfg.engineMode,
+                            forceOnline = forceOnline,
+                            result = res,
+                        )
+                    }
                 }
                 onResult(res)
             }
@@ -316,15 +430,35 @@ internal object OverlayBridge {
         onResult: (OverlayVocabResult) -> Unit,
     ): Long {
         val reqId = reqCounter.getAndIncrement()
+        val timeoutRunnable = Runnable {
+            val cb = synchronized(lock) {
+                vocabTimeouts.remove(reqId)
+                vocabCallbacks.remove(reqId)
+            }
+            cb?.invoke(
+                OverlayVocabResult(
+                    reqId = reqId,
+                    term = term,
+                    saved = false,
+                    message = "",
+                    error = "收藏超时，请重试",
+                ),
+            )
+        }
         synchronized(lock) {
             vocabCallbacks[reqId] = { res ->
-                val cached = lastClipResult
-                if (cached != null && cached.source.equals(res.term, ignoreCase = true)) {
-                    lastClipResult = cached.copy(saved = res.saved)
+                if (res.error.isEmpty()) {
+                    val cached = lastClipCache
+                    if (cached != null && cached.result.source.equals(res.term, ignoreCase = true)) {
+                        lastClipCache = cached.copy(result = cached.result.copy(saved = res.saved))
+                    }
                 }
                 onResult(res)
             }
+            vocabTimeouts[reqId] = timeoutRunnable
         }
+        mainHandler.postDelayed(timeoutRunnable, VOCAB_TIMEOUT_MS)
+
         val payload = JSONObject()
             .put("reqId", reqId)
             .put("term", term)
@@ -334,6 +468,13 @@ internal object OverlayBridge {
         return reqId
     }
 
+    fun cancelVocab(reqId: Long) {
+        synchronized(lock) {
+            vocabCallbacks.remove(reqId)
+            vocabTimeouts.remove(reqId)?.let { mainHandler.removeCallbacks(it) }
+        }
+    }
+
     fun deliverVocab(args: JSONObject) {
         val reqId = args.optLong("reqId", 0L)
         val res = OverlayVocabResult(
@@ -341,8 +482,12 @@ internal object OverlayBridge {
             term = args.optString("term", ""),
             saved = args.optBoolean("saved", false),
             message = args.optString("message", ""),
+            error = args.optString("error", ""),
         )
-        val cb = synchronized(lock) { vocabCallbacks.remove(reqId) }
+        val cb = synchronized(lock) {
+            vocabTimeouts.remove(reqId)?.let { mainHandler.removeCallbacks(it) }
+            vocabCallbacks.remove(reqId)
+        }
         if (cb != null) {
             mainHandler.post { cb(res) }
         }
@@ -358,33 +503,46 @@ internal object OverlayBridge {
         ).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { ctx.startActivity(intent) }
+        try {
+            ctx.startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "openOverlayPermissionSettings failed", e)
+        }
     }
 
     fun statusJson(ctx: Context): JSONObject = JSONObject()
         .put("hasPermission", hasOverlayPermission(ctx))
         .put("running", serviceRunning.get())
 
-    fun startFloatingService(ctx: Context): Boolean {
+    fun openTileCard(ctx: Context): Boolean {
         val appCtx = ctx.applicationContext
         if (!hasOverlayPermission(appCtx)) {
-            openOverlayPermissionSettings(appCtx)
             return false
         }
         val intent = Intent(appCtx, FloatingOverlayService::class.java).apply {
-            action = FloatingOverlayService.ACTION_START
+            action = FloatingOverlayService.ACTION_OPEN_CARD
+            putExtra(FloatingOverlayService.EXTRA_NO_BALL, true)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            appCtx.startForegroundService(intent)
-        } else {
-            appCtx.startService(intent)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appCtx.startForegroundService(intent)
+            } else {
+                appCtx.startService(intent)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "openTileCard failed", e)
+            false
         }
-        return true
     }
 
     fun stopFloatingService(ctx: Context) {
         val appCtx = ctx.applicationContext
-        appCtx.stopService(Intent(appCtx, FloatingOverlayService::class.java))
+        try {
+            appCtx.stopService(Intent(appCtx, FloatingOverlayService::class.java))
+        } catch (e: Exception) {
+            Log.e(TAG, "stopFloatingService failed", e)
+        }
     }
 
     fun onServiceStateChanged(ctx: Context, running: Boolean) {
@@ -401,11 +559,13 @@ internal object OverlayBridge {
     }
 
     fun requestTileRefresh(ctx: Context) {
-        runCatching {
+        try {
             TileService.requestListeningState(
                 ctx.applicationContext,
                 ComponentName(ctx.applicationContext, FloatingTileService::class.java),
             )
+        } catch (e: Exception) {
+            Log.w(TAG, "requestTileRefresh failed", e)
         }
     }
 
@@ -426,10 +586,37 @@ internal object OverlayBridge {
             setClass(ctx.applicationContext, MyGoActivity::class.java)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        runCatching { ctx.startActivity(target) }
+        try {
+            ctx.startActivity(target)
+        } catch (e: Exception) {
+            Log.e(TAG, "openInMainApp failed", e)
+        }
     }
 
     // --- Shared Android TTS ---
+
+    private fun resolveSpeechLocale(text: String, us: Boolean, langHint: String): Locale {
+        val hint = langHint.lowercase().trim()
+        when {
+            hint.startsWith("zh") || hint.contains("中文") -> return Locale.SIMPLIFIED_CHINESE
+            hint.startsWith("ja") || hint.contains("日") -> return Locale.JAPANESE
+            hint.startsWith("ko") || hint.contains("韩") -> return Locale.KOREAN
+        }
+        var hasKana = false
+        var hasHan = false
+        for (ch in text) {
+            if (ch in '\u3040'..'\u30ff') {
+                hasKana = true
+                break
+            }
+            if (ch in '\u4e00'..'\u9fff') {
+                hasHan = true
+            }
+        }
+        if (hasKana) return Locale.JAPANESE
+        if (hasHan) return Locale.SIMPLIFIED_CHINESE
+        return if (us) Locale.US else Locale.UK
+    }
 
     private fun ensureTTSLocked(ctx: Context) {
         if (tts != null || ttsInitializing) return
@@ -441,18 +628,24 @@ internal object OverlayBridge {
                 val reply: PluginReply?
                 val text: String?
                 val us: Boolean
+                val langHint: String
                 synchronized(lock) {
                     ttsInitializing = false
                     reply = pendingSpeakReply
                     pendingSpeakReply = null
                     text = pendingSpeakText
                     us = pendingSpeakUS
+                    langHint = pendingSpeakLang
                     pendingSpeakText = null
+                    pendingSpeakLang = ""
                     if (status == TextToSpeech.SUCCESS) {
                         ttsReady = true
                     } else {
                         ttsReady = false
-                        runCatching { created?.shutdown() }
+                        try {
+                            created?.shutdown()
+                        } catch (_: Exception) {
+                        }
                         tts = null
                     }
                 }
@@ -461,11 +654,11 @@ internal object OverlayBridge {
                     return@post
                 }
                 if (!text.isNullOrEmpty()) {
-                    val ok = speakNowLockedOrSafe(text, us)
+                    val ok = speakNowLockedOrSafe(text, us, langHint)
                     if (ok) {
                         reply?.success(null)
                     } else {
-                        reply?.failure(PluginFailure("tts_unavailable", "English TTS voice unavailable"))
+                        reply?.failure(PluginFailure("tts_unavailable", "语音引擎暂不支持当前语言"))
                     }
                 } else {
                     reply?.success(null)
@@ -475,9 +668,9 @@ internal object OverlayBridge {
         tts = created
     }
 
-    private fun speakNowLockedOrSafe(text: String, us: Boolean): Boolean {
+    private fun speakNowLockedOrSafe(text: String, us: Boolean, langHint: String): Boolean {
         val engine = synchronized(lock) { if (ttsReady) tts else null } ?: return false
-        val locale = if (us) Locale.US else Locale.UK
+        val locale = resolveSpeechLocale(text, us, langHint)
         val langRes = engine.setLanguage(locale)
         if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
             return false
@@ -485,10 +678,18 @@ internal object OverlayBridge {
         return engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "fd-tts") == TextToSpeech.SUCCESS
     }
 
-    fun speak(ctx: Context, rawText: String, us: Boolean, reply: PluginReply? = null) {
+    fun speak(
+        ctx: Context,
+        rawText: String,
+        us: Boolean,
+        reply: PluginReply? = null,
+        langHint: String = "",
+        onDone: ((Boolean) -> Unit)? = null,
+    ) {
         val text = rawText.trim()
         if (text.isEmpty()) {
             reply?.success(null)
+            onDone?.invoke(false)
             return
         }
         val readyNow: Boolean
@@ -501,19 +702,25 @@ internal object OverlayBridge {
                 pendingSpeakReply?.failure(PluginFailure("tts_superseded", "Superseded by newer speak request"))
                 pendingSpeakText = text
                 pendingSpeakUS = us
+                pendingSpeakLang = langHint
                 pendingSpeakReply = reply
             }
         }
         if (!hasEngine) {
             reply?.failure(PluginFailure("tts_unavailable", "Android TTS context unavailable"))
+            onDone?.invoke(false)
             return
         }
         if (readyNow) {
-            if (speakNowLockedOrSafe(text, us)) {
+            val ok = speakNowLockedOrSafe(text, us, langHint)
+            if (ok) {
                 reply?.success(null)
             } else {
-                reply?.failure(PluginFailure("tts_unavailable", "English TTS voice unavailable"))
+                reply?.failure(PluginFailure("tts_unavailable", "语音引擎暂不支持当前语言"))
             }
+            onDone?.invoke(ok)
+        } else {
+            onDone?.invoke(true)
         }
     }
 
@@ -522,11 +729,15 @@ internal object OverlayBridge {
         val engine: TextToSpeech?
         synchronized(lock) {
             pendingSpeakText = null
+            pendingSpeakLang = ""
             oldReply = pendingSpeakReply
             pendingSpeakReply = null
             engine = tts
         }
         oldReply?.failure(PluginFailure("tts_stopped", "Stopped"))
-        runCatching { engine?.stop() }
+        try {
+            engine?.stop()
+        } catch (_: Exception) {
+        }
     }
 }

@@ -10,16 +10,22 @@ import (
 )
 
 func renderIconButton(c *ui.Context, icon *ui.SVG, tip string, size, iconSize float32, active bool) ui.Element {
+	if size < HeightIconMd {
+		size = HeightIconMd
+	}
 	t := c.Theme()
 	at := appTheme(t)
 	b := ui.Button(c, "").Size(size, size).Padding(0, 0).Radius(RadiusSM).Center().Label(tip)
-	bg := ui.Color{}
+	bg := ui.Transparent
+	border := ui.Transparent
+	borderW := float32(0)
 	fg := at.TextSec
 	if icon == iconCheck {
 		fg = at.Success
 	}
 	if active {
 		fg = at.Accent
+		bg = at.AccentSoft
 	}
 	if b.Hovered() {
 		bg = at.SurfaceHover
@@ -29,8 +35,13 @@ func renderIconButton(c *ui.Context, icon *ui.SVG, tip string, size, iconSize fl
 	}
 	if b.Pressed() {
 		bg = at.SurfacePress
+		fg = at.Text
 	}
-	b.Background(bg).Border(0, ui.Transparent).AccessSelected(active)
+	if b.Focused() {
+		border = at.Accent
+		borderW = 1
+	}
+	b.Background(bg).Border(borderW, border).AccessSelected(active)
 	b.Children(func() {
 		ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(fg)
 	})
@@ -51,6 +62,9 @@ func (a *app) popupView(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyEscape) && a.win != nil {
 		stopAudio()
 		a.stopScreenshotOCR()
+		a.mu.Lock()
+		a.clearReplaceUndoLocked()
+		a.mu.Unlock()
 		a.win.Hide()
 	}
 
@@ -96,55 +110,80 @@ func (a *app) popupView(c *ui.Context) {
 
 	at := appTheme(t)
 	var contentEl, scrollEl ui.Element
-	rootEl := ui.Column(c).FillWidth().FillHeight().Padding(10, 14, 10, 14).Gap(8)
+	rootEl := ui.Column(c).FillWidth().FillHeight().Padding(Space4, popupOuterPaddingH, Space3, popupOuterPaddingH).Gap(Space2)
 	rootEl.Children(func() {
 		a.renderPopupHeader(c, t, cfg, s)
 
 		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 
-		scrollEl = ui.Scroll(c).Grow(1).FillWidth()
+		scrollEl = ui.Scroll(c).TrackScroll(&a.popupScroll).Grow(1).FillWidth()
 		scrollEl.Children(func() {
-			contentEl = ui.Column(c).FillWidth().Gap(6).Padding(0, 6, 0, 0)
+			contentEl = ui.Column(c).FillWidth().Gap(Space2).Padding(0, 6, 0, 0)
 			contentEl.Children(func() {
 				if s.notice != "" {
-					ui.Box(c).FillWidth().Padding(8, 10).Radius(6).
-						Background(noticeBg(t)).Border(1, noticeBorder(t)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
-							ui.Icon(c, iconInfo).Size(13, 13).TextColor(noticeText(t))
-							ui.Text(c, s.notice).FontSize(12).TextColor(noticeText(t)).Wrap().Grow(1)
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Start).Gap(6).Children(func() {
+							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.TextSec)
+							ui.Text(c, s.notice).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1)
 						})
 					})
 				}
 
 				if s.echoNote != "" {
-					ui.Box(c).FillWidth().Padding(8, 10).Radius(6).
-						Background(noticeBg(t)).Border(1, noticeBorder(t)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(6).Children(func() {
-							ui.Icon(c, iconInfo).Size(13, 13).TextColor(noticeText(t))
-							ui.Text(c, s.echoNote).FontSize(12).TextColor(noticeText(t)).Wrap().Grow(1)
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.TextMuted)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Start).Gap(6).Children(func() {
+							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.TextSec)
+							ui.Text(c, s.echoNote).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1)
 						})
 					})
 				}
 
 				if s.saveErr != "" {
-					ui.Box(c).FillWidth().Padding(6, 10).Radius(6).
-						Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-							ui.Icon(c, iconInfo).Size(13, 13).TextColor(t.Danger)
-							ui.Text(c, s.saveErr).FontSize(12).TextColor(t.Danger).Wrap().Grow(1)
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(dangerSoft(t)).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Center).Gap(6).Children(func() {
+							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.Danger)
+							ui.Text(c, s.saveErr).FontSize(FontMicro).FontWeight(400).TextColor(at.Danger).Wrap().Grow(1)
+						})
+					})
+				}
+
+				if s.replaceErr != "" {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(dangerSoft(t)).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Center).Gap(Space2).Children(func() {
+							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.Danger)
+							ui.Text(c, s.replaceErr).FontSize(FontMicro).FontWeight(400).TextColor(at.Danger).Wrap().Grow(1)
+							if s.replaceFailedText != "" {
+								if SecondaryButton(c, t, "复制结果").Height(HeightControl).Clicked() {
+									a.copyToClipboard(s.replaceFailedText)
+								}
+							}
+						})
+					})
+				} else if s.replaceUndoAvailable {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.AccentSoft).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Center).Gap(Space2).Children(func() {
+							ui.Icon(c, iconCheck).Size(13, 13).TextColor(at.Success)
+							ui.Text(c, "已原地替换").FontSize(FontMicro).FontWeight(400).TextColor(at.Text).Grow(1)
+							if GhostButton(c, t, "撤销").Height(HeightCompact).Clicked() {
+								a.undoLastReplace()
+							}
 						})
 					})
 				}
 
 				if s.errText != "" {
-					ui.Box(c).FillWidth().Padding(Space2, Space3).Radius(RadiusTrack).
-						Background(dangerSoft(t)).
-						Border(1, dangerLine(t)).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-							ui.Icon(c, iconInfo).Size(13, 13).TextColor(t.Danger)
-							ui.Text(c, s.errText).FontSize(12).TextColor(t.Danger).Wrap().Grow(1)
-							if s.source != "" && s.mode == modeTranslate {
-								if ui.Button(c, "重试").Height(22).Padding(0, 8).FontSize(10).Radius(4).Clicked() {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(dangerSoft(t)).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+						ui.Row(c).Grow(1).Padding(Space2, Space3).AlignItems(ui.Center).Gap(Space2).Children(func() {
+							ui.Icon(c, iconInfo).Size(13, 13).TextColor(at.Danger)
+							ui.Text(c, s.errText).FontSize(FontMicro).FontWeight(400).TextColor(at.Danger).Wrap().Grow(1)
+							if s.source != "" {
+								if SecondaryButton(c, t, "重试").Height(HeightControl).Clicked() {
 									a.rerunCurrentModeFresh(s.source)
 								}
 							}
@@ -161,7 +200,7 @@ func (a *app) popupView(c *ui.Context) {
 					case aiPassIdle:
 						a.renderGrammarEmptyState(c, t, s)
 					default:
-						renderAIResultState(c, t, s)
+						renderAIResultStateWithRetry(c, t, s, func() { a.rerunCurrentModeFresh(s.source) })
 					}
 
 				case modeDictionary:
@@ -171,7 +210,7 @@ func (a *app) popupView(c *ui.Context) {
 					case aiPassIdle:
 						a.renderDictionaryEmptyState(c, t, s)
 					default:
-						renderAIResultState(c, t, s)
+						renderAIResultStateWithRetry(c, t, s, func() { a.rerunCurrentModeFresh(s.source) })
 					}
 
 				case modeWriting:
@@ -185,7 +224,7 @@ func (a *app) popupView(c *ui.Context) {
 					case aiPassIdle:
 						a.renderWritingEmptyState(c, t, s)
 					default:
-						renderAIResultState(c, t, s)
+						renderAIResultStateWithRetry(c, t, s, func() { a.rerunCurrentModeFresh(s.source) })
 					}
 
 				default:
@@ -253,110 +292,112 @@ func primaryCopyText(s snapshot) string {
 
 func renderNotesBlock(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
 	at := appTheme(t)
-	ui.Box(c).FillWidth().Padding(12, 14).Radius(8).
-		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, iconBookmark).Size(15, 15).TextColor(t.TextMuted)
-					ui.Text(c, "猜你想存").FontSize(13).FontWeight(600).TextColor(t.Text)
+	ui.Column(c).FillWidth().Gap(Space2).Padding(Space2, 0, 0, 0).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconBookmark).Size(15, 15).TextColor(at.TextSec)
+				ui.Text(c, "猜你想存").FontSize(FontSection).FontWeight(600).TextColor(at.Text)
+			})
+			ui.Spacer(c).Grow(1)
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "显示猜你想存").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
+				enabled := a.store.Get().ShowNotes
+				ui.Switch(c, &enabled).Height(18).OnChange(func() {
+					a.store.Update(func(c *Config) { c.ShowNotes = enabled })
+					if a.win != nil {
+						a.win.Update(func() {})
+					}
 				})
-				ui.Spacer(c).Grow(1)
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "显示猜你想存").FontSize(11).TextColor(t.TextMuted)
-					enabled := a.store.Get().ShowNotes
-					ui.Switch(c, &enabled).Height(18).OnChange(func() {
-						a.store.Update(func(c *Config) { c.ShowNotes = enabled })
-						if a.win != nil {
-							a.win.Update(func() {})
-						}
+				btnCollapse := GhostButton(c, t, "收起").Height(HeightCompact)
+				if btnCollapse.Clicked() {
+					a.mu.Lock()
+					a.notesExpanded = false
+					a.mu.Unlock()
+					a.fitHeight()
+				}
+			})
+		})
+
+		ui.Text(c, "选择要存入生词本的词，将来随时复习").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
+
+		if s.notesBusy && len(s.notes) == 0 {
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(Space2, 0).Children(func() {
+				ui.Spinner(c).Size(12, 12).TextColor(at.Accent)
+				ui.Text(c, "AI 正在提取生词…").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
+			})
+		}
+
+		for idx := range s.notes {
+			i := idx
+			item := s.notes[idx]
+			checked := item.Checked
+			ui.Box(c).FillWidth().Padding(Space2, Space3).
+				Background(at.SurfaceSubtle).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space2).Children(func() {
+					ui.Checkbox(c, &checked, "").OnChange(func() {
+						a.setNoteChecked(i, item.Word, checked)
 					})
-					btnCollapse := ui.Button(c, "收起").Height(20).Padding(0, 6).FontSize(11).Radius(4)
-					btnCollapse.Background(ui.Transparent).Border(0, ui.Transparent).TextColor(t.TextMuted)
-					if btnCollapse.Clicked() {
-						a.mu.Lock()
-						a.notesExpanded = false
-						a.mu.Unlock()
-						a.fitHeight()
+					ui.Column(c).FillWidth().Gap(2).Children(func() {
+						ui.Text(c, item.Word).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
+						desc := item.Pos + " " + item.Meaning
+						ui.Text(c, desc).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap()
+					})
+					btnDismiss := ui.Button(c, "不再推荐").Height(HeightCompact).Padding(0, Space2).FontSize(FontMicro).FontWeight(400).Radius(RadiusXS)
+					bg := ui.Transparent
+					if btnDismiss.Hovered() {
+						bg = at.SurfaceHover
+					}
+					btnDismiss.Background(bg).Border(0, ui.Transparent).TextColor(at.TextSec)
+					if btnDismiss.Clicked() {
+						a.dismissNoteWord(item.Word)
 					}
 				})
 			})
+		}
 
-			ui.Text(c, "选择要存入生词本的词，将来随时复习").FontSize(11).TextColor(t.TextMuted)
-
-			if s.notesBusy && len(s.notes) == 0 {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(8, 0).Children(func() {
-					ui.Spinner(c).Size(12, 12)
-					ui.Text(c, "AI 正在提取生词...").FontSize(12).TextColor(t.TextMuted)
-				})
-			}
-
-			for idx := range s.notes {
-				i := idx
-				item := s.notes[idx]
-				checked := item.Checked
-				ui.Box(c).FillWidth().Padding(8, 10).Radius(6).
-					Background(t.SurfaceHover).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(8).Children(func() {
-						ui.Checkbox(c, &checked, "").OnChange(func() {
-							a.setNoteChecked(i, item.Word, checked)
-						})
-						ui.Column(c).FillWidth().Gap(2).Children(func() {
-							ui.Text(c, item.Word).FontSize(13).FontWeight(600).TextColor(t.Text)
-							desc := item.Pos + " " + item.Meaning
-							ui.Text(c, desc).FontSize(12).TextColor(t.TextMuted).Wrap()
-						})
-						btnDismiss := ui.Button(c, "不再推荐").Height(20).Padding(0, 6).FontSize(10).Radius(4)
-						btnDismiss.Background(ui.Transparent).Border(0, ui.Transparent).TextColor(t.TextMuted)
-						if btnDismiss.Clicked() {
-							a.dismissNoteWord(item.Word)
-						}
+		if len(s.notes) > 0 {
+			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+				if s.notesSaved {
+					ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.Success)
+						ui.Text(c, "已保存").FontSize(FontMicro).FontWeight(400).TextColor(at.Success)
 					})
-				})
-			}
-
-			if len(s.notes) > 0 {
-				ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-					if s.notesSaved {
-						ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
-							ui.Icon(c, iconCheck).Size(12, 12).TextColor(appTheme(t).TextMuted)
-							ui.Text(c, "已保存").FontSize(11).FontWeight(500).TextColor(appTheme(t).TextMuted)
+				} else {
+					btnSave := ui.Button(c, "").Height(HeightControl).Padding(0, Space3).Radius(RadiusSM).Tooltip("保存所选生词到生词本 (Ctrl+S)")
+					saveFG := saveButtonStyle(btnSave, t)
+					btnSave.Children(func() {
+						ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, iconBookmark).Size(12, 12).TextColor(saveFG)
+							ui.Text(c, "保存所选生词").FontSize(FontMicro).FontWeight(400)
 						})
-					} else {
-						btnSave := ui.Button(c, "").Height(HeightCompact).Padding(2, Space3).Radius(RadiusSM).Tooltip("保存所选生词到生词本 (Ctrl+S)")
-						saveFG := saveButtonStyle(btnSave, t)
-						btnSave.Children(func() {
-							ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
-								ui.Icon(c, iconBookmark).Size(12, 12).TextColor(saveFG)
-								ui.Text(c, "保存所选生词").FontSize(11).FontWeight(600)
-							})
-						})
-						if btnSave.Clicked() {
-							a.saveNotesToVocab(s)
-						}
+					})
+					if btnSave.Clicked() {
+						a.saveNotesToVocab(s)
 					}
-				})
-			}
-		})
+				}
+			})
+		}
 	})
 }
 
 func renderWordSaveButton(c *ui.Context, t *ui.Theme, s snapshot, a *app) {
+	at := appTheme(t)
 	isSaved := s.savedDictTerm != "" && strings.EqualFold(strings.TrimSpace(s.savedDictTerm), strings.TrimSpace(s.source))
 	if isSaved {
 		ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconCheck).Size(12, 12).TextColor(appTheme(t).TextMuted)
-			ui.Text(c, "已保存").FontSize(11).FontWeight(500).TextColor(appTheme(t).TextMuted)
+			ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.Success)
+			ui.Text(c, "已保存").FontSize(FontMicro).FontWeight(400).TextColor(at.Success)
 		})
 		return
 	}
-	save := ui.Button(c, "").Height(HeightCompact).Padding(2, Space3).Radius(RadiusSM).
+	save := ui.Button(c, "").Height(HeightControl).Padding(0, Space3).Radius(RadiusSM).
 		Tooltip("将该单词保存到生词本 (Ctrl+S)")
 	saveFG := saveButtonStyle(save, t)
 	save.Children(func() {
 		ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, iconBookmark).Size(12, 12).TextColor(saveFG)
-			ui.Text(c, "保存生词").FontSize(11).FontWeight(600)
+			ui.Text(c, "保存生词").FontSize(FontMicro).FontWeight(400)
 		})
 	})
 	if save.Clicked() {
@@ -393,10 +434,10 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 			if dict.Offline || dict.Tag != "" {
 				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
 					if dict.Offline {
-						ui.Text(c, "离线词典").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent).SingleLine()
+						ui.Text(c, "离线词典").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 					}
 					if dict.Tag != "" {
-						ui.Text(c, dict.Tag).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).SingleLine()
+						ui.Text(c, dict.Tag).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).SingleLine()
 					}
 				})
 			}
@@ -405,10 +446,10 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
 					ui.Row(c).Width(hangW).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
 						if pos != "" {
-							ui.Text(c, pos).Font(fontHeadword).FontSize(12.5).FontWeight(400).TextColor(at.Accent).SingleLine()
+							ui.Text(c, pos).Font(fontHeadword).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 						}
 					})
-					ui.Text(c, def).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62).Selectable()
+					ui.Text(c, def).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62).Selectable()
 				})
 			}
 			if dict.Exchange != "" {
@@ -463,8 +504,8 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 								}
 							})
 							ui.Row(c).Grow(1).Gap(Space2).AlignItems(ui.Baseline).Children(func() {
-								ui.Text(c, ph.Phrase).Font(fontUI).FontSize(13).FontWeight(600).TextColor(at.Text).SingleLine()
-								ui.Text(c, ph.Meaning).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).Wrap().Grow(1)
+								ui.Text(c, ph.Phrase).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).SingleLine()
+								ui.Text(c, ph.Meaning).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1)
 							})
 						})
 					}
@@ -496,9 +537,9 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 			for _, e := range gdict.Entries {
 				ui.Row(c).FillWidth().Gap(Space3).AlignItems(ui.Start).Children(func() {
 					ui.Row(c).Width(hangW).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
-						ui.Text(c, e.POS).Font(fontHeadword).FontSize(12.5).FontWeight(400).TextColor(at.Accent).SingleLine()
+						ui.Text(c, e.POS).Font(fontHeadword).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 					})
-					ui.Text(c, e.Explain).Font(fontUI).FontSize(14).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
+					ui.Text(c, e.Explain).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
 				})
 			}
 		})
@@ -526,6 +567,10 @@ func langPrefix(tag string) string {
 }
 
 func renderAIResultState(c *ui.Context, t *ui.Theme, s snapshot) {
+	renderAIResultStateWithRetry(c, t, s, nil)
+}
+
+func renderAIResultStateWithRetry(c *ui.Context, t *ui.Theme, s snapshot, onRetry func()) {
 	switch classifyAIResult(s) {
 	case aiPassIdle, aiPassStructured:
 		return
@@ -534,19 +579,27 @@ func renderAIResultState(c *ui.Context, t *ui.Theme, s snapshot) {
 		msg := aiBusyMessage(s.mode)
 		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(10).Padding(32, 0).Children(func() {
 			ui.Spinner(c).Size(20, 20).TextColor(at.Accent)
-			ui.Text(c, msg).FontSize(13).TextColor(at.TextSec)
+			ui.Text(c, msg).FontSize(FontControl).FontWeight(400).TextColor(at.TextSec)
 		})
 		return
 	case aiPassProse:
 		renderAiMarkdown(c, s.aiText, false)
 		return
 	case aiPassParseFailed:
-		ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-			Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, "这次没能解析成结构化卡片").FontSize(13).FontWeight(600).TextColor(t.Text)
-				ui.Text(c, "模型返回的内容不完整或格式不对，原始输出不适合直接阅读。点右下角的「重新翻译」可以再生成一次。").
-					FontSize(12).TextColor(t.TextMuted).Wrap()
+		at := appTheme(t)
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+			ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+			ui.Column(c).Grow(1).Padding(Space3, Space4).Gap(Space2).Children(func() {
+				ui.Text(c, "这次没能解析成结构化卡片").FontSize(FontControl).FontWeight(400).TextColor(at.Text)
+				ui.Text(c, "模型返回的内容不完整或格式不对，可点击下方按钮重新生成。").
+					FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap()
+				if onRetry != nil && s.source != "" {
+					ui.Row(c).Padding(Space1, 0, 0, 0).Children(func() {
+						if SecondaryButton(c, t, "重新生成").Height(HeightControl).Clicked() {
+							onRetry()
+						}
+					})
+				}
 			})
 		})
 	}
@@ -592,117 +645,99 @@ func renderPopupEmptyState(c *ui.Context, t *ui.Theme, icon *ui.SVG, title, desc
 	at := appTheme(t)
 	ui.Column(c).FillWidth().Padding(Space6, Space4).Gap(Space2).Center().Children(func() {
 		ui.Box(c).Size(40, 40).Radius(RadiusTrack).Center().
-			Background(at.TintSurface).Border(1, at.TintBorder).Children(func() {
+			Background(at.AccentSoft).Children(func() {
 			ui.Icon(c, icon).Size(20, 20).TextColor(at.Accent)
 		})
 		ui.Text(c, title).Font(fontUI).FontSize(FontSection).
 			FontWeight(600).TextColor(at.Text).Balance().Center()
 		if desc != "" {
-			ui.Text(c, desc).Font(fontUI).FontSize(FontHelper).
-				TextColor(at.TextMuted).MaxWidth(280).LineHeight(1.5).Balance().Center()
+			ui.Text(c, desc).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+				TextColor(at.TextSec).MaxWidth(320).LineHeight(1.5).Balance().Center()
 		}
 	})
 }
 
 func (a *app) renderGrammarEmptyState(c *ui.Context, t *ui.Theme, s snapshot) {
+	at := appTheme(t)
 	if s.source != "" {
-		ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-			Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+			ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+			ui.Column(c).Grow(1).Padding(Space3, Space4).Gap(Space2).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "长难句拆解待就绪").FontSize(13).FontWeight(600).TextColor(t.Text)
+					ui.Text(c, "长难句拆解待就绪").FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.Spacer(c).Grow(1)
-					btnStart := ui.Button(c, "开始拆解长难句").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).
-						Background(t.Accent).TextColor(t.AccentText)
-					if btnStart.Clicked() {
+					if PrimaryButton(c, t, "开始拆解长难句").Height(HeightControl).Clicked() {
 						a.runAction("default-sentence-analysis", s.source)
 					}
 				})
-				ui.Text(c, "将自动识别句子主干（主谓宾）、从句类型微标与倒装修饰关系。").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, "将自动识别句子主干（主谓宾）、从句类型微标与倒装修饰关系。").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
 			})
 		})
 		return
 	}
-	ui.Box(c).FillWidth().Padding(28, 16).Radius(8).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			renderPopupEmptyState(c, t, iconSearch, "长难句拆解", "在任意界面选中英文长句后按快捷键，AI 将自动分析句子主干与从属修饰关系。")
-			btnInput := ui.Button(c, "键盘输入长句").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).Background(t.SurfaceHover)
-			if btnInput.Clicked() {
-				a.mu.Lock()
-				a.inputTargetMode = modeGrammar
-				a.mu.Unlock()
-				a.switchMode(modeInput)
-			}
-		})
+	ui.Column(c).FillWidth().Padding(Space6, Space4).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		renderPopupEmptyState(c, t, iconSearch, "长难句拆解", "在任意界面选中英文长句后按快捷键，AI 将自动分析句子主干与从属修饰关系。")
+		if SecondaryButton(c, t, "键盘输入长句").Height(HeightControl).Clicked() {
+			a.mu.Lock()
+			a.inputTargetMode = modeGrammar
+			a.mu.Unlock()
+			a.switchMode(modeInput)
+		}
 	})
 }
 
 func (a *app) renderWritingEmptyState(c *ui.Context, t *ui.Theme, s snapshot) {
+	at := appTheme(t)
 	if s.source != "" {
-		ui.Box(c).FillWidth().Padding(14, 16).Radius(8).
-			Background(t.Surface).Border(1, t.Border).Children(func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+			ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+			ui.Column(c).Grow(1).Padding(Space3, Space4).Gap(Space2).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "写作批改待就绪").FontSize(13).FontWeight(600).TextColor(t.Text)
+					ui.Text(c, "写作批改待就绪").FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.Spacer(c).Grow(1)
-					btnStart := ui.Button(c, "开始批改润色").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).
-						Background(t.Accent).TextColor(t.AccentText)
-					if btnStart.Clicked() {
+					if PrimaryButton(c, t, "开始批改润色").Height(HeightControl).Clicked() {
 						a.runAction("default-improve-writing", s.source)
 					}
 				})
-				ui.Text(c, "将进行场景得体性润色、标出逐项语法错误并给出修改建议。").FontSize(12).TextColor(t.TextMuted)
+				ui.Text(c, "将进行场景得体性润色、标出逐项语法错误并给出修改建议。").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
 			})
 		})
 		return
 	}
-	ui.Box(c).FillWidth().Padding(28, 16).Radius(8).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			renderPopupEmptyState(c, t, iconPolish, "AI 写作批改与润色", "选中草拟的英文句子或段落，AI 将进行语法纠错与场景得体性润色。")
-			btnInput := ui.Button(c, "键盘输入句子").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).Background(t.SurfaceHover)
-			if btnInput.Clicked() {
-				a.mu.Lock()
-				a.inputTargetMode = modeWriting
-				a.mu.Unlock()
-				a.switchMode(modeInput)
-			}
-		})
+	ui.Column(c).FillWidth().Padding(Space6, Space4).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		renderPopupEmptyState(c, t, iconPolish, "AI 写作批改与润色", "选中草拟的英文句子或段落，AI 将进行语法纠错与场景得体性润色。")
+		if SecondaryButton(c, t, "键盘输入句子").Height(HeightControl).Clicked() {
+			a.mu.Lock()
+			a.inputTargetMode = modeWriting
+			a.mu.Unlock()
+			a.switchMode(modeInput)
+		}
 	})
 }
 
 func (a *app) renderDictionaryEmptyState(c *ui.Context, t *ui.Theme, s snapshot) {
-	ui.Box(c).FillWidth().Padding(28, 16).Radius(8).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			renderPopupEmptyState(c, t, iconDict, "词典精读", "选中文中陌生单词，即可查看权威释义、音标发音与生词卡。")
-			btnInput := ui.Button(c, "键盘输入查词").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).Background(t.SurfaceHover)
-			if btnInput.Clicked() {
-				a.mu.Lock()
-				a.inputTargetMode = modeDictionary
-				a.mu.Unlock()
-				a.switchMode(modeInput)
-			}
-		})
+	ui.Column(c).FillWidth().Padding(Space6, Space4).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		renderPopupEmptyState(c, t, iconDict, "词典精读", "选中文中陌生单词，即可查看权威释义、音标发音与生词卡。")
+		if SecondaryButton(c, t, "键盘输入查词").Height(HeightControl).Clicked() {
+			a.mu.Lock()
+			a.inputTargetMode = modeDictionary
+			a.mu.Unlock()
+			a.switchMode(modeInput)
+		}
 	})
 }
 
 func (a *app) renderTranslateEmptyState(c *ui.Context, t *ui.Theme) {
-	ui.Box(c).FillWidth().Padding(28, 16).Radius(8).
-		Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			renderPopupEmptyState(c, t, iconTranslate, "划词翻译就绪", "选中文本后按划词快捷键（默认 Alt+D）即可自动翻译；也可点击下方按钮直接输入。")
-			btnInput := ui.Button(c, "键盘输入翻译").Height(HeightCompact).Padding(2, 12).Radius(RadiusSM).
-				Background(t.Accent).TextColor(t.AccentText)
-			if btnInput.Clicked() {
-				a.mu.Lock()
-				a.inputTargetMode = modeTranslate
-				a.mu.Unlock()
-				a.switchMode(modeInput)
-			}
-			ui.Text(c, "常用快捷键：Ctrl+1 翻译 · Ctrl+2 长难句 · Ctrl+3 写作 · Ctrl+S 保存 · Esc 退出").
-				FontSize(11).TextColor(t.TextMuted)
-		})
+	at := appTheme(t)
+	ui.Column(c).FillWidth().Padding(Space6, Space4).AlignItems(ui.Center).Gap(Space2).Children(func() {
+		renderPopupEmptyState(c, t, iconTranslate, "划词翻译就绪", "选中文本后按划词快捷键（默认 Alt+D）即可自动翻译；也可点击下方按钮直接输入。")
+		if PrimaryButton(c, t, "键盘输入翻译").Height(HeightControl).Clicked() {
+			a.mu.Lock()
+			a.inputTargetMode = modeTranslate
+			a.mu.Unlock()
+			a.switchMode(modeInput)
+		}
+		ui.Text(c, "常用快捷键：Ctrl+1 翻译 · Ctrl+2 长难句 · Ctrl+3 写作 · Ctrl+S 保存 · Esc 退出").
+			FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap().Center()
 	})
 }

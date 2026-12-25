@@ -22,41 +22,33 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "白昼外观主题", func(sc *settingCard) {
 			at := appTheme(t)
 			current := accentThemeChoice(cfg.AccentTheme).Value
-			ui.Row(c).FillWidth().Padding(Space4, Space4).Gap(Space3).Children(func() {
+			ui.Row(c).FillWidth().Padding(Space3, Space4).Gap(Space2).Children(func() {
 				for _, choice := range accentChoices {
 					selected := choice.Value == current
-					card := ui.ButtonBase(c).Key("theme-card-"+choice.Value).Grow(1).Radius(RadiusWindow).
-						Padding(Space3, Space3).Label(choice.Label)
+					card := ui.ButtonBase(c).Key("theme-card-" + choice.Value).Grow(1).MinWidth(0).Radius(RadiusSM).
+						Padding(Space2).Label(choice.Label)
 					if selected {
 						card.Background(at.AccentSoft).Border(1, at.AccentRing)
 					} else if card.Hovered() {
 						card.Background(at.SurfaceHover).Border(1, at.BorderHover)
 					} else {
-						card.Background(at.Surface).Border(1, at.BorderSubtle)
+						card.Background(at.Surface).Border(1, at.BorderHairline)
 					}
 					card.Children(func() {
-						ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-							ui.Box(c).FillWidth().Height(44).Radius(RadiusSM).
-								Background(choice.Swatch).Border(1, choice.LightSoftBorder).Children(func() {
-								ui.Row(c).FillWidth().FillHeight().Padding(0, Space3).AlignItems(ui.Center).Gap(6).Children(func() {
-									ui.Text(c, "Aa").Font(fontHeadword).FontSize(17).FontWeight(700).
-										TextColor(choice.Light).SingleLine()
-									ui.Text(c, "词").Font(fontUI).FontSize(13).FontWeight(400).
-										TextColor(newAppTheme(choice.Light).Text).SingleLine()
-									ui.Spacer(c).Grow(1)
-									if selected {
-										ui.Icon(c, iconCheck).Size(13, 13).TextColor(choice.Light)
-									}
+						ui.Column(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Children(func() {
+							ui.Box(c).FillWidth().Height(32).Padding(0, Space1).Center().
+								Background(at.SurfaceSubtle).Children(func() {
+								ui.Row(c).Height(16).FillWidth().AlignItems(ui.Center).
+									Background(at.Surface).Border(1, at.BorderHairline).Children(func() {
+									ui.Box(c).Width(4).FillHeight().Background(choice.Light).Shrink(0)
+									ui.Row(c).Grow(1).FillHeight().Padding(0, Space1).AlignItems(ui.Center).Gap(4).Children(func() {
+										ui.Box(c).Width(22).Height(2).Background(choice.Light.Alpha(0.7)).Shrink(0)
+										ui.Box(c).Width(14).Height(2).Background(at.BorderCtrl).Shrink(0)
+									})
 								})
 							})
-							weight := 400
-							txtCol := at.TextSec
-							if selected {
-								weight = 600
-								txtCol = at.Text
-							}
-							ui.Text(c, choice.Label).Font(fontUI).FontSize(FontControl).
-								FontWeight(weight).TextColor(txtCol).SingleLine()
+							ui.Text(c, choice.Label).Font(fontUI).FontSize(FontHelper).
+								FontWeight(400).TextColor(at.Text).SingleLine()
 						})
 					})
 					value := choice.Value
@@ -96,16 +88,13 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 					SegmentedOption[string]{Value: "hotkey", Label: "仅快捷键"},
 				)
 			})
-			sc.Row("查词自动朗读", "打开单词浮窗时自动播放发音。", func() {
-				autoSpeak := cfg.AutoPronounce != "" && cfg.AutoPronounce != "off"
-				lobechoice.Switch(c, &autoSpeak, lobechoice.SwitchProps{}).OnChange(func() {
-					a.store.Update(func(c *Config) {
-						if autoSpeak {
-							c.AutoPronounce = "word"
-						} else {
-							c.AutoPronounce = "off"
-						}
-					})
+			sc.Custom(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space2, Space4).Children(func() {
+					HelperText(c, t, "自动发音请到「词典」页选择关闭、英音或美音。").Grow(1)
+					if GhostButton(c, t, "去词典设置").Height(HeightCompact).Clicked() {
+						a.page = "dict"
+						a.settingsRefresh()
+					}
 				})
 			})
 			sc.Row("离线词库", "断网可秒查与前缀联想，本地即时响应。", func() {
@@ -219,7 +208,14 @@ func (a *app) pageSelection(c *ui.Context, t *ui.Theme, cfg Config) {
 					SegmentedOption[string]{Value: "uia", Label: "仅 UIA"},
 				)
 			})
-			sc.Row("关于剪贴板", "模拟复制会先备份剪贴板再还原，图片与富文本一并保留。若某个程序取不到词，把「取词方式」改成「模拟复制」再试。", func() {})
+			sc.Custom(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(Space4).Padding(Space3, Space4).Children(func() {
+					ui.Text(c, "关于剪贴板").Font(fontUI).FontSize(FontControl).FontWeight(400).
+						TextColor(at.Text).Width(160).Shrink(0)
+					HelperText(c, t, "模拟复制会先备份剪贴板再还原，图片与富文本一并保留。若某个程序取不到词，把「取词方式」改成「模拟复制」再试。").
+						Wrap().Grow(1)
+				})
+			})
 		})
 
 		SettingCard(c, t, "应用黑名单", func(sc *settingCard) {
@@ -262,14 +258,14 @@ func (a *app) pageSelection(c *ui.Context, t *ui.Theme, cfg Config) {
 }
 
 func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "翻译", "默认优先有道，超时或失败依次切换微软、谷歌；若启用本机 Magpie，优先使用腾讯混元（HY）。")
+	PageTitle(c, t, "翻译", "默认使用智能竞速：有道、微软、谷歌同时请求，最快返回者优先；启用本机 Magpie 时可选腾讯混元。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "翻译引擎", func(sc *settingCard) {
-			sc.Row("引擎模式", "自动选择引擎：启用 Magpie 时优先腾讯混元（HY），否则按有道 → 微软 → 谷歌顺序切换。", func() {
+			sc.Row("引擎模式", "智能竞速：有道 / 微软 / 谷歌多引擎同时请求，最快返回者优先；腾讯混元需启用本机 Magpie。", func() {
 				SegmentedControlMapped(c, true, cfg.EngineMode, func(mode string) {
 					a.store.Update(func(c *Config) { c.EngineMode = mode })
 				},
-					SegmentedOption[string]{Value: "race", Label: "自动"},
+					SegmentedOption[string]{Value: "race", Label: "智能竞速"},
 					SegmentedOption[string]{Value: "tencent", Label: "腾讯混元"},
 					SegmentedOption[string]{Value: "youdao", Label: "有道"},
 					SegmentedOption[string]{Value: "microsoft", Label: "微软"},
@@ -410,7 +406,7 @@ func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
 }
 
 func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "词典与发音", "单个单词自动显示音标与释义，点音标即可朗读。")
+	PageTitle(c, t, "词典", "单个单词自动显示音标与释义，点音标即可朗读；自动发音按关闭、英音、美音三档控制。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "本地词典", func(sc *settingCard) {
 			sc.Row("启用离线词典", "有道音标 + 谷歌词性释义，实测约 100ms。", func() {
@@ -494,7 +490,7 @@ func (a *app) pageDict(c *ui.Context, t *ui.Theme, cfg Config) {
 }
 
 func (a *app) pageAI(c *ui.Context, t *ui.Theme, cfg Config) {
-	PageTitle(c, t, "AI 精翻", "可选。用你自己的大模型 API，或本机 Magpie；不配置也能正常查词和机翻。")
+	PageTitle(c, t, "AI 服务", "可选。配置模型接入、API Key、端点与模型；不配置也能正常查词和机翻。划词动作请到「自定义指令」管理。")
 	ui.Column(c).FillWidth().Gap(Space6).Children(func() {
 		SettingCard(c, t, "服务", func(sc *settingCard) {
 			a.aiEnabledRow(sc, t, cfg)
@@ -740,7 +736,7 @@ func (a *app) aiEffortRow(sc *settingCard, t *ui.Theme, cfg Config) {
 		}
 	}
 	sc.Row("推理强度", "快速按实测档位请求；深度思考强制思维链，慢 2-10 倍但更适合难句。", func() {
-		SegmentedControl(c, &idx, "快速 (默认 · 推荐)", "深度思考").OnChange(func() {
+		SegmentedControl(c, &idx, "快速（默认）", "深度思考").OnChange(func() {
 			v := efforts[idx]
 			a.store.Update(func(c *Config) { c.AIEffort = v })
 		})
@@ -786,7 +782,7 @@ func (a *app) aiDefaultModeRow(sc *settingCard, t *ui.Theme, cfg Config) {
 		SegmentedControl(c, &idx, "跟随翻译", "长难句分析", "润色翻译").OnChange(func() {
 			if idx > 0 && !a.store.Get().AIEnabled {
 				a.mu.Lock()
-				a.actionSaveFeedback = "AI 精翻未启用，默认模式保持「跟随翻译」。请先启用 AI 精翻"
+				a.actionSaveFeedback = "AI 服务未启用，默认模式保持「跟随翻译」。请先启用 AI 服务"
 				a.mu.Unlock()
 				a.settingsRefresh()
 				return
@@ -897,7 +893,7 @@ func (a *app) pageHotkey(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "全局快捷键", func(sc *settingCard) {
 			sc.Row("快捷方案", "一键套用常用组合，或直接在下方微调。", func() {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					btnP1 := AccentSoftButton(c, t, "极速单手 (Alt+D)").Height(HeightCompact).
+					btnP1 := AccentSoftButton(c, t, "极速单手（Alt+D）").Height(HeightCompact).
 						Tooltip("Alt+D 划词 / Alt+C 截图 / Alt+Q 输入（浏览器内 Alt+D 会聚焦地址栏，可用稳健三键）")
 					if btnP1.Clicked() {
 						a.pendingHotkeySelection = "Alt+D"
@@ -905,7 +901,7 @@ func (a *app) pageHotkey(c *ui.Context, t *ui.Theme, cfg Config) {
 						a.pendingHotkeyInput = "Alt+Q"
 						a.applyHotkeys()
 					}
-					btnP2 := SecondaryButton(c, t, "稳健三键 (Ctrl+Alt+D)").Height(HeightCompact).
+					btnP2 := SecondaryButton(c, t, "稳健三键（Ctrl+Alt+D）").Height(HeightCompact).
 						Tooltip("Ctrl+Alt+D 划词 / Ctrl+Alt+S 截图 / Ctrl+Alt+I 输入（防误触）")
 					if btnP2.Clicked() {
 						a.pendingHotkeySelection = "Ctrl+Alt+D"
@@ -1034,11 +1030,11 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 		SettingCard(c, t, "版本信息", func(sc *settingCard) {
 			rows := [][2]string{
 				{"构建", buildStamp},
-				{"翻译引擎", "自动选择有道 / 微软 / 谷歌（启用 Magpie 时优先腾讯混元（HY））"},
+				{"翻译引擎", "智能竞速：有道 / 微软 / 谷歌同时请求，最快返回者优先；可选腾讯混元"},
 				{"词典与音标", "有道 jsonapi（英/美 IPA）"},
 				{"发音", "Edge TTS 流式语音，失败时回落系统 SAPI"},
 				{"OCR 引擎", "Indra OCR 本地推理，缺模型时回落 Windows.Media.Ocr"},
-				{"AI 精翻", "Magpie 或任意 OpenAI 兼容服务"},
+				{"AI 服务", "Magpie 或任意 OpenAI 兼容服务"},
 				{"外壳", "mygo " + mygoModuleVersion() + " 原生 UI（Go，无 cgo）"},
 			}
 			for _, r := range rows {
@@ -1057,7 +1053,7 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 					if newer && url != "" {
 						if SecondaryButton(c, t, "打开下载页").Clicked() {
 							if err := mygo.Shell.OpenExternal(url); err != nil {
-								a.setActionSavedMsg("打开下载页失败: " + err.Error())
+								a.setActionSavedMsg("打开下载页失败：" + err.Error())
 							}
 						}
 					}
@@ -1080,20 +1076,25 @@ func (a *app) pageAbout(c *ui.Context, t *ui.Theme, cfg Config) {
 				})
 			})
 			sc.Row("日志与诊断", "运行中日志超过 2 MB 会自动轮转为 .1 并保留一份；导出诊断会自动剥离所有 API 密钥。", func() {
-				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					if SecondaryButton(c, t, "导出脱敏诊断").Clicked() {
+				ui.Row(c).Wrap().Gap(Space2).AlignItems(ui.Center).Children(func() {
+					if SecondaryButton(c, t, "导出脱敏诊断").Height(HeightCompact).Clicked() {
 						outPath, err := exportDiagnosticsReport(cfg, settingsLogPath())
 						if err != nil {
-							a.setActionSavedMsg("导出诊断失败: " + err.Error())
+							a.setActionSavedMsg("导出诊断失败：" + err.Error())
 						} else {
 							mygo.Clipboard.WriteText(outPath)
 							a.setActionSavedMsg("已导出脱敏诊断并复制路径")
 							_ = mygo.Shell.OpenExternal(filepath.Dir(outPath))
 						}
 					}
-					if SecondaryButton(c, t, "打开目录").Clicked() {
+					if SecondaryButton(c, t, "打开日志").Height(HeightCompact).Clicked() {
+						if err := openSettingsLogFile(); err != nil {
+							a.setActionSavedMsg("打开日志失败：" + err.Error())
+						}
+					}
+					if GhostButton(c, t, "打开日志目录").Height(HeightCompact).Clicked() {
 						if err := mygo.Shell.OpenExternal(filepath.Dir(settingsLogPath())); err != nil {
-							a.setActionSavedMsg("打开日志目录失败: " + err.Error())
+							a.setActionSavedMsg("打开日志目录失败：" + err.Error())
 						}
 					}
 				})

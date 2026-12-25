@@ -15,79 +15,76 @@ import (
 func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 	at := appTheme(t)
 	if a.editingActionID == "" {
-		PageTitle(c, t, "AI 指令", "管理与定制划词悬浮窗中的独立 AI 指令。支持独立开关、模型配置与提示词深度定制。")
+		PageTitle(c, t, "自定义指令", "管理划词弹窗中的自定义 AI 动作，支持独立开关、模型配置与提示词定制。")
 
-		ui.Column(c).FillWidth().Gap(10).Children(func() {
+		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 			for _, action := range cfg.CustomActions {
 				act := action
-				ui.Box(c).FillWidth().Padding(14, 16).Radius(RadiusTrack).
-					Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(14).Children(func() {
-						var actIcon *ui.SVG
-						switch act.ID {
-						case "default-sentence-analysis":
-							actIcon = iconGrammar
-						case "default-improve-writing":
-							actIcon = iconPolish
-						default:
-							actIcon = iconSparkles
-						}
-						ui.Box(c).Padding(8, 8).Radius(6).Background(t.SurfaceHover).Children(func() {
-							ui.Icon(c, actIcon).Size(22, 22).TextColor(t.Accent)
-						})
-
-						ui.Column(c).Grow(1).Gap(3).Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, act.Name).FontSize(15).FontWeight(600).TextColor(t.Text)
-								if act.Model != "" {
-									mat := appTheme(t)
-									ui.Box(c).Padding(1, 6).Radius(10).Background(mat.SurfaceSubtle).Border(1, mat.BorderSubtle).Children(func() {
-										ui.Text(c, act.Model).FontSize(11).FontWeight(600).TextColor(mat.TextSec)
-									})
-								} else {
-									ui.Box(c).Padding(1, 6).Radius(10).Background(t.SurfaceHover).Children(func() {
-										ui.Text(c, "默认模型").FontSize(11).TextColor(t.TextMuted)
-									})
-								}
-							})
-
-							desc := "自定义 AI 指令"
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(Space2, 0).Children(func() {
+					ui.Box(c).Width(inkRuleWidth).Background(at.AccentRing).Shrink(0)
+					ui.Column(c).Grow(1).Gap(Space2).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space3).Children(func() {
+							var actIcon *ui.SVG
 							switch act.ID {
 							case "default-sentence-analysis":
-								desc = "长难句语法树拆解：主干、从句微标、连词与谓语下划线标注"
+								actIcon = iconGrammar
 							case "default-improve-writing":
-								desc = "写作评改与润色：场景得体性、逐项错误修改建议与一键复制"
+								actIcon = iconPolish
+							default:
+								actIcon = iconSparkles
 							}
-							ui.Text(c, desc).FontSize(12).TextColor(at.TextMuted).Wrap()
-						})
-
-						btnCustom := SecondaryButton(c, t, "定制化").Height(HeightCompact)
-						if btnCustom.Clicked() {
-							a.editingActionID = act.ID
-							a.customizingAction = act
-							a.setActionSaveFeedback("")
-						}
-
-						enabled := act.Enabled
-						lobechoice.Switch(c, &enabled, lobechoice.SwitchProps{}).OnChange(func() {
-							a.store.Update(func(c *Config) {
-								for i := range c.CustomActions {
-									if c.CustomActions[i].ID == act.ID {
-										c.CustomActions[i].Enabled = enabled
+							ui.Icon(c, actIcon).Size(IconSize, IconSize).TextColor(t.Accent).Shrink(0)
+							ui.Column(c).Grow(1).Gap(4).Children(func() {
+								ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+									ui.Text(c, act.Name).Font(fontUI).FontSize(FontSection).FontWeight(400).TextColor(t.Text)
+									modelLabel := act.Model
+									if modelLabel == "" {
+										modelLabel = "默认模型"
 									}
+									ui.Box(c).Padding(2, Space2).Background(at.SurfaceSubtle).Children(func() {
+										ui.Text(c, modelLabel).Font(fontUI).FontSize(FontHelper).FontWeight(400).
+											TextColor(at.TextSec).SingleLine()
+									})
+								})
+								desc := "自定义指令"
+								switch act.ID {
+								case "default-sentence-analysis":
+									desc = "长难句语法树拆解：主干、从句微标、连词与谓语下划线标注"
+								case "default-improve-writing":
+									desc = "写作评改与润色：场景得体性、逐项修改建议与一键复制"
+								}
+								ui.Text(c, desc).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).Wrap()
+							})
+
+							btnCustom := SecondaryButton(c, t, "编辑").Height(HeightCompact)
+							if btnCustom.Clicked() {
+								a.editingActionID = act.ID
+								a.customizingAction = act
+								a.setActionSaveFeedback("")
+							}
+
+							enabled := act.Enabled
+							lobechoice.Switch(c, &enabled, lobechoice.SwitchProps{}).OnChange(func() {
+								a.store.Update(func(c *Config) {
+									for i := range c.CustomActions {
+										if c.CustomActions[i].ID == act.ID {
+											c.CustomActions[i].Enabled = enabled
+										}
+									}
+								})
+								if a.cfgWin != nil {
+									a.cfgWin.Update(func() {})
 								}
 							})
-							if a.cfgWin != nil {
-								a.cfgWin.Update(func() {})
-							}
 						})
 					})
 				})
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 			}
 		})
 	} else {
 		act := a.customizingAction
-		PageTitle(c, t, "定制化指令："+act.Name, "自由配置此指令调用的独立模型、系统提示词与输入模板。")
+		PageTitle(c, t, "自定义指令："+act.Name, "配置此指令调用的独立模型、系统提示词与输入模板。")
 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			btnBack := SecondaryButton(c, t, "← 返回指令列表").Height(HeightCompact)
@@ -111,89 +108,85 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 			}
 		})
 
-		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-			SurfaceCard(c, t).Children(func() {
-				ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-						ui.Text(c, "指令名称").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
-						ui.TextInput(c, &a.customizingAction.Name).FillWidth().Height(HeightControl).Radius(RadiusSM)
-					})
+		ui.Column(c).FillWidth().Gap(Space4).Children(func() {
+			ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+					ui.Text(c, "指令名称").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.TextInput(c, &a.customizingAction.Name).FillWidth().Height(HeightControl).Radius(RadiusSM)
+				})
 
-					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-						ui.Text(c, "调用模型").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
-						models := []string{"跟随全局 (默认)"}
-						for _, m := range a.getAIModels(a.store.Get()) {
-							if m != "" && m != "跟随全局 (默认)" {
-								models = append(models, m)
+				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+					ui.Text(c, "调用模型").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					models := []string{"跟随全局（默认）"}
+					for _, m := range a.getAIModels(a.store.Get()) {
+						if m != "" && m != "跟随全局（默认）" {
+							models = append(models, m)
+						}
+					}
+					curModel := a.customizingAction.Model
+					if curModel == "" {
+						curModel = "跟随全局（默认）"
+					} else {
+						found := false
+						for _, m := range models {
+							if m == curModel {
+								found = true
+								break
 							}
 						}
-						curModel := a.customizingAction.Model
-						if curModel == "" {
-							curModel = "跟随全局 (默认)"
+						if !found {
+							models = append(models, curModel)
+						}
+					}
+					ui.Select(c, &curModel, models).FillWidth().Height(HeightControl).Radius(RadiusSM).OnChange(func() {
+						if curModel == "跟随全局（默认）" {
+							a.customizingAction.Model = ""
 						} else {
-							found := false
-							for _, m := range models {
-								if m == curModel {
-									found = true
-									break
-								}
-							}
-							if !found {
-								models = append(models, curModel)
+							a.customizingAction.Model = curModel
+						}
+					})
+					HelperText(c, t, "从当前模型服务的可用列表中选择；也可在下方手动输入任意模型 ID。")
+				})
+
+				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+					ui.Text(c, "自定义模型 ID（可选）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.TextInput(c, &a.customizingAction.Model).FillWidth().Height(HeightControl).Radius(RadiusSM).Placeholder("留空则跟随全局默认模型")
+				})
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+			})
+
+			ui.Column(c).FillWidth().Padding(Space2, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "系统提示词（System Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Spacer(c).Grow(1)
+					ui.Text(c, "指导 AI 的角色设定、专业规则与输出规范约定").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
+				})
+				ui.TextArea(c, &a.customizingAction.SystemPrompt).Height(160).FillWidth()
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+			})
+
+			ui.Column(c).FillWidth().Padding(Space2, 0).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "用户提示词（User Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Spacer(c).Grow(1)
+					ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "插入变量：").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted)
+						for _, tok := range []string{"{{selection}}", "{{paragraphs}}", "{{targetLanguage}}"} {
+							ph := tok
+							if SecondaryButton(c, t, ph).Height(HeightIconSm).Padding(0, Space2).Radius(RadiusXS).Clicked() {
+								a.customizingAction.Prompt += ph
 							}
 						}
-						ui.Select(c, &curModel, models).FillWidth().Height(HeightControl).Radius(RadiusSM).OnChange(func() {
-							if curModel == "跟随全局 (默认)" {
-								a.customizingAction.Model = ""
-							} else {
-								a.customizingAction.Model = curModel
-							}
-						})
-						HelperText(c, t, "从当前模型服务的可用列表中选择；也可在下方手动输入任意模型 ID。")
-					})
-
-					ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-						ui.Text(c, "自定义模型 ID (可选)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
-						ui.TextInput(c, &a.customizingAction.Model).FillWidth().Height(HeightControl).Radius(RadiusSM).Placeholder("留空则跟随全局默认模型")
 					})
 				})
+				ui.TextArea(c, &a.customizingAction.Prompt).Height(90).FillWidth()
+				HelperText(c, t, "用户请求模板，支持 {{selection}}（选中文本）、{{paragraphs}}（周围段落）、{{targetLanguage}}（目标语言）占位符。")
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 			})
 
-			SurfaceCard(c, t).Children(func() {
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "系统提示词 (System Prompt)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
-						ui.Spacer(c).Grow(1)
-						ui.Text(c, "指导 AI 的角色设定、专业规则与输出规范约定").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
-					})
-					ui.TextArea(c, &a.customizingAction.SystemPrompt).Height(160).FillWidth()
-				})
-			})
-
-			SurfaceCard(c, t).Children(func() {
-				ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "用户提示词 (User Prompt)").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
-						ui.Spacer(c).Grow(1)
-						ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "快捷插入变量：").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
-							for _, tok := range []string{"{{selection}}", "{{paragraphs}}", "{{targetLanguage}}"} {
-								ph := tok
-								if SecondaryButton(c, t, ph).Height(HeightIconSm).Padding(0, Space2).Radius(RadiusXS).Clicked() {
-									a.customizingAction.Prompt += ph
-								}
-							}
-						})
-					})
-					ui.TextArea(c, &a.customizingAction.Prompt).Height(90).FillWidth()
-					HelperText(c, t, "用户请求模板，支持 {{selection}} (选中文本)、{{paragraphs}} (周围段落)、{{targetLanguage}} (目标语言) 占位符。")
-				})
-			})
-
-			ui.Box(c).FillWidth().Padding(Space2, Space3).Radius(RadiusTrack).
-				Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
+			ui.Box(c).FillWidth().Padding(Space2, Space3).Background(at.SurfaceSubtle).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-					ui.Text(c, "输出字段约定 (Schema)：").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "输出字段约定（Schema）：").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Text)
 					ui.Text(c, strings.Join(a.customizingAction.OutputSchema, " · ")).Font(fontMono).FontSize(FontHelper).TextColor(at.Accent).Grow(1).Wrap()
 				})
 			})
@@ -258,7 +251,7 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 		ui.Column(c).FillWidth().Padding(Space8, Space4).AlignItems(ui.Center).Gap(Space4).Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, "生词本还是空的").Font(fontUI).FontSize(18).FontWeight(600).TextColor(at.Text)
+				ui.Text(c, "生词本还是空的").Font(fontUI).FontSize(FontPageTitle).FontWeight(600).TextColor(at.Text)
 				ui.Text(c, "查词或划词时点「收进生词本」，词条会自动归档到这里并按间隔复习。").
 					Font(fontUI).FontSize(FontControl).FontWeight(400).LineHeight(1.6).TextColor(at.TextSec).Wrap()
 			})
@@ -287,9 +280,9 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			a.vocabCategoryIdx = 0
 		}
 		catNames := []string{
-			fmt.Sprintf("全部 (%d)", cAll),
-			fmt.Sprintf("生词 (%d)", cWords),
-			fmt.Sprintf("例句 (%d)", cSentences),
+			fmt.Sprintf("全部（%d）", cAll),
+			fmt.Sprintf("生词（%d）", cWords),
+			fmt.Sprintf("例句（%d）", cSentences),
 		}
 		SegmentedControlCompact(c, &a.vocabCategoryIdx, catNames...).
 			OnChange(func() { a.resetVocabularyViewState() })
@@ -418,9 +411,10 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 					btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部生词，无法恢复")
 					if btnYes.Clicked() {
 						if err := vocabStore.Clear(); err != nil {
-							a.setActionSavedMsg("清空失败: " + err.Error())
+							showSettingsNotice("清空生词本失败（数据已保留）："+err.Error(), true, 6*time.Second)
 						} else {
-							a.setActionSavedMsg("生词本已清空")
+							a.lastDeletedVocab = nil
+							showSettingsNotice("生词本已清空", false, 2*time.Second)
 						}
 						a.confirmClearVocab = false
 						a.settingsRefresh()
@@ -462,12 +456,13 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 
 	entries := vocabStore.Filter(catKey, a.vocabSearchQuery)
 	if len(entries) == 0 {
-		ui.Box(c).FillWidth().Padding(36, 20).Radius(RadiusTrack).Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
+		a.renderVocabUndoButton(c, t, vocabStore)
+		ui.Column(c).FillWidth().Padding(Space6, Space4).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				if a.vocabSearchQuery != "" {
-					ui.Icon(c, iconSearch).Size(24, 24)
-					ui.Text(c, fmt.Sprintf("未找到与「%s」相关的笔记", a.vocabSearchQuery)).FontSize(14).FontWeight(600).TextColor(at.Text)
-					ui.Text(c, "尝试缩短搜索词，或切换上方分类查看。").FontSize(12).TextColor(at.TextMuted)
+					ui.Icon(c, iconSearch).Size(24, 24).TextColor(at.TextMuted)
+					ui.Text(c, fmt.Sprintf("未找到与「%s」相关的笔记", a.vocabSearchQuery)).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text)
+					ui.Text(c, "尝试缩短搜索词，或切换上方分类查看。").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted)
 					btnClearSearch := SecondaryButton(c, t, "清除搜索关键词").Height(HeightCompact)
 					if btnClearSearch.Clicked() {
 						a.vocabSearchQuery = ""
@@ -485,8 +480,8 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						title = "暂无例句收藏"
 						desc = "划词翻译普通句子后点击【收藏】可保存在此；长难句拆解与写作润色已独立至左侧「句法笔记」。"
 					}
-					ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(at.Text)
-					ui.Text(c, desc).FontSize(12).TextColor(at.TextMuted).Wrap()
+					ui.Text(c, title).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text)
+					ui.Text(c, desc).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).Wrap()
 					hints := formatShortcutHints(
 						shortcutHint{"划词翻译", cfg.HotkeySelection},
 						shortcutHint{"输入翻译", cfg.HotkeyInput},
@@ -517,8 +512,8 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						font = fontHeadword
 						size = 18
 					}
-					ui.Text(c, entry.Term).Font(font).FontSize(size).FontWeight(700).TextColor(at.Text).Wrap()
-					if renderIconButton(c, iconSpeak, "朗读", 22, 13, false).Clicked() {
+					ui.Text(c, entry.Term).Font(font).FontSize(size).FontWeight(400).TextColor(at.Text).Wrap()
+					if IconButton(c, t, iconSpeak, "朗读").Height(HeightCompact).Width(HeightCompact).Clicked() {
 						PlaySpeechLang(entry.Term, "", false)
 					}
 					if !expanded {
@@ -569,10 +564,12 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 						if btnConfirm.Clicked() {
 							entryCopy := entry
 							if vocabStore.Delete(entry.ID) {
-								a.lastDeletedVocab = &entryCopy
 								if err := vocabStore.LastSaveError(); err != nil {
+									vocabStore.Add(entryCopy)
+									a.lastDeletedVocab = nil
 									a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
 								} else {
+									a.lastDeletedVocab = &entryCopy
 									a.setActionSavedMsg("已删除「" + entry.Term + "」")
 								}
 							}
@@ -600,7 +597,7 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 				renderVocabWordCard(c, t, entry)
 			} else {
 				if entry.Definition != "" {
-					ui.Text(c, entry.Definition).Font(fontUI).FontSize(14).FontWeight(400).
+					ui.Text(c, entry.Definition).Font(fontUI).FontSize(FontBody).FontWeight(400).
 						LineHeight(1.65).TextColor(at.Text).Wrap()
 				}
 
@@ -630,7 +627,17 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			ui.Box(c).FillWidth().Height(1).Padding(Space2, 0, 0, 0).Background(at.BorderHairline)
 		})
 	})
+	_, winH := c.Size()
+	listHeight := winH - 340
+	if listHeight < 180 {
+		listHeight = 180
+	}
 	list.FillWidth()
+	if winH >= 500 {
+		list.Grow(1).MinHeight(listHeight)
+	} else {
+		list.Height(listHeight)
+	}
 	renderVocabPathFooter(c, t, vocabStore.Path())
 }
 
@@ -638,14 +645,16 @@ func (a *app) renderVocabUndoButton(c *ui.Context, t *ui.Theme, vocabStore *Voca
 	if a.lastDeletedVocab == nil {
 		return
 	}
-	btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedVocab.Term, 10)+"」").
-		Height(HeightCompact).Tooltip("恢复刚刚删除的生词条目")
+	term := a.lastDeletedVocab.Term
+	label := "撤销删除「" + truncateFor(term, 10) + "」"
+	btnUndo := SecondaryButton(c, t, label).
+		Height(HeightCompact).Label("撤销删除「" + truncateFor(term, 10) + "」").Tooltip("恢复刚刚删除的生词条目")
 	if btnUndo.Clicked() {
 		vocabStore.Add(*a.lastDeletedVocab)
 		if err := vocabStore.LastSaveError(); err != nil {
 			a.setActionSavedMsg("恢复失败: " + err.Error())
 		} else {
-			a.setActionSavedMsg("已恢复「" + a.lastDeletedVocab.Term + "」✓")
+			showSettingsNotice("已恢复「"+term+"」", false, 2*time.Second)
 			a.lastDeletedVocab = nil
 		}
 		a.settingsRefresh()
@@ -662,7 +671,7 @@ func (a *app) startVocabImport(vocabStore *VocabularyStore) {
 		defer endVocabJob()
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Title:   "导入生词文件",
-			Filters: []mygo.FileFilter{{Name: "生词文件 (*.json, *.csv, *.txt)", Extensions: []string{"json", "csv", "txt"}}},
+			Filters: []mygo.FileFilter{{Name: "生词文件（*.json, *.csv, *.txt）", Extensions: []string{"json", "csv", "txt"}}},
 		})
 		if err == nil && len(paths) > 0 {
 			setVocabJobLabel("正在导入生词…")

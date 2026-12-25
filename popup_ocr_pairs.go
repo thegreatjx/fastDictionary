@@ -32,19 +32,22 @@ func splitOcrParagraphs(s string) []string {
 func (a *app) renderOcrParagraphPairs(c *ui.Context, t *ui.Theme, s snapshot) {
 	src := splitOcrParagraphs(s.source)
 	dst := splitOcrParagraphs(s.target)
+	at := appTheme(t)
+	winW, _ := c.Size()
+	sideBySide := useSideBySideInPopup(popupContentWidth(winW))
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Icon(c, iconTranslate).Size(12, 12).TextColor(t.TextMuted)
-		ui.Text(c, "段落对照").FontSize(11).TextColor(t.TextMuted)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+		ui.Icon(c, iconTranslate).Size(12, 12).TextColor(at.TextSec)
+		ui.Text(c, "段落对照").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
 		ui.Spacer(c).Grow(1)
 		toCopyAll := s.target
 		if toCopyAll == "" {
 			toCopyAll = s.source
 		}
-		if renderIconButton(c, iconCopy, "复制全文", 22, 12, false).Clicked() {
+		if renderIconButton(c, iconCopy, "复制全文", HeightIconMd, 14, false).Clicked() {
 			a.copyToClipboard(toCopyAll)
 		}
-		if ui.Button(c, "合并显示").Height(24).Padding(1, 6).FontSize(10).Clicked() {
+		if GhostButton(c, t, "合并显示").Height(HeightCompact).Clicked() {
 			a.mu.Lock()
 			a.ocrCompare = false
 			a.mu.Unlock()
@@ -53,7 +56,7 @@ func (a *app) renderOcrParagraphPairs(c *ui.Context, t *ui.Theme, s snapshot) {
 	})
 
 	if len(src) == 0 && len(dst) == 0 {
-		ui.Text(c, "暂无段落内容").FontSize(13).TextColor(t.TextMuted)
+		ui.Text(c, "暂无段落内容").FontSize(FontControl).FontWeight(400).TextColor(at.TextSec)
 		return
 	}
 
@@ -64,67 +67,83 @@ func (a *app) renderOcrParagraphPairs(c *ui.Context, t *ui.Theme, s snapshot) {
 
 	if len(src) != len(dst) && len(src) > 0 && len(dst) > 0 {
 		ui.Text(c, fmt.Sprintf("识别到 %d 段原文、%d 段译文（部分段落已自适应对齐对照）", len(src), len(dst))).
-			FontSize(10).TextColor(t.TextMuted).Wrap()
+			FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap()
 	}
 
-	at := appTheme(t)
 	limit := maxPairs
 	if !s.ocrExpanded && limit > 8 {
 		limit = 8
 	}
-	ui.Box(c).FillWidth().Radius(RadiusTrack).
-		Background(at.Surface).Border(1, at.BorderSubtle).Clip().Children(func() {
-		ui.Column(c).FillWidth().Children(func() {
-			for i := 0; i < limit; i++ {
-				if i > 0 {
-					ui.Box(c).FillWidth().Height(1).Background(at.BorderSubtle)
-				}
-				srcText := ""
-				if i < len(src) {
-					srcText = src[i]
-				}
-				dstText := ""
-				if i < len(dst) {
-					dstText = dst[i]
-				}
-				idx := i
+	ui.Column(c).FillWidth().Children(func() {
+		for i := 0; i < limit; i++ {
+			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+			srcText := ""
+			if i < len(src) {
+				srcText = src[i]
+			}
+			dstText := ""
+			if i < len(dst) {
+				dstText = dst[i]
+			}
+			idx := i
+			toCopy := dstText
+			if toCopy == "" {
+				toCopy = srcText
+			}
+			if sideBySide {
 				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Children(func() {
-					ui.Box(c).Grow(1).Padding(8, 10).Children(func() {
-						ui.Column(c).FillWidth().Gap(3).Children(func() {
-							ui.Text(c, fmt.Sprintf("§ %d", idx+1)).Font(fontMono).FontSize(10).FontWeight(700).TextColor(at.Accent)
+					ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
+						ui.Column(c).FillWidth().Gap(Space1).Children(func() {
+							ui.Text(c, fmt.Sprintf("第 %d 段", idx+1)).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent)
 							if srcText != "" {
-								ui.Text(c, srcText).FontSize(12).TextColor(at.TextSec).Wrap().LineHeight(1.5)
+								ui.Text(c, srcText).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap().LineHeight(1.5)
 							}
 						})
 					})
-					ui.Box(c).Width(1).Background(at.BorderSubtle)
-					ui.Box(c).Grow(1).Padding(8, 10).Children(func() {
-						ui.Column(c).FillWidth().Gap(3).Children(func() {
+					ui.Box(c).Width(1).Background(at.BorderHairline)
+					ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
+						ui.Column(c).FillWidth().Gap(Space1).Children(func() {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 								ui.Spacer(c).Grow(1)
-								toCopy := dstText
-								if toCopy == "" {
-									toCopy = srcText
-								}
-								if renderIconButton(c, iconCopy, "复制本段译文", 20, 11, false).Clicked() {
+								if renderIconButton(c, iconCopy, "复制本段译文", HeightIconMd, 14, false).Clicked() {
 									a.copyToClipboard(toCopy)
 								}
 							})
 							if dstText != "" {
-								ui.Text(c, dstText).FontSize(13.5).FontWeight(500).TextColor(at.Text).Wrap().LineHeight(1.55)
+								ui.Text(c, dstText).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.6)
 							}
 						})
 					})
 				})
+			} else {
+				ui.Column(c).FillWidth().Gap(Space2).Padding(Space3, 0).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(at.SurfaceSubtle).Children(func() {
+						ui.Box(c).Width(inkRuleWidth).Background(at.BorderCtrl)
+						ui.Column(c).Grow(1).Padding(Space2, Space3).Gap(Space1).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+								ui.Text(c, fmt.Sprintf("第 %d 段", idx+1)).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).Grow(1)
+								if renderIconButton(c, iconCopy, "复制本段译文", HeightIconMd, 14, false).Clicked() {
+									a.copyToClipboard(toCopy)
+								}
+							})
+							if srcText != "" {
+								ui.Text(c, srcText).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap().LineHeight(1.5)
+							}
+						})
+					})
+					if dstText != "" {
+						ui.Text(c, dstText).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.6).Selectable()
+					}
+				})
 			}
-		})
+		}
 	})
 	if maxPairs > 8 {
 		label := fmt.Sprintf("展开全文（共 %d 段）", maxPairs)
 		if s.ocrExpanded {
 			label = "收起段落"
 		}
-		if ui.Button(c, label).Height(26).FontSize(11).Clicked() {
+		if SecondaryButton(c, t, label).Height(HeightControl).Clicked() {
 			a.mu.Lock()
 			a.ocrExpanded = !a.ocrExpanded
 			a.mu.Unlock()

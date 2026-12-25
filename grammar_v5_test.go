@@ -73,6 +73,7 @@ func TestGrammarV5ClauseLessNewsSentenceAndTreeView(t *testing.T) {
 	a.mode = modeGrammar
 	a.source = src
 	a.grammarResult = res
+	a.grammarLayer = grammarLayerFull
 
 	ttInline := ui.NewTester(a.popupView, 520, 760)
 	ttInline.Frame()
@@ -127,6 +128,7 @@ func TestGrammarParenthesisSpacingAndOwnParens(t *testing.T) {
 		},
 		Translation: "Google AI Pro 获得 Gemini 4。",
 	}
+	a.grammarLayer = grammarLayerFull
 
 	tt := ui.NewTester(a.popupView, 520, 680)
 	tt.Frame()

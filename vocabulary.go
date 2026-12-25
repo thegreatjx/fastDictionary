@@ -246,10 +246,19 @@ func (s *VocabularyStore) ensureTermIndexLocked() {
 	s.byTermLen = n
 }
 
-func (s *VocabularyStore) Add(e VocabularyEntry) bool {
-	if (e.Phonetic == "" || e.Difficulty == "") && isWord(e.Term) {
-		EnrichVocabularyEntry(&e)
+func normalizeVocabPhonetic(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
 	}
+	p = strings.TrimSpace(strings.Trim(p, "/"))
+	if p == "" {
+		return ""
+	}
+	return "/" + p + "/"
+}
+
+func (s *VocabularyStore) Add(e VocabularyEntry) bool {
 	_, _, _ = s.addEntry(e)
 	return true
 }
@@ -260,6 +269,7 @@ func (s *VocabularyStore) AddLocal(e VocabularyEntry) (id string, created bool, 
 
 func (s *VocabularyStore) addEntry(e VocabularyEntry) (id string, created bool, prev VocabularyEntry) {
 	e.Term = strings.TrimSpace(e.Term)
+	e.Phonetic = normalizeVocabPhonetic(e.Phonetic)
 	s.mu.Lock()
 	if e.ID == "" {
 		e.ID = nextVocabID()
@@ -470,12 +480,26 @@ func (s *VocabularyStore) RemoveIDs(ids []string) int {
 
 func (s *VocabularyStore) Clear() error {
 	s.mu.Lock()
+	prevEntries := s.entries
+	prevByTerm := s.byTerm
+	prevByTermLen := s.byTermLen
 	s.entries = []VocabularyEntry{}
 	s.byTerm = nil
 	s.byTermLen = 0
-	s.version.Add(1)
+	clearedVer := s.version.Add(1)
 	s.mu.Unlock()
-	return s.saveOrLog()
+	if err := s.saveOrLog(); err != nil {
+		s.mu.Lock()
+		if s.version.Load() == clearedVer {
+			s.entries = prevEntries
+			s.byTerm = prevByTerm
+			s.byTermLen = prevByTermLen
+			s.version.Add(1)
+		}
+		s.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (s *VocabularyStore) Path() string {
@@ -1148,22 +1172,25 @@ func (s *VocabularyStore) LastSaveError() error {
 }
 
 func EnrichVocabularyEntry(e *VocabularyEntry) {
-	if strings.TrimSpace(e.Term) == "" {
+	if e == nil {
 		return
 	}
 	term := strings.TrimSpace(e.Term)
-	if !isWord(term) {
+	if term == "" || !isWord(term) {
 		return
 	}
+	e.Phonetic = normalizeVocabPhonetic(e.Phonetic)
 
-	if e.Phonetic == "" || e.Definition == "" || e.PartOfSpeech == "" {
+	if e.Phonetic == "" || e.Definition == "" || e.PartOfSpeech == "" || e.Context == "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if yd, err := LookupYoudao(ctx, term); err == nil && yd != nil {
+		yd, err := LookupYoudao(ctx, term)
+		cancel()
+		if err == nil && yd != nil {
 			if e.Phonetic == "" {
 				if yd.UKPhone != "" {
-					e.Phonetic = "/" + yd.UKPhone + "/"
+					e.Phonetic = normalizeVocabPhonetic(yd.UKPhone)
 				} else if yd.USPhone != "" {
-					e.Phonetic = "/" + yd.USPhone + "/"
+					e.Phonetic = normalizeVocabPhonetic(yd.USPhone)
 				}
 			}
 			if len(yd.Explains) > 0 {
@@ -1177,92 +1204,15 @@ func EnrichVocabularyEntry(e *VocabularyEntry) {
 					e.Definition = strings.Join(yd.Explains, "；")
 				}
 			}
+			if e.Context == "" {
+				for _, ex := range yd.Examples {
+					if strings.TrimSpace(ex.En) != "" {
+						e.Context = strings.TrimSpace(ex.En)
+						e.ContextTranslation = strings.TrimSpace(ex.Zh)
+						break
+					}
+				}
+			}
 		}
-		cancel()
-	}
-
-	if e.Difficulty == "" && !strings.Contains(term, " ") {
-		e.Difficulty = estimateCEFR(term)
-	}
-
-	if e.Context == "" && !strings.Contains(term, " ") {
-		e.Context, e.ContextTranslation = generateSampleSentence(term, e.PartOfSpeech, e.Definition)
-	}
-
-	if e.MemoryTips == "" && !strings.Contains(term, " ") {
-		e.MemoryTips = generateMemoryTip(term, e.PartOfSpeech, e.Definition)
-	}
-}
-
-func estimateCEFR(word string) string {
-	w := strings.ToLower(word)
-	switch w {
-	case "blossom", "ambitious", "legendary", "ephemeral", "cherish", "candidate", "significant", "perspective":
-		return "B2"
-	case "apple", "book", "water", "time", "dog", "cat", "happy", "house", "friend":
-		return "A1"
-	case "beautiful", "decide", "famous", "problem", "difficult", "journey", "simple":
-		return "A2"
-	case "experience", "traditional", "situation", "relationship", "opportunity":
-		return "B1"
-	case "comprehensive", "contemporary", "sophisticated", "inevitable", "phenomenon", "fundamental":
-		return "C1"
-	case "ubiquitous", "serendipity", "plethora", "juxtaposition", "epiphany", "quintessential":
-		return "C2"
-	}
-
-	l := len(w)
-	if l <= 4 {
-		return "A1"
-	} else if l <= 6 {
-		return "A2"
-	} else if l <= 8 {
-		return "B1"
-	} else if l <= 10 {
-		return "B2"
-	} else if l <= 12 {
-		return "C1"
-	}
-	return "C2"
-}
-
-func generateSampleSentence(word, pos, def string) (string, string) {
-	w := strings.ToLower(word)
-	switch w {
-	case "ambitious":
-		return "He is an ambitious young executive who wants to build a great company.", "他是一位雄心勃勃的年轻主管，想建立一家伟大的公司。"
-	case "legendary":
-		return "The musician achieved legendary status during his own lifetime.", "这位音乐家在生前就已获得了传奇般的地位。"
-	case "blossom":
-		return "The ephemeral beauty of cherry blossoms reminds us to cherish each moment.", "樱花短暂的美丽提醒我们珍惜每一刻。"
-	default:
-		return fmt.Sprintf("Understanding the word '%s' in authentic contexts helps deepen your language grasp.", word),
-			fmt.Sprintf("在真实语境中理解「%s」有助于深化语言掌握。", word)
-	}
-}
-
-func generateMemoryTip(word, pos, def string) string {
-	w := strings.ToLower(word)
-	switch {
-	case strings.HasPrefix(w, "ambi"):
-		return "词源：ambi-（周围、环顾）+ it（走）+ -ious（形容词）→ 四处奔走谋求发展 → 雄心勃勃的"
-	case strings.HasPrefix(w, "leg") && strings.HasSuffix(w, "ary"):
-		return "词源：legend（传奇、传说）+ -ary（形容词后缀）→ 传说的，名声显赫的"
-	case strings.HasPrefix(w, "bl"):
-		return "词源：与 bloom（花朵、开花）同源，bl- 开头的词多与花、膨胀或植物生长有关"
-	case strings.HasPrefix(w, "trans"):
-		return "词根词缀：trans-（跨越、转移），如 transport（运输）、transform（转变）"
-	case strings.HasPrefix(w, "sub"):
-		return "词根词缀：sub-（在...下方、次级），如 submarine（潜艇）、submit（屈服）"
-	case strings.HasPrefix(w, "con") || strings.HasPrefix(w, "com"):
-		return "词根词缀：con-/com-（共同、加强语气），如 connect（连接）、combine（结合）"
-	case strings.HasPrefix(w, "re"):
-		return "词根词缀：re-（回、向后、重新），如 review（复习）、reflect（反思）"
-	case strings.HasSuffix(w, "tion") || strings.HasSuffix(w, "sion"):
-		return "构词提示：-tion/-sion 抽象名词后缀，常表示行为、状态或结果"
-	case strings.HasSuffix(w, "able") || strings.HasSuffix(w, "ible"):
-		return "构词提示：-able/-ible 形容词后缀，表示“能够...的、值得...的”"
-	default:
-		return "记忆技巧：建议结合例句语境朗读识记，并在写作中主动尝试运用搭配。"
 	}
 }

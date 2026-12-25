@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -119,9 +122,17 @@ func (a *app) refreshThemeWindows() {
 }
 
 type settingsNavEntry struct {
-	id    string
-	label string
-	icon  *ui.SVG
+	id         string
+	label      string
+	icon       *ui.SVG
+	activeIcon *ui.SVG
+}
+
+func (e settingsNavEntry) iconFor(active bool) *ui.SVG {
+	if active && e.activeIcon != nil {
+		return e.activeIcon
+	}
+	return e.icon
 }
 
 type settingsNavGroup struct {
@@ -130,52 +141,52 @@ type settingsNavGroup struct {
 }
 
 var workbenchToolNavItems = []settingsNavEntry{
-	{"split_translate", "翻译", iconTranslate},
-	{"home", "查词", iconSearch},
-	{"vocabulary", "生词", iconBookmark},
-	{"split_grammar", "句法", iconGrammar},
-	{"split_writing", "写作", iconPolish},
+	{"split_translate", "翻译", iconTranslate, iconTranslateFill},
+	{"home", "查词", iconSearch, iconSearchFill},
+	{"vocabulary", "生词", iconBookmark, iconBookmarkFill},
+	{"split_grammar", "句法", iconGrammar, iconGrammarFill},
+	{"split_writing", "写作", iconPolish, iconPolishFill},
 }
 
 var workbenchLibraryNavItems = []settingsNavEntry{
-	{"notebook", "笔记", iconLayout},
+	{"notebook", "笔记", iconNotebook, iconNotebookFill},
 }
 
 var settingsNavGroups = []settingsNavGroup{
 	{
 		title: "常规",
 		items: []settingsNavEntry{
-			{"general", "通用", iconGear},
-			{"hotkey", "快捷键", iconKeyboard},
-			{"selection", "划词", iconSearch},
+			{"general", "通用", iconGear, iconGearFill},
+			{"hotkey", "快捷键", iconKeyboard, nil},
+			{"selection", "划词", iconSearch, iconSearchFill},
 		},
 	},
 	{
-		title: "翻译与 AI",
+		title: "翻译与词典",
 		items: []settingsNavEntry{
-			{"translate", "翻译", iconSwap},
-			{"dict", "词典", iconDict},
-			{"ai", "AI 精翻", iconPolish},
-			{"actions", "AI 指令", iconSparkles},
+			{"translate", "翻译", iconSwap, nil},
+			{"dict", "词典", iconDict, iconDictFill},
+			{"ai", "AI 服务", iconPolish, iconPolishFill},
+			{"actions", "自定义指令", iconSparkles, nil},
 		},
 	},
 	{
 		title: "其他",
 		items: []settingsNavEntry{
-			{"about", "关于", iconInfo},
+			{"about", "关于", iconInfo, nil},
 		},
 	},
 }
 
 var settingsSubTabs = []settingsNavEntry{
-	{"general", "通用", iconGear},
-	{"hotkey", "快捷键", iconKeyboard},
-	{"selection", "划词", iconSearch},
-	{"translate", "翻译", iconSwap},
-	{"dict", "词典", iconDict},
-	{"ai", "AI 精翻", iconPolish},
-	{"actions", "AI 指令", iconSparkles},
-	{"about", "关于", iconInfo},
+	{"general", "通用", iconGear, iconGearFill},
+	{"hotkey", "快捷键", iconKeyboard, nil},
+	{"selection", "划词", iconSearch, iconSearchFill},
+	{"translate", "翻译", iconSwap, nil},
+	{"dict", "词典", iconDict, iconDictFill},
+	{"ai", "AI 服务", iconPolish, iconPolishFill},
+	{"actions", "自定义指令", iconSparkles, nil},
+	{"about", "关于", iconInfo, nil},
 }
 
 func isSettingsSubPage(page string) bool {
@@ -195,7 +206,7 @@ func navFullTitle(id, fallback string) string {
 		return "查词"
 	case "vocabulary":
 		if n := GetVocabularyStore().Count(); n > 0 {
-			return fmt.Sprintf("生词本 (%d)", n)
+			return fmt.Sprintf("生词本（%d）", n)
 		}
 		return "生词本"
 	case "split_grammar":
@@ -204,11 +215,11 @@ func navFullTitle(id, fallback string) string {
 		return "写作润色"
 	case "notebook":
 		if n := GetNotebookStore().Count(); n > 0 {
-			return fmt.Sprintf("句法笔记 (%d)", n)
+			return fmt.Sprintf("句法笔记（%d）", n)
 		}
 		return "句法笔记"
 	case "general":
-		return "设置"
+		return "通用"
 	default:
 		return fallback
 	}
@@ -248,7 +259,7 @@ func (a *app) railNavItem(c *ui.Context, at AppTheme, item settingsNavEntry, for
 					ui.Box(c).Width(3).Height(20).Background(ui.Transparent).Shrink(0)
 				}
 				ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(3).Padding(0, 3, 0, 0).Children(func() {
-					ui.Icon(c, item.icon).Size(17, 17).TextColor(fg)
+					ui.Icon(c, item.iconFor(active)).Size(17, 17).TextColor(fg)
 					ui.Text(c, item.label).Font(fontUI).FontSize(FontMicro).FontWeight(weight).TextColor(fg).SingleLine()
 				})
 			})
@@ -294,14 +305,14 @@ func (a *app) renderSidebarRail(c *ui.Context, at AppTheme, cfg Config) {
 			for _, item := range workbenchLibraryNavItems {
 				a.railNavItem(c, at, item)
 			}
-			a.railNavItem(c, at, settingsNavEntry{"general", "设置", iconGear}, isSettingsSubPage(a.page))
+			a.railNavItem(c, at, settingsNavEntry{"general", "设置", iconGear, iconGearFill}, isSettingsSubPage(a.page))
 		})
 	})
 	ui.Box(c).Width(1).FillHeight().Background(at.BorderHairline).Shrink(0)
 }
 
 func (a *app) renderSettingsDirectory(c *ui.Context, at AppTheme) {
-	ui.Column(c).Width(164).FillHeight().Background(at.ListPane).
+	ui.Column(c).Width(212).FillHeight().Background(at.ListPane).
 		Padding(Space4, Space3, Space4, Space3).Gap(Space4).Shrink(0).Children(func() {
 		for _, grp := range settingsNavGroups {
 			ui.Column(c).FillWidth().Gap(2).Children(func() {
@@ -309,7 +320,7 @@ func (a *app) renderSettingsDirectory(c *ui.Context, at AppTheme) {
 					TextColor(at.TextMuted).Padding(0, Space2, Space1, Space2).SingleLine()
 				for _, tab := range grp.items {
 					active := a.page == tab.id
-					btn := ui.ButtonBase(c).Key("subtab-"+tab.id).FillWidth().Height(32).
+					btn := ui.ButtonBase(c).Key("subtab-"+tab.id).FillWidth().Height(34).
 						Radius(RadiusSM).Padding(0, Space2).Label(tab.label).Role(ui.RoleTreeItem).Focusable()
 					fg := at.TextSec
 					weight := 400
@@ -328,7 +339,7 @@ func (a *app) renderSettingsDirectory(c *ui.Context, at AppTheme) {
 					}
 					btn.Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-							ui.Icon(c, tab.icon).Size(15, 15).TextColor(fg).Shrink(0)
+							ui.Icon(c, tab.iconFor(active)).Size(15, 15).TextColor(fg).Shrink(0)
 							ui.Text(c, tab.label).Font(fontUI).FontSize(FontControl).
 								FontWeight(weight).TextColor(fg).SingleLine()
 						})
@@ -402,82 +413,33 @@ func (a *app) settingsView(c *ui.Context) {
 		a.settingsRefresh()
 	}
 
-	ui.Row(c).FillWidth().FillHeight().Background(at.Canvas).Children(func() {
-		a.renderSidebarRail(c, at, cfg)
+	ui.Column(c).FillWidth().FillHeight().Background(at.Canvas).Children(func() {
+		a.renderSettingsNoticeBar(c, t, at)
+		ui.Row(c).FillWidth().Grow(1).Background(at.Canvas).Children(func() {
+			a.renderSidebarRail(c, at, cfg)
 
-		ui.Column(c).Grow(1).FillHeight().Background(at.Canvas).Clip().Children(func() {
-			// Top 34px stays reserved for the native hidden-titlebar caption buttons on the right.
-			ui.Row(c).FillWidth().Height(34).Padding(0, 148, 0, Space4).AlignItems(ui.Center).
-				Gap(Space2).DragWindow().Shrink(0).Children(func() {
-				ui.Text(c, a.currentWindowSubtitle()).Font(fontUI).FontSize(FontMicro).FontWeight(400).
-					TextColor(at.TextMuted).SingleLine()
-			})
+			ui.Column(c).Grow(1).FillHeight().Background(at.Canvas).Clip().Children(func() {
+				// Top 34px stays reserved for the native hidden-titlebar caption buttons on the right.
+				ui.Row(c).FillWidth().Height(34).Padding(0, 148, 0, Space4).AlignItems(ui.Center).
+					Gap(Space2).DragWindow().Shrink(0).Children(func() {
+					ui.Text(c, a.currentWindowSubtitle()).Font(fontUI).FontSize(FontMicro).FontWeight(400).
+						TextColor(at.TextMuted).SingleLine()
+				})
 
-			ui.Box(c).FillWidth().Grow(1).Padding(0, Space3, Space3, Space3).Clip().Children(func() {
-				switch a.page {
-				case "home":
-					a.renderDictSplitView(c, t, cfg)
-				case "split_translate":
-					a.renderTranslateSplitView(c, t, cfg)
-				case "split_grammar":
-					a.renderStudioVerticalView(c, t, cfg, "grammar")
-				case "split_writing":
-					a.renderStudioVerticalView(c, t, cfg, "writing")
-				default:
-					inSettings := isSettingsSubPage(a.page)
-					PaperPane(c, t).FillWidth().FillHeight().Children(func() {
-						ui.Row(c).FillWidth().FillHeight().Children(func() {
-							if inSettings {
-								a.renderSettingsDirectory(c, at)
-							}
-							ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillHeight().
-								Background(at.Surface).
-								Padding(Space6, Space6, Space8, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
-								ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space6).Children(func() {
-									if saveErr := a.store.LastSaveError(); saveErr != nil {
-										SurfaceCard(c, t).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-											ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-												ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(t.Danger)
-												HelperText(c, t, "设置未保存：磁盘写入失败。"+saveErr.Error()).
-													TextColor(t.Danger).Grow(1)
-												if SecondaryButton(c, t, "重试").Clicked() {
-													a.retryConfigSave()
-												}
-												if SecondaryButton(c, t, "查看日志").Clicked() {
-													a.copyToClipboard(settingsLogPath())
-													a.setActionSavedMsg("日志路径已复制到剪贴板")
-													a.settingsRefresh()
-												}
-											})
-										})
-									}
-									switch a.page {
-									case "general":
-										a.pageGeneral(c, t, cfg)
-									case "selection":
-										a.pageSelection(c, t, cfg)
-									case "actions":
-										a.pageCustomActions(c, t, cfg)
-									case "vocabulary":
-										a.pageVocabulary(c, t, cfg)
-									case "notebook":
-										a.pageNotebook(c, t, cfg)
-									case "translate":
-										a.pageTranslate(c, t, cfg)
-									case "dict":
-										a.pageDict(c, t, cfg)
-									case "ai":
-										a.pageAI(c, t, cfg)
-									case "hotkey":
-										a.pageHotkey(c, t, cfg)
-									default:
-										a.pageAbout(c, t, cfg)
-									}
-								})
-							})
-						})
-					})
-				}
+				ui.Box(c).FillWidth().Grow(1).Padding(0, Space3, Space3, Space3).Clip().Children(func() {
+					switch a.page {
+					case "home":
+						a.renderDictSplitView(c, t, cfg)
+					case "split_translate":
+						a.renderTranslateSplitView(c, t, cfg)
+					case "split_grammar":
+						a.renderStudioVerticalView(c, t, cfg, "grammar")
+					case "split_writing":
+						a.renderStudioVerticalView(c, t, cfg, "writing")
+					default:
+						a.renderSettingsPageBody(c, t, at, cfg)
+					}
+				})
 			})
 		})
 	})
@@ -492,11 +454,150 @@ func (a *app) settingsView(c *ui.Context) {
 	}
 	a.mu.Unlock()
 	if feedback != "" {
-		c.Toast(feedback)
+		isErr := isSettingsErrorText(feedback)
+		ttl := 2 * time.Second
+		if isErr {
+			ttl = 5 * time.Second
+		}
+		showSettingsNotice(feedback, isErr, ttl)
 	}
 	if savedMsg != "" {
-		c.Toast(savedMsg)
+		isErr := isSettingsErrorText(savedMsg)
+		ttl := 2 * time.Second
+		if isErr {
+			ttl = 5 * time.Second
+		}
+		showSettingsNotice(savedMsg, isErr, ttl)
 	}
+}
+
+type settingsNoticeState struct {
+	mu    sync.Mutex
+	msg   string
+	isErr bool
+	until time.Time
+}
+
+var settingsNotice settingsNoticeState
+
+func isSettingsErrorText(msg string) bool {
+	for _, kw := range []string{"失败", "错误", "冲突", "未保存", "异常"} {
+		if strings.Contains(msg, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func showSettingsNotice(msg string, isErr bool, ttl time.Duration) {
+	if strings.TrimSpace(msg) == "" {
+		return
+	}
+	settingsNotice.mu.Lock()
+	settingsNotice.msg = msg
+	settingsNotice.isErr = isErr
+	settingsNotice.until = time.Now().Add(ttl)
+	settingsNotice.mu.Unlock()
+}
+
+func (a *app) renderSettingsNoticeBar(c *ui.Context, t *ui.Theme, at AppTheme) {
+	settingsNotice.mu.Lock()
+	msg, isErr := settingsNotice.msg, settingsNotice.isErr
+	rem := time.Until(settingsNotice.until)
+	if msg != "" && rem <= 0 {
+		settingsNotice.msg = ""
+		msg = ""
+	}
+	settingsNotice.mu.Unlock()
+	if msg == "" {
+		return
+	}
+	if rem > 0 {
+		c.After(rem + 20*time.Millisecond)
+	}
+	ink, ic := at.Success, iconCheck
+	bg := at.Surface
+	if isErr {
+		bg, ink, ic = at.Surface, at.Danger, iconInfo
+	}
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(Space2, Space4).
+		Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(at.BorderHairline).Shrink(0).Children(func() {
+		ui.Icon(c, ic).Size(IconSize, IconSize).TextColor(ink).Shrink(0)
+		ui.Text(c, msg).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Text).Wrap().Grow(1)
+		if GhostButton(c, t, "关闭").Height(HeightCompact).Clicked() {
+			settingsNotice.mu.Lock()
+			settingsNotice.msg = ""
+			settingsNotice.mu.Unlock()
+			a.settingsRefresh()
+		}
+	})
+}
+
+func (a *app) renderSettingsPageBody(c *ui.Context, t *ui.Theme, at AppTheme, cfg Config) {
+	renderPage := func() {
+		switch a.page {
+		case "general":
+			a.pageGeneral(c, t, cfg)
+		case "selection":
+			a.pageSelection(c, t, cfg)
+		case "actions":
+			a.pageCustomActions(c, t, cfg)
+		case "vocabulary":
+			a.pageVocabulary(c, t, cfg)
+		case "notebook":
+			a.pageNotebook(c, t, cfg)
+		case "translate":
+			a.pageTranslate(c, t, cfg)
+		case "dict":
+			a.pageDict(c, t, cfg)
+		case "ai":
+			a.pageAI(c, t, cfg)
+		case "hotkey":
+			a.pageHotkey(c, t, cfg)
+		default:
+			a.pageAbout(c, t, cfg)
+		}
+	}
+	ui.Row(c).FillWidth().FillHeight().Children(func() {
+		if isSettingsSubPage(a.page) {
+			a.renderSettingsDirectory(c, at)
+		}
+		ui.Column(c).Grow(1).FillHeight().Background(at.Surface).Children(func() {
+			if saveErr := a.store.LastSaveError(); saveErr != nil {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Wrap().
+					Padding(Space2, Space4).Background(at.DangerHoverBg).Children(func() {
+					ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+					ui.Icon(c, iconInfo).Size(IconSize, IconSize).TextColor(at.Danger)
+					ui.Text(c, "设置未保存："+saveErr.Error()).Font(fontUI).FontSize(FontHelper).
+						FontWeight(400).TextColor(at.Danger).Wrap().Grow(1)
+					if SecondaryButton(c, t, "重试").Height(HeightCompact).Clicked() {
+						a.retryConfigSave()
+					}
+					if SecondaryButton(c, t, "打开日志目录").Height(HeightCompact).Clicked() {
+						if err := openSettingsLogDir(); err != nil {
+							showSettingsNotice("打开日志目录失败："+err.Error(), true, 5*time.Second)
+						}
+						a.settingsRefresh()
+					}
+					if GhostButton(c, t, "复制日志路径").Height(HeightCompact).Clicked() {
+						mygo.Clipboard.WriteText(settingsLogPath())
+						a.setActionSavedMsg("日志路径已复制到剪贴板")
+						a.settingsRefresh()
+					}
+				})
+			}
+			if a.page == "vocabulary" || a.page == "notebook" {
+				ui.Column(c).Grow(1).FillWidth().Padding(Space4, Space6, Space3, Space6).
+					Gap(Space3).Children(renderPage)
+			} else {
+				ui.Scroll(c).TrackScroll(&a.settingsScroll).Grow(1).FillHeight().
+					Background(ui.Transparent).
+					Padding(Space6, Space6, Space8, Space6).ScrollbarInsets(0, 0, Space2).Children(func() {
+					ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space6).Children(renderPage)
+				})
+			}
+		})
+	})
 }
 
 func (a *app) retryConfigSave() {
@@ -527,6 +628,22 @@ func settingsLogPath() string {
 		}
 	}
 	return dir + string(os.PathSeparator) + logFile
+}
+
+func openSettingsLogFile() error {
+	p := settingsLogPath()
+	if _, err := os.Stat(p); err == nil {
+		return mygo.Shell.OpenExternal(p)
+	}
+	return openSettingsLogDir()
+}
+
+func openSettingsLogDir() error {
+	dir := filepath.Dir(settingsLogPath())
+	if dir == "." || dir == "" {
+		return fmt.Errorf("日志目录不可用")
+	}
+	return mygo.Shell.OpenExternal(dir)
 }
 
 func canonicalHotkey(s string) string {

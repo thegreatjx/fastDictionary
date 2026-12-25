@@ -31,14 +31,17 @@ const (
 )
 
 const (
-	FontPageTitle float32 = 20
-	FontWordHead  float32 = 26
-	FontSection   float32 = 15
-	FontControl   float32 = 13
-	FontHelper    float32 = 12.5
-	FontMicro     float32 = 12
-	FontIPASize   float32 = 12
-	IconSize      float32 = 16
+	FontPageTitle     float32 = 20
+	FontWordHead      float32 = 26
+	FontPopupHead     float32 = 24
+	FontSection       float32 = 15
+	FontBody          float32 = 14
+	FontControl       float32 = 13
+	FontHelper        float32 = 12
+	FontMicro         float32 = 12
+	FontIPASize       float32 = 12
+	SplitPaneMinWidth float32 = 720
+	IconSize          float32 = 16
 
 	LabelColumn     float32 = 112
 	ControlColumn   float32 = 520
@@ -119,22 +122,22 @@ type accentChoice struct {
 
 var accentChoices = []accentChoice{
 	{
-		Value: "sky", Label: "纸张银",
+		Value: "sky", Label: "霁蓝",
 		Light: ui.Hex("#1E4ED8"), LightHover: ui.Hex("#163DB0"), LightPress: ui.Hex("#112F8A"),
 		LightSoft: ui.Hex("#EBF0FD"), LightSoftBorder: ui.Hex("#C7D6FA"),
 		Swatch: ui.Hex("#DCE4F2"),
 	},
 	{
-		Value: "mint", Label: "松烟墨",
+		Value: "mint", Label: "松青",
 		Light: ui.Hex("#1D5E51"), LightHover: ui.Hex("#154A3F"), LightPress: ui.Hex("#0E362E"),
 		LightSoft: ui.Hex("#E7F1EF"), LightSoftBorder: ui.Hex("#BDD8D2"),
 		Swatch: ui.Hex("#D6E2DF"),
 	},
 	{
-		Value: "violet", Label: "美术馆白",
-		Light: ui.Hex("#111827"), LightHover: ui.Hex("#000000"), LightPress: ui.Hex("#000000"),
-		LightSoft: ui.Hex("#EFEFF1"), LightSoftBorder: ui.Hex("#D4D4D8"),
-		Swatch: ui.Hex("#E5E7EB"),
+		Value: "violet", Label: "墨堇",
+		Light: ui.Hex("#5B4BA6"), LightHover: ui.Hex("#4B3C8F"), LightPress: ui.Hex("#3B2E75"),
+		LightSoft: ui.Hex("#F3F1FB"), LightSoftBorder: ui.Hex("#D6CFF2"),
+		Swatch: ui.Hex("#E5DEF7"),
 	},
 	{
 		Value: "coral", Label: "暖陶",
@@ -150,8 +153,24 @@ var accentChoices = []accentChoice{
 	},
 }
 
-func accentThemeChoice(value string) accentChoice {
+func normalizeAccentTheme(value string) string {
 	switch value {
+	case "mint":
+		return "mint"
+	case "violet", "plum":
+		return "violet"
+	case "coral":
+		return "coral"
+	case "paper":
+		return "paper"
+	case "sky", "slate", "indigo", "graphite", "classic", "dark", "":
+		return "sky"
+	}
+	return "sky"
+}
+
+func accentThemeChoice(value string) accentChoice {
+	switch normalizeAccentTheme(value) {
 	case "mint":
 		return accentChoices[1]
 	case "violet", "plum":
@@ -235,12 +254,12 @@ func newAppTheme(accent ui.Color) AppTheme {
 		borderWindow = ui.Hex("#C4D4D0")
 		sheetBorder = ui.Hex("#D0DDD9")
 	case len(accentChoices) > 2 && accent == accentChoices[2].Light:
-		canvas = ui.Hex("#EFEFF2")
-		listPane = ui.Hex("#FAFAFA")
+		canvas = ui.Hex("#F2F1F8")
+		listPane = ui.Hex("#F8F7FC")
 		surface = ui.Hex("#FFFFFF")
-		surfaceHover = ui.Hex("#F0F0F2")
-		surfacePress = ui.Hex("#E4E4E7")
-		inputRecessed = ui.Hex("#F4F4F5")
+		surfaceHover = ui.Hex("#ECEAF6")
+		surfacePress = ui.Hex("#E1DEF2")
+		inputRecessed = ui.Hex("#F3F2FA")
 		text = ui.Hex("#111827")
 		textSec = ui.Hex("#4B5563")
 		textMuted = ui.Hex("#525B69")
@@ -267,23 +286,23 @@ func newAppTheme(accent ui.Color) AppTheme {
 		borderWindow = ui.Hex("#E3CCC7")
 		sheetBorder = ui.Hex("#E6D5D1")
 	case len(accentChoices) > 4 && accent == accentChoices[4].Light:
-		accentText = ui.Hex("#FCFBF8")
-		canvas = ui.Hex("#EDE8DC")
-		listPane = ui.Hex("#F5F0E6")
-		surface = ui.Hex("#FCFBF8")
-		surfaceElev = ui.Hex("#FCF9F2")
-		surfaceHover = ui.Hex("#EFEAE0")
-		surfacePress = ui.Hex("#E2DBC9")
-		inputRecessed = ui.Hex("#F0ECE2")
-		text = ui.Hex("#1F1C18")
-		textSec = ui.Hex("#4A443C")
-		textMuted = ui.Hex("#5E574E")
-		borderHairline = ui.Hex("#E5DFD3")
-		borderSubtle = ui.Hex("#D9D1C1")
-		borderCtrl = ui.Hex("#D4CBB8")
-		borderHover = ui.Hex("#BCB099")
-		borderWindow = ui.Hex("#D4CBB8")
-		sheetBorder = ui.Hex("#D9D1C1")
+		accentText = ui.Hex("#FDFCF9")
+		canvas = ui.Hex("#F4F3EE")
+		listPane = ui.Hex("#F8F7F2")
+		surface = ui.Hex("#FDFCF9")
+		surfaceElev = ui.Hex("#FDFBF6")
+		surfaceHover = ui.Hex("#F0EFE9")
+		surfacePress = ui.Hex("#E6E3DA")
+		inputRecessed = ui.Hex("#F3F2ED")
+		text = ui.Hex("#1F1D1A")
+		textSec = ui.Hex("#4B4741")
+		textMuted = ui.Hex("#5F5B53")
+		borderHairline = ui.Hex("#ECEAE3")
+		borderSubtle = ui.Hex("#E3E0D7")
+		borderCtrl = ui.Hex("#DCD8CE")
+		borderHover = ui.Hex("#BFB9AD")
+		borderWindow = ui.Hex("#DCD8CE")
+		sheetBorder = ui.Hex("#E3E0D7")
 	}
 	return AppTheme{
 		Canvas:         canvas,
@@ -312,7 +331,7 @@ func newAppTheme(accent ui.Color) AppTheme {
 		AccentText:     accentText,
 		Danger:         danger,
 		DangerHoverBg:  danger.Alpha(0.10),
-		Success:        ui.Hex("#445941"),
+		Success:        ui.Hex("#1E7A4C"),
 		SuccessSoft:    ui.Hex("#445941").Alpha(0.12),
 		Warning:        ui.Hex("#6F4A03"),
 		ShadowColor:    text.Alpha(0.08),
@@ -328,17 +347,11 @@ func appTheme(t *ui.Theme) AppTheme {
 	if t == nil {
 		return newAppTheme(defaultAccent())
 	}
-	if at, ok := resolveMobileDarkTheme(t); ok {
-		return at
-	}
 	return newAppTheme(t.Accent)
 }
 
-func lobeThemeConfig(at AppTheme, dark bool) *lobetheme.Config {
+func lobeThemeConfig(at AppTheme, _ bool) *lobetheme.Config {
 	lt := *lobetheme.Light()
-	if dark {
-		lt = *lobetheme.Dark()
-	}
 	lt.BgBase = at.Surface
 	lt.BgContainer = at.Surface
 	lt.BgContainerSecondary = at.SurfaceHover
@@ -387,22 +400,17 @@ func cachedUITheme(accent ui.Color) *ui.Theme {
 	return cachedUIThemeWithMode(accent, false)
 }
 
-func cachedUIThemeWithMode(accent ui.Color, dark bool) *ui.Theme {
-	key := themeCacheKey{accent: accent, dark: dark}
+func cachedUIThemeWithMode(accent ui.Color, _ bool) *ui.Theme {
+	key := themeCacheKey{accent: accent}
 	themeCacheMu.Lock()
 	defer themeCacheMu.Unlock()
 	if th, ok := themeCache[key]; ok {
 		return th
 	}
-	var at AppTheme
-	if dark {
-		at = newDarkAppTheme()
-	} else {
-		at = newAppTheme(accent)
-	}
-	cfg := lobeThemeConfig(at, dark)
-	th := cfg.Theme(dark)
-	th.Dark = dark
+	at := newAppTheme(accent)
+	cfg := lobeThemeConfig(at, false)
+	th := cfg.Theme(false)
+	th.Dark = false
 	th.Background = at.Canvas
 	th.Surface = at.Surface
 	th.SurfaceHover = at.SurfaceHover
@@ -589,7 +597,8 @@ func DangerConfirmButton(c *ui.Context, t *ui.Theme, label string) ui.Element {
 func IconButton(c *ui.Context, t *ui.Theme, icon *ui.SVG, tip string) ui.Element {
 	at := appTheme(t)
 	b := ui.ButtonBase(c).Height(HeightIconMd).Width(HeightIconMd).
-		Radius(RadiusSM).Center().Background(ui.Transparent).BorderWidth(0)
+		Radius(RadiusSM).Center().Background(ui.Transparent).BorderWidth(0).
+		Label(tip).Tooltip(tip)
 	fg := at.TextSec
 	if b.Hovered() {
 		b.Background(at.SurfaceHover)
@@ -678,37 +687,44 @@ func SettingCard(c *ui.Context, t *ui.Theme, title string, fn func(*settingCard)
 
 func SettingRow(c *ui.Context, t *ui.Theme, label, desc string, control func()) {
 	at := appTheme(t)
-	ui.Box(c).FillWidth().Padding(Space4, Space4).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(240).Gap(Space1).Children(func() {
-				ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(600).
-					TextColor(at.Text)
+	ui.Box(c).FillWidth().Padding(Space3, Space4).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Wrap().Children(func() {
+			var labelEl ui.Element
+			ui.Column(c).Width(212).Gap(Space1).Shrink(0).Children(func() {
+				labelEl = ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(400).
+					TextColor(at.Text).Wrap()
 				if desc != "" {
-					HelperText(c, t, desc).MaxWidth(420)
+					HelperText(c, t, desc).Wrap()
 				}
 			})
-			ui.Box(c).Shrink(0).Children(control)
+			ctrl := ui.Column(c).Grow(1).MinWidth(0).Children(control)
+			if labelEl.Valid() {
+				ctrl.LabelledBy(labelEl)
+			}
 		})
 	})
 }
 
 func SettingSliderRow(c *ui.Context, t *ui.Theme, label, desc, valueText string, buildSlider func()) {
 	at := appTheme(t)
-	ui.Box(c).FillWidth().Padding(Space4, Space4).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Children(func() {
-			ui.Column(c).Grow(1).Gap(Space1).Children(func() {
-				ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(500).TextColor(at.Text)
+	ui.Box(c).FillWidth().Padding(Space3, Space4).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space4).Wrap().Children(func() {
+			var labelEl ui.Element
+			ui.Column(c).Width(212).Gap(Space1).Shrink(0).Children(func() {
+				labelEl = ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(400).
+					TextColor(at.Text).Wrap()
 				if desc != "" {
-					HelperText(c, t, desc).MaxWidth(420)
+					HelperText(c, t, desc).Wrap()
 				}
 			})
-			ui.Row(c).AlignItems(ui.Center).Gap(Space3).Shrink(0).Children(func() {
+			ctrl := ui.Row(c).Grow(1).MinWidth(0).Wrap().AlignItems(ui.Center).Gap(Space3).Children(func() {
 				buildSlider()
-				ui.Box(c).Width(52).AlignItems(ui.End).Children(func() {
-					ui.Text(c, valueText).Font(fontMono).FontFeatures("tnum").
-						FontSize(FontHelper).FontWeight(500).TextColor(at.TextSec).SingleLine()
-				})
+				ui.Text(c, valueText).Font(fontUI).FontFeatures("tnum").
+					FontSize(FontHelper).FontWeight(400).TextColor(at.TextSec).SingleLine().Shrink(0)
 			})
+			if labelEl.Valid() {
+				ctrl.LabelledBy(labelEl)
+			}
 		})
 	})
 }
@@ -755,7 +771,7 @@ func segmentedControlWithHeight(c *ui.Context, selected *int, height float32, la
 	offsets := make([]float32, n)
 	var total float32
 	for i, label := range labels {
-		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: fontUI, Size: FontControl, Weight: 600})
+		w, _ := c.MeasureText(0, ui.Span{Text: label, Font: fontUI, Size: FontControl, Weight: 400})
 		segW := w + hPad*2
 		if segW < minSegW {
 			segW = minSegW
@@ -797,8 +813,6 @@ func segmentedControlWithHeight(c *ui.Context, selected *int, height float32, la
 			p.Fill(ui.Rect{X: r.X + pad + x - 0.5, Y: r.Y + 6, W: 1, H: r.H - 12}, dividerCol, 0)
 		}
 		pill := ui.Rect{X: r.X + pad + pillX, Y: r.Y + pad, W: pillW, H: r.H - pad*2}
-		p.Shadow(pill, pillRadius, 0, 0.5, 1, 0, ui.RGBA(0, 0, 0, 0.16))
-		p.Shadow(pill, pillRadius, 0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.06))
 		p.Fill(pill, pillCol, pillRadius)
 	})
 	track.Children(func() {
@@ -807,10 +821,10 @@ func segmentedControlWithHeight(c *ui.Context, selected *int, height float32, la
 				Center().Shrink(0)
 			active := i == sel
 			ink := at.TextSec
-			weight := 500
+			weight := 400
 			if active {
 				ink = at.Text
-				weight = 600
+				weight = 400
 			} else if seg.Pressed() {
 				seg.Background(pressBg)
 				ink = at.Text
@@ -1077,25 +1091,22 @@ func AppTooltip(c *ui.Context, anchor ui.Element, tip string) {
 
 func grammarInkFor(t *ui.Theme) grammarInk {
 	at := appTheme(t)
-	connText := ui.Hex("#445941")
-	if activeAccentValue(t) == "mint" {
-		connText = ui.Hex("#3071A1")
-	}
+	connText := ui.Hex("#2F4A2B")
 	return grammarInk{
 		body:           at.Text,
 		predicate:      at.Accent,
-		predicateLine:  at.Accent.Alpha(0.85),
+		predicateLine:  at.Accent,
 		muted:          at.TextMuted,
 		connector:      at.TextSec,
-		clauseTint:     ui.Hex("#3071A1").Alpha(0.12),
+		clauseTint:     ui.Hex("#1D4E89").Alpha(0.10),
 		clauseText:     at.TextSec,
-		subjectLine:    ui.Hex("#5B7457"),
-		objectLine:     ui.Hex("#3071A1"),
-		complementLine: ui.Hex("#6B6F76"),
-		adverbialLine:  ui.Hex("#6B6F76").Alpha(0.75),
+		subjectLine:    ui.Hex("#2F4A2B"),
+		objectLine:     ui.Hex("#1D4E89"),
+		complementLine: ui.Hex("#3E4C5E"),
+		adverbialLine:  ui.Hex("#3E4C5E"),
 		connectorText:  connText,
 		connectorRing:  connText.Alpha(0.82),
-		obstacleStar:   ui.Hex("#B1432C"),
+		obstacleStar:   ui.Hex("#9A2E1B"),
 		highlightFill:  ui.Hex("#FFE7C7").Alpha(0.75),
 		targetPillBg:   connText.Alpha(0.14),
 		targetPillRing: connText.Alpha(0.50),

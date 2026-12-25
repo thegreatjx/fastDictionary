@@ -57,6 +57,20 @@ func calcPopupPlacementIn(pt mygo.Point, targetW, targetH int, wa mygo.Rectangle
 	return x, y, anchoredAbove
 }
 
+const popupOuterPaddingH float32 = 20
+
+func popupContentWidth(popupW float32) float32 {
+	w := popupW - popupOuterPaddingH*2 - 6
+	if w < 0 {
+		return 0
+	}
+	return w
+}
+
+func useSideBySideInPopup(contentWidth float32) bool {
+	return contentWidth >= SplitPaneMinWidth
+}
+
 func popupWidth(width float32) float32 {
 	if width < 360 {
 		return 360
@@ -128,7 +142,7 @@ func popupContentHeight(s snapshot, w float32) float32 {
 				for i := 0; i < n; i++ {
 					h += 22
 					if gr.Difficulties[i].Explanation != "" {
-						h += float32(wrappedLines(gr.Difficulties[i].Explanation, w-64, 11)) * 16
+						h += float32(wrappedLines(gr.Difficulties[i].Explanation, w-64, FontHelper)) * 16
 					}
 				}
 			}

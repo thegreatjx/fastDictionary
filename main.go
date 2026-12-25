@@ -362,7 +362,7 @@ func safeView(name string, view func(*ui.Context)) func(*ui.Context) {
 					ui.Column(c).Gap(6).Children(func() {
 						ui.Text(c, "渲染出错："+name).FontSize(13).FontWeight(600).TextColor(t.Danger)
 						ui.Text(c, fmt.Sprintf("%v", r)).FontSize(12).TextColor(t.TextMuted).Wrap()
-						ui.Text(c, "已记录到日志，其余功能不受影响").FontSize(11).TextColor(t.TextMuted)
+						ui.Text(c, "已记录到日志，其余功能不受影响").FontSize(FontHelper).TextColor(t.TextMuted)
 					})
 				})
 			}

@@ -28,7 +28,7 @@ param(
     [ValidateSet("light")]
     [string]$Theme = "light",
 
-    [ValidateSet("sky", "mint", "violet", "coral")]
+    [ValidateSet("sky", "mint", "violet", "coral", "paper")]
     [string]$Accent = "sky",
 
     [ValidateSet("home", "general", "hotkey", "selection", "translate", "dict", "ai", "actions", "vocabulary", "notebook", "about")]

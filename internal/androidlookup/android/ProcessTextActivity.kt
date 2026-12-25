@@ -11,7 +11,11 @@ import org.json.JSONObject
 
 class ProcessTextPlugin : MyGoPlugin {
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
-        val ctx = runCatching { PluginHost.context }.getOrNull()
+        val ctx = try {
+            PluginHost.context
+        } catch (_: Exception) {
+            null
+        }
         if (ctx == null) {
             reply.failure(PluginFailure("no_context", "Android plugin context unavailable"))
             return
@@ -34,12 +38,19 @@ class ProcessTextPlugin : MyGoPlugin {
             }
             "set_floating_enabled" -> {
                 val enabled = args.optBoolean("enabled", false)
+				OverlayBridge.stopFloatingService(ctx)
                 if (enabled) {
-                    OverlayBridge.startFloatingService(ctx)
-                } else {
-                    OverlayBridge.stopFloatingService(ctx)
+					OverlayBridge.openTileCard(ctx)
                 }
                 reply.success(OverlayBridge.statusJson(ctx))
+            }
+            "get_entry_mode" -> {
+                val mode = OverlayBridge.getEntryMode(ctx)
+                reply.success(JSONObject().put("mode", mode))
+            }
+            "set_entry_mode" -> {
+                val mode = args.optString("mode", OverlayTokens.ENTRY_MODE_TILE)
+                reply.success(OverlayBridge.setEntryMode(ctx, mode))
             }
             "deliver_lookup" -> {
                 OverlayBridge.deliverLookup(args)
@@ -52,7 +63,8 @@ class ProcessTextPlugin : MyGoPlugin {
             "speak" -> {
                 val text = args.optString("text", "").trim()
                 val us = args.optBoolean("us", true)
-                OverlayBridge.speak(ctx, text, us, reply)
+                val lang = args.optString("lang", "")
+                OverlayBridge.speak(ctx, text, us, reply, lang)
             }
             "stop" -> {
                 OverlayBridge.stopSpeak()
@@ -63,11 +75,6 @@ class ProcessTextPlugin : MyGoPlugin {
     }
 }
 
-/**
- * In-place translucent popup card triggered by Android's system text selection menu
- * (ACTION_PROCESS_TEXT) or Share sheet (ACTION_SEND). Keeps the user inside their
- * current app instead of switching away to the full-screen main Activity.
- */
 class ProcessTextActivity : Activity() {
     private var cardView: OverlayCardView? = null
 
@@ -79,35 +86,43 @@ class ProcessTextActivity : Activity() {
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             statusBarColor = Color.TRANSPARENT
             navigationBarColor = Color.TRANSPARENT
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            decorView.disableDefaultFocusHighlight()
             @Suppress("DEPRECATION")
             decorView.systemUiVisibility =
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
         }
 
-        val raw = extractIncomingText(intent)
-        if (raw.isNullOrEmpty()) {
-            finishWithoutTransition()
-            return
-        }
-
-        val clipped = if (raw.length > 4000) raw.substring(0, 4000) else raw
+        OverlayBridge.dismissActiveCard(except = this)
         OverlayBridge.ensureGoStarted(this)
 
         val card = OverlayCardView(
             context = this,
             showPasteAction = false,
-            onDismiss = { finishWithoutTransition() },
+            onDismiss = {
+                OverlayBridge.unregisterActiveCard(this)
+                finishWithoutTransition()
+            },
         )
         cardView = card
+        OverlayBridge.registerActiveCard(this) { card.dismissAnimated() }
         setContentView(card)
-        card.startLookup(clipped, forceOnline = false, rememberClip = false)
+
+        dispatchIncomingIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val raw = extractIncomingText(intent) ?: return
-        val clipped = if (raw.length > 4000) raw.substring(0, 4000) else raw
-        cardView?.startLookup(clipped, forceOnline = false, rememberClip = false)
+        setIntent(intent)
+        OverlayBridge.dismissActiveCard(except = this)
+        cardView?.let { OverlayBridge.registerActiveCard(this) { it.dismissAnimated() } }
+        dispatchIncomingIntent(intent)
+    }
+
+    override fun onDestroy() {
+        OverlayBridge.unregisterActiveCard(this)
+        cardView = null
+        super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
@@ -120,10 +135,21 @@ class ProcessTextActivity : Activity() {
         }
     }
 
+    private fun dispatchIncomingIntent(intent: Intent?) {
+        val card = cardView ?: return
+        val raw = extractIncomingText(intent)
+        if (raw.isNullOrEmpty()) {
+            card.showEmptyClipboardState()
+            return
+        }
+        val clipped = if (raw.length > 4000) raw.substring(0, 4000) else raw
+        card.startLookup(clipped, forceOnline = false, rememberClip = false)
+    }
+
     private fun extractIncomingText(intent: Intent?): String? {
         return when (intent?.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             else -> null
         }?.trim()
     }

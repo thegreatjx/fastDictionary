@@ -91,7 +91,7 @@ func renderAIRefineControls(c *ui.Context, t *ui.Theme, a *app, s snapshot) {
 				ui.Icon(c, iconSparkles).Size(14, 14).TextColor(iconCol)
 			}
 			ui.Text(c, state.label).Font(fontUI).FontSize(FontHelper).
-				FontWeight(500).TextColor(labelCol).SingleLine()
+				FontWeight(400).TextColor(labelCol).SingleLine()
 		})
 	})
 	if btn.Clicked() && !state.busy {
@@ -100,11 +100,11 @@ func renderAIRefineControls(c *ui.Context, t *ui.Theme, a *app, s snapshot) {
 	if s.aiRefineErr != "" {
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "精翻失败："+s.aiRefineErr).Font(fontUI).
-				FontSize(FontHelper).TextColor(at.Danger).SingleLine()
-			if GhostButton(c, t, "重试").Height(HeightIconSm).Radius(RadiusXS).Clicked() {
+				FontSize(FontHelper).FontWeight(400).TextColor(at.Danger).SingleLine()
+			if GhostButton(c, t, "重试").Height(HeightCompact).Radius(RadiusXS).Clicked() {
 				a.refineCurrentTranslation(s)
 			}
-			if GhostButton(c, t, "打开 AI 设置").Height(HeightIconSm).Radius(RadiusXS).Clicked() {
+			if GhostButton(c, t, "打开 AI 设置").Height(HeightCompact).Radius(RadiusXS).Clicked() {
 				a.openAISettings()
 			}
 		})

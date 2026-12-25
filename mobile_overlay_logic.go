@@ -4,6 +4,8 @@ import (
 	"context"
 	"fastDictionary/internal/androidlookup"
 	"fastDictionary/internal/offline"
+	"fmt"
+	"github.com/egoist/mygo/ui"
 	"strings"
 	"sync"
 	"time"
@@ -25,14 +27,7 @@ func clipOverlayText(raw string) string {
 }
 
 func normalizeOverlayTheme(theme string) string {
-	switch strings.ToLower(strings.TrimSpace(theme)) {
-	case "paper":
-		return "paper"
-	case "dark":
-		return "dark"
-	default:
-		return "classic"
-	}
+	return normalizeAccentTheme(strings.ToLower(strings.TrimSpace(theme)))
 }
 
 func normalizeMobileEngineMode(mode string) string {
@@ -59,6 +54,39 @@ func buildOverlayConfig(cfg Config, preferUS bool) androidlookup.OverlayConfig {
 		TargetLangLabel: targetLabel,
 		EngineMode:      normalizeMobileEngineMode(cfg.EngineMode),
 		PreferUS:        preferUS,
+		Colors:          buildOverlayColors(cfg.AccentTheme),
+	}
+}
+
+func overlayHex(c ui.Color) string {
+	return fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B)
+}
+
+func buildOverlayColors(accentTheme string) androidlookup.OverlayColors {
+	at := newAppTheme(accentForTheme(accentTheme))
+	return androidlookup.OverlayColors{
+		Surface:        overlayHex(at.Surface),
+		SurfaceElev:    overlayHex(at.SurfaceElev),
+		SurfaceSubtle:  overlayHex(at.SurfaceSubtle),
+		SurfaceHover:   overlayHex(at.SurfaceHover),
+		SurfacePress:   overlayHex(at.SurfacePress),
+		Text:           overlayHex(at.Text),
+		TextSec:        overlayHex(at.TextSec),
+		TextMuted:      overlayHex(at.TextMuted),
+		BorderHairline: overlayHex(at.BorderHairline),
+		BorderSubtle:   overlayHex(at.BorderSubtle),
+		BorderCtrl:     overlayHex(at.BorderCtrl),
+		Accent:         overlayHex(at.Accent),
+		AccentHover:    overlayHex(at.AccentHover),
+		AccentPress:    overlayHex(at.AccentPress),
+		AccentSoft:     overlayHex(at.AccentSoft),
+		AccentRing:     overlayHex(at.AccentRing),
+		AccentText:     overlayHex(at.AccentText),
+		Danger:         overlayHex(at.Danger),
+		DangerSoft:     overlayHex(at.DangerHoverBg.Over(at.Surface)),
+		Success:        overlayHex(at.Success),
+		Warning:        overlayHex(at.Warning),
+		Scrim:          "#300F1419",
 	}
 }
 
@@ -296,10 +324,19 @@ func executeOverlayToggleVocab(store *VocabularyStore, req androidlookup.VocabTo
 			Term:    term,
 			Saved:   false,
 			Message: "无可收藏词条",
+			Error:   "无可收藏词条",
 		}
 	}
 	if store.HasTerm(term) {
-		store.DeleteByTerm(term)
+		if !store.DeleteByTerm(term) {
+			return androidlookup.VocabToggleResult{
+				ReqID:   req.ReqID,
+				Term:    term,
+				Saved:   store.HasTerm(term),
+				Message: "移除失败，请重试",
+				Error:   "移除词条失败",
+			}
+		}
 		return androidlookup.VocabToggleResult{
 			ReqID:   req.ReqID,
 			Term:    term,

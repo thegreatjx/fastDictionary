@@ -16,6 +16,7 @@ type mobileDictCache struct {
 	recentVer uint64
 	minBucket int64
 	dictReady bool
+	dictErr   string
 	rows      []dictListRow
 }
 
@@ -32,7 +33,7 @@ func (a *app) cachedMobileDictRows(query, listTab string) []dictListRow {
 	recentVer := a.home.recentVer
 	a.mu.Unlock()
 	minBucket := now.Unix() / 60
-	dictReady := offline.Ready()
+	dictReady, dictErr := offline.LoadStatus()
 
 	if mobileListCache.query == query &&
 		mobileListCache.listTab == listTab &&
@@ -40,6 +41,7 @@ func (a *app) cachedMobileDictRows(query, listTab string) []dictListRow {
 		mobileListCache.recentVer == recentVer &&
 		mobileListCache.minBucket == minBucket &&
 		mobileListCache.dictReady == dictReady &&
+		mobileListCache.dictErr == dictErr &&
 		mobileListCache.rows != nil {
 		return mobileListCache.rows
 	}
@@ -61,6 +63,7 @@ func (a *app) cachedMobileDictRows(query, listTab string) []dictListRow {
 		recentVer: recentVer,
 		minBucket: minBucket,
 		dictReady: dictReady,
+		dictErr:   dictErr,
 		rows:      rows,
 	}
 	return rows

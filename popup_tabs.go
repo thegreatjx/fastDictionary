@@ -30,6 +30,7 @@ type tabViewState struct {
 	grammarSaved         bool
 	writingSaved         bool
 	savedDictTerm        string
+	grammarLayer         int
 	onlyTrunk            bool
 	showSlashes          bool
 	showTree             bool
@@ -79,6 +80,7 @@ func (a *app) saveTabLocked() {
 		grammarSaved:         a.grammarSaved,
 		writingSaved:         a.writingSaved,
 		savedDictTerm:        a.savedDictTerm,
+		grammarLayer:         a.grammarLayer,
 		onlyTrunk:            a.onlyTrunk,
 		showSlashes:          a.showSlashes,
 		showTree:             a.showTree,
@@ -120,6 +122,7 @@ func (a *app) restoreTabLocked(st *tabViewState) {
 	a.grammarSaved = st.grammarSaved
 	a.writingSaved = st.writingSaved
 	a.savedDictTerm = st.savedDictTerm
+	a.grammarLayer = st.grammarLayer
 	a.onlyTrunk = st.onlyTrunk
 	a.showSlashes = st.showSlashes
 	a.showTree = st.showTree

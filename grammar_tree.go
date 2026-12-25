@@ -14,58 +14,58 @@ func grammarTreeRows(res *SentenceAnalysisResult) []grammarTreeRow {
 
 func renderGrammarTreeView(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk, res *SentenceAnalysisResult, st grammarCardState) {
 	rows := grammarTreeRows(res)
-	ui.Column(c).FillWidth().Gap(5).Children(func() {
+	ui.Column(c).FillWidth().Gap(Space2).Children(func() {
 		for _, row := range rows {
-			indent := float32(row.Depth) * 14
-			ui.Row(c).FillWidth().AlignItems(ui.Start).Padding(0, 0, 0, indent).Gap(6).Children(func() {
+			indent := float32(row.Depth) * 16
+			ui.Row(c).FillWidth().AlignItems(ui.Start).Padding(0, 0, 0, indent).Gap(Space2).Children(func() {
 				if row.Depth > 0 {
 					barCol := at.BorderCtrl
 					switch row.Kind {
 					case "clause":
-						barCol = at.Accent.Alpha(0.55)
+						barCol = at.Accent
 					case "phrase":
-						barCol = grammarPhrasePalette(t, row.PhraseTag).bracket
+						barCol = grammarPhrasePalette(t, row.PhraseTag).text
 					}
-					ui.Box(c).Width(2).Height(18).Radius(1).Background(barCol).Shrink(0)
+					ui.Box(c).Width(2).Height(18).Background(barCol).Shrink(0)
 				}
 
-				tagBg, tagBorder, tagText := at.Surface, at.BorderSubtle, at.TextSec
+				tagBg, tagText := at.SurfaceSubtle, at.TextSec
 				switch row.Kind {
 				case "predicate":
-					tagBg, tagBorder, tagText = at.Accent, at.Accent, at.AccentText
+					tagBg, tagText = at.AccentSoft, at.AccentPress
 				case "backbone":
-					tagBg, tagBorder, tagText = at.AccentSoft, at.AccentRing, at.Accent
+					tagBg, tagText = at.SurfaceSubtle, at.Text
 				case "clause":
 					cc := grammarClausePalette(t, row.ClauseTag)
-					tagBg, tagBorder, tagText = cc.badgeBg, cc.badgeBg, cc.badgeText
+					tagBg, tagText = at.SurfaceSubtle, cc.badgeText
 				case "phrase":
 					pc := grammarPhrasePalette(t, row.PhraseTag)
-					tagBg, tagBorder, tagText = pc.badgeBg, pc.border, pc.badgeText
+					tagBg, tagText = at.SurfaceSubtle, pc.badgeText
 				}
-				ui.Box(c).Padding(1, 6).Radius(RadiusXS).Shrink(0).Background(tagBg).Border(1, tagBorder).Children(func() {
-					ui.Text(c, row.Tag).FontSize(10).FontWeight(600).TextColor(tagText).SingleLine()
+				ui.Box(c).Padding(1, 6).Radius(RadiusXS).Shrink(0).Background(tagBg).Children(func() {
+					ui.Text(c, row.Tag).FontSize(FontMicro).FontWeight(400).TextColor(tagText).SingleLine()
 				})
 
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					el := ui.Text(c, row.Text).FontSize(13).LineHeight(1.45).Wrap().Selectable()
+					el := ui.Text(c, row.Text).FontSize(FontControl).FontWeight(400).LineHeight(1.5).Wrap().Selectable()
 					switch row.Kind {
 					case "predicate":
-						el.TextColor(ink.predicate).FontWeight(700).Underline().DecorationColor(ink.predicateLine).DecorationThickness(1.1).UnderlineOffset(2)
+						el.TextColor(ink.predicate).Underline().DecorationColor(ink.predicateLine).DecorationThickness(1.2).UnderlineOffset(2)
 					case "backbone":
-						el.TextColor(ink.body).FontWeight(600)
+						el.TextColor(ink.body)
 					case "clause":
-						el.TextColor(ink.body).FontWeight(500)
+						el.TextColor(ink.body)
 					case "phrase":
 						pc := grammarPhrasePalette(t, row.PhraseTag)
-						el.TextColor(pc.text).FontWeight(500)
+						el.TextColor(pc.text)
 						if grammarPhraseFamily(row.PhraseTag) == "nonfinite" {
-							el.DottedUnderline().DecorationColor(pc.underline).DecorationThickness(1.2).UnderlineOffset(2)
+							el.DottedUnderline().DecorationColor(pc.text).DecorationThickness(1.2).UnderlineOffset(2)
 						}
 					default:
-						el.TextColor(at.TextSec).FontWeight(500)
+						el.TextColor(at.TextSec)
 					}
 					if row.Target != "" {
-						ui.Text(c, "↳ "+row.Target).FontSize(11).TextColor(at.TextMuted).Wrap()
+						ui.Text(c, "↳ "+row.Target).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap()
 					}
 				})
 			})

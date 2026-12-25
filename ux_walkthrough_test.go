@@ -409,9 +409,10 @@ func TestMultiParagraphNormalTranslationHasCompareButton(t *testing.T) {
 		t.Errorf("expected clicking '段落对照' to enable ocrCompare")
 	}
 
+	// Contract updated per docs/DESIGN.md: paragraph compare labels use readable "第 N 段" instead of "§ N".
 	ttCompare := ui.NewTester(a.popupView, 480, 500)
-	if !ttCompare.HasText("§ 1") || !ttCompare.HasText("§ 2") {
-		t.Errorf("expected paragraph compare view to have '§ 1' and '§ 2': %v", ttCompare.Texts())
+	if !ttCompare.HasText("第 1 段") || !ttCompare.HasText("第 2 段") {
+		t.Errorf("expected paragraph compare view to have '第 1 段' and '第 2 段': %v", ttCompare.Texts())
 	}
 }
 
@@ -829,7 +830,8 @@ func TestOcrParagraphMismatchAdaptivePairing(t *testing.T) {
 		t.Errorf("missing adaptive pairing explanation: %v", tt.Texts())
 	}
 
-	for _, sec := range []string{"§ 1", "§ 2", "§ 3"} {
+	// Contract updated per docs/DESIGN.md: paragraph compare labels use readable "第 N 段" instead of "§ N".
+	for _, sec := range []string{"第 1 段", "第 2 段", "第 3 段"} {
 		if !tt.HasText(sec) {
 			t.Errorf("expected paragraph card for %s, got texts: %v", sec, tt.Texts())
 		}
@@ -948,11 +950,12 @@ func TestVocabSingleItemDeleteUndo(t *testing.T) {
 	}, 600, 500)
 	ttUndo.Frame()
 
-	if !ttUndo.HasText("↩ 撤销删除「ephemeral」") {
-		t.Fatalf("expected undo button '↩ 撤销删除「ephemeral」', got texts: %v", ttUndo.Texts())
+	// Contract updated per docs/DESIGN.md: visible label and accessible Label match without decorative arrow, and success uses 2s settingsNotice.
+	if !ttUndo.HasText("撤销删除「ephemeral」") {
+		t.Fatalf("expected undo button '撤销删除「ephemeral」', got texts: %v", ttUndo.Texts())
 	}
 
-	ttUndo.Click("↩ 撤销删除「ephemeral」")
+	ttUndo.Click("撤销删除「ephemeral」")
 	ttUndo.Frame()
 
 	if store.Count() != 1 {
@@ -961,8 +964,11 @@ func TestVocabSingleItemDeleteUndo(t *testing.T) {
 	if a.lastDeletedVocab != nil {
 		t.Fatalf("lastDeletedVocab should be cleared after undo")
 	}
-	if !strings.Contains(a.actionSavedMsg, "已恢复「ephemeral」") {
-		t.Errorf("expected feedback toast '已恢复「ephemeral」', got: %q", a.actionSavedMsg)
+	settingsNotice.mu.Lock()
+	noticeMsg := settingsNotice.msg
+	settingsNotice.mu.Unlock()
+	if !strings.Contains(noticeMsg, "已恢复「ephemeral」") && !strings.Contains(a.actionSavedMsg, "已恢复「ephemeral」") {
+		t.Errorf("expected feedback notice '已恢复「ephemeral」', got notice=%q actionSavedMsg=%q", noticeMsg, a.actionSavedMsg)
 	}
 }
 

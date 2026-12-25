@@ -202,7 +202,8 @@ func TestSettingsCustomActionsAndVocabularyPages(t *testing.T) {
 
 	a.page = "actions"
 	tt := ui.NewTester(a.settingsView, 760, 560)
-	if !tt.HasText("AI 指令") || !tt.HasText("长难句分析") || !tt.HasText("写作改进") {
+	// Contract updated per docs/DESIGN.md: §7.2 action customization labels use 自定义指令.
+	if !tt.HasText("自定义指令") || !tt.HasText("长难句分析") || !tt.HasText("写作改进") {
 		t.Errorf("actions page missing expected text: %v", tt.Texts())
 	}
 	if tt.HasText("面向语言学习者的精细词典") {
@@ -212,7 +213,7 @@ func TestSettingsCustomActionsAndVocabularyPages(t *testing.T) {
 	a.editingActionID = "default-sentence-analysis"
 	a.customizingAction = *a.store.Get().GetAction("default-sentence-analysis")
 	ttEdit := ui.NewTester(a.settingsView, 760, 560)
-	if !ttEdit.HasText("定制化指令：长难句分析") || !ttEdit.HasText("系统提示词") {
+	if !ttEdit.HasText("自定义指令：长难句分析") || !ttEdit.HasText("系统提示词") {
 		t.Errorf("customization form missing: %v", ttEdit.Texts())
 	}
 

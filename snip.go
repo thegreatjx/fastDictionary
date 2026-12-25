@@ -18,6 +18,7 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 	"golang.org/x/sys/windows"
 )
 
@@ -58,7 +59,11 @@ var (
 	procInvalidateRect         = user32.NewProc("InvalidateRect")
 	procFillRect               = user32.NewProc("FillRect")
 	procFrameRect              = user32.NewProc("FrameRect")
+	procDrawTextW              = user32.NewProc("DrawTextW")
 	procCreateSolidBrush       = gdi32Dll.NewProc("CreateSolidBrush")
+	procCreateFontW            = gdi32Dll.NewProc("CreateFontW")
+	procSetTextColor           = gdi32Dll.NewProc("SetTextColor")
+	procSetBkMode              = gdi32Dll.NewProc("SetBkMode")
 	procGetMessageW            = user32.NewProc("GetMessageW")
 	procTranslateMessage       = user32.NewProc("TranslateMessage")
 	procDispatchMessageW       = user32.NewProc("DispatchMessageW")
@@ -225,8 +230,64 @@ type snipSession struct {
 	curX, curY     int32
 	cropDone       bool
 	cropRect       winRect
+	accentCOLORREF uintptr
+	pillBgCOLORREF uintptr
+	pillFgCOLORREF uintptr
 	onSuccess      func(cropRect winRect, imgPath string)
 	onError        func(err error)
+}
+
+func uiColorToCOLORREF(c ui.Color) uintptr {
+	return uintptr(uint32(c.R) | uint32(c.G)<<8 | uint32(c.B)<<16)
+}
+
+func currentSnipThemeColors() (accent, pillBg, pillFg uintptr) {
+	ac := defaultAccent()
+	if st := getActiveStore(); st != nil {
+		ac = accentForTheme(st.Get().AccentTheme)
+	}
+	at := newAppTheme(ac)
+	return uiColorToCOLORREF(at.Accent), uiColorToCOLORREF(at.Text), uiColorToCOLORREF(at.Surface)
+}
+
+func drawSnipLabelPill(hdc uintptr, x, y int32, text string, bgColor, fgColor uintptr) {
+	u16, err := syscall.UTF16FromString(text)
+	if err != nil || len(u16) <= 1 {
+		return
+	}
+	face, _ := syscall.UTF16PtrFromString("Microsoft YaHei UI")
+	font, _, _ := procCreateFontW.Call(
+		uintptr(^uint32(14)+1), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0,
+		uintptr(unsafe.Pointer(face)),
+	)
+	var oldFont uintptr
+	if font != 0 {
+		oldFont, _, _ = procSelectObject.Call(hdc, font)
+		defer func() {
+			procSelectObject.Call(hdc, oldFont)
+			procDeleteObject.Call(font)
+		}()
+	}
+	const (
+		dtCalcRect   = 0x0400
+		dtSingleLine = 0x0020
+		dtCenter     = 0x0001
+		dtVCenter    = 0x0004
+	)
+	rc := winRect{}
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)-1), uintptr(unsafe.Pointer(&rc)), dtCalcRect|dtSingleLine)
+	padX, padY := int32(10), int32(5)
+	pillW := rc.Right - rc.Left + padX*2
+	pillH := rc.Bottom - rc.Top + padY*2
+	pill := winRect{Left: x, Top: y, Right: x + pillW, Bottom: y + pillH}
+	bgBrush, _, _ := procCreateSolidBrush.Call(bgColor)
+	if bgBrush != 0 {
+		procFillRect.Call(hdc, uintptr(unsafe.Pointer(&pill)), bgBrush)
+		procDeleteObject.Call(bgBrush)
+	}
+	procSetBkMode.Call(hdc, 1)
+	procSetTextColor.Call(hdc, fgColor)
+	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(&u16[0])), uintptr(len(u16)-1), uintptr(unsafe.Pointer(&pill)), dtSingleLine|dtCenter|dtVCenter)
 }
 
 var (
@@ -452,6 +513,16 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 			procDestroyWindow.Call(hwnd)
 			return 0
 		}
+		if wParam == 0x0D && s != nil && s.selecting {
+			s.selecting = false
+			procReleaseCapture.Call()
+			if rect, ok := normalizeSnipRect(s.vx, s.vy, s.vw, s.vh, s.startX, s.startY, s.curX, s.curY); ok {
+				s.cropDone = true
+				s.cropRect = rect
+			}
+			procDestroyWindow.Call(hwnd)
+			return 0
+		}
 
 	case 0x0014:
 		return 1
@@ -492,14 +563,47 @@ func snipWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 					blendDim(0, y1, x1, y2-y1, snipMaskAlpha)
 					blendDim(x2, y1, s.vw-x2, y2-y1, snipMaskAlpha)
 
-					blueBrush, _, _ := procCreateSolidBrush.Call(0x00EB6325)
+					accentColor, pillBg, pillFg := s.accentCOLORREF, s.pillBgCOLORREF, s.pillFgCOLORREF
+					if accentColor == 0 || pillBg == 0 || pillFg == 0 {
+						defAccent, defBg, defFg := currentSnipThemeColors()
+						if accentColor == 0 {
+							accentColor = defAccent
+						}
+						if pillBg == 0 {
+							pillBg = defBg
+						}
+						if pillFg == 0 {
+							pillFg = defFg
+						}
+					}
+					accentBrush, _, _ := procCreateSolidBrush.Call(accentColor)
 					rSel := winRect{x1, y1, x2, y2}
-					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSel)), blueBrush)
+					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSel)), accentBrush)
 					rSelInner := winRect{x1 + 1, y1 + 1, x2 - 1, y2 - 1}
-					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSelInner)), blueBrush)
-					procDeleteObject.Call(blueBrush)
+					procFrameRect.Call(target, uintptr(unsafe.Pointer(&rSelInner)), accentBrush)
+					procDeleteObject.Call(accentBrush)
+
+					hint := fmt.Sprintf("%d × %d · Esc 取消 · Enter 确认", x2-x1, y2-y1)
+					hintY := y1 - 30
+					if hintY < 8 {
+						hintY = y2 + 8
+					}
+					hintX := x1
+					if hintX < 8 {
+						hintX = 8
+					}
+					drawSnipLabelPill(target, hintX, hintY, hint, pillBg, pillFg)
 				} else {
 					blendDim(0, 0, s.vw, s.vh, snipMaskAlpha)
+					pillBg, pillFg := s.pillBgCOLORREF, s.pillFgCOLORREF
+					if pillBg == 0 || pillFg == 0 {
+						_, pillBg, pillFg = currentSnipThemeColors()
+					}
+					hintX := s.vw/2 - 140
+					if hintX < 16 {
+						hintX = 16
+					}
+					drawSnipLabelPill(target, hintX, 24, "拖拽框选文字 · 右键或 Esc 取消", pillBg, pillFg)
 				}
 
 				if target != hdc {
@@ -529,14 +633,21 @@ func snipCacheDir() (string, error) {
 }
 
 func StartNativeSnip(onSuccess func(cropRect winRect, imgPath string), onError func(err error)) {
+	accentCol, pillBg, pillFg := currentSnipThemeColors()
 	session := &snipSession{
-		onSuccess: onSuccess,
-		onError:   onError,
+		accentCOLORREF: accentCol,
+		pillBgCOLORREF: pillBg,
+		pillFgCOLORREF: pillFg,
+		onSuccess:      onSuccess,
+		onError:        onError,
 	}
 	snipMu.Lock()
 	if !beginSnipSessionLocked(session) {
 		snipMu.Unlock()
 		log.Println("fastDictionary: a screen snip is already in progress")
+		if onError != nil {
+			onError(fmt.Errorf("截图正在进行中，请先完成或按 Esc 取消当前截图"))
+		}
 		return
 	}
 	snipMu.Unlock()

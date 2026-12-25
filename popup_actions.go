@@ -21,7 +21,7 @@ func (a *app) copyToClipboard(text string) {
 	}
 	mygo.Clipboard.WriteText(text)
 	a.mu.Lock()
-	a.copiedMsg = "已复制 " + fmt.Sprintf("%d", len([]rune(text))) + " 字到剪贴板 ✓"
+	a.copiedMsg = "已复制 " + fmt.Sprintf("%d", len([]rune(text))) + " 字到剪贴板"
 	a.mu.Unlock()
 	if a.win != nil {
 		a.win.Update(func() {})

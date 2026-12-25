@@ -183,3 +183,37 @@ func TestOverlayToggleVocabAndConfigNormalization(t *testing.T) {
 		t.Fatalf("unexpected overlay config: %+v", ov)
 	}
 }
+
+func TestBuildOverlayConfigIncludesColorsForAllDaylightThemes(t *testing.T) {
+	for _, id := range []string{"sky", "mint", "violet", "coral", "paper"} {
+		cfg := DefaultConfig()
+		cfg.AccentTheme = id
+		ov := buildOverlayConfig(cfg, true)
+		if ov.Theme != id {
+			t.Fatalf("theme %q normalized unexpectedly to %q", id, ov.Theme)
+		}
+		if ov.Colors.Surface == "" || ov.Colors.Accent == "" || ov.Colors.Scrim == "" {
+			t.Fatalf("theme %q missing overlay color tokens: %+v", id, ov.Colors)
+		}
+		if id == "paper" {
+			for name, val := range map[string]string{
+				"surface":     ov.Colors.Surface,
+				"surfaceElev": ov.Colors.SurfaceElev,
+				"accentText":  ov.Colors.AccentText,
+			} {
+				if strings.EqualFold(val, "#FFFFFF") {
+					t.Errorf("paper theme must not emit #FFFFFF for %s", name)
+				}
+			}
+		}
+	}
+
+	for _, legacy := range []string{"dark", "classic", ""} {
+		cfg := DefaultConfig()
+		cfg.AccentTheme = legacy
+		ov := buildOverlayConfig(cfg, true)
+		if ov.Theme != "sky" {
+			t.Errorf("legacy theme %q should normalize to sky, got %q", legacy, ov.Theme)
+		}
+	}
+}

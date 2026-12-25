@@ -173,12 +173,37 @@ func recognizeIndraWithRetries(ctx context.Context, img image.Image) (string, er
 	return best, nil
 }
 
+func formatOCRErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.TrimSpace(err.Error())
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "model") || strings.Contains(msg, "模型") || !indraAvailable() {
+		if !strings.Contains(msg, "设置") {
+			return msg + "（可在「设置 → 翻译」检查离线 OCR 模型或切换到 AI 看图识别）"
+		}
+	}
+	return msg
+}
+
 func (a *app) TriggerScreenshotOCR() {
 	a.hideSelIcon()
 	StartNativeSnip(func(rect winRect, imgPath string) {
 		a.beginScreenshotOCR(rect, imgPath)
 	}, func(err error) {
 		log.Printf("fastDictionary: screenshot failed: %v", err)
+		a.mu.Lock()
+		a.mode = modeTranslate
+		a.isScreenshotMode = true
+		a.ocrBusy = false
+		a.ocrError = "截图失败：" + err.Error()
+		win := a.win
+		a.mu.Unlock()
+		if win != nil && !win.IsDestroyed() {
+			win.ShowInactive()
+			win.Update(func() {})
+		}
 	})
 }
 
@@ -305,7 +330,7 @@ func (a *app) recognizeScreenshot(imgPath string) {
 		a.ocrBusy = false
 		a.ocrCancel = nil
 		if err != nil {
-			a.ocrError = err.Error()
+			a.ocrError = formatOCRErrorMessage(err)
 			a.ocrText = ""
 			a.mu.Unlock()
 			log.Printf("fastDictionary: OCR failed: %v", err)
@@ -364,10 +389,10 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 			ui.Text(c, "截图原文").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
 			ui.Spacer(c).Grow(1)
 			if s.source != "" {
-				if renderIconButton(c, iconCopy, "复制原文", 26, 13, false).Clicked() {
+				if renderIconButton(c, iconCopy, "复制原文", HeightIconMd, 14, false).Clicked() {
 					a.copyToClipboard(s.source)
 				}
-				if renderIconButton(c, iconSpeak, "朗读原文", 26, 13, false).Clicked() {
+				if renderIconButton(c, iconSpeak, "朗读原文", HeightIconMd, 14, false).Clicked() {
 					PlaySpeechLang(s.source, a.speechLang(), false)
 				}
 			}
@@ -375,7 +400,7 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 			if s.snipExpanded {
 				label = "收起截图"
 			}
-			if SecondaryButton(c, t, label).Height(HeightIconSm).Padding(0, Space2).Clicked() {
+			if SecondaryButton(c, t, label).Height(HeightCompact).Padding(0, Space2).Clicked() {
 				a.mu.Lock()
 				a.snipExpanded = !a.snipExpanded
 				a.mu.Unlock()
@@ -394,24 +419,30 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 				a.stopScreenshotOCR()
 				a.mu.Lock()
 				a.ocrError = "已取消识别。可以重试或重新截图。"
+				win := a.win
 				a.mu.Unlock()
+				if win != nil && !win.IsDestroyed() {
+					win.Update(func() {})
+				}
 			}
 		})
 		return
 	}
-	if ocrShowErrorBox(s) {
-		ui.Box(c).FillWidth().Padding(Space2, Space3).Radius(RadiusSM).Background(dangerSoft(t)).Border(1, dangerLine(t)).Children(func() {
-			ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-				ui.Text(c, s.ocrError).Font(fontUI).FontSize(FontHelper).TextColor(at.Danger).Wrap()
-				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					if SecondaryButton(c, t, "重新识别").Height(HeightCompact).Clicked() {
+	hasErr := ocrShowErrorBox(s)
+	if hasErr {
+		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Background(dangerSoft(t)).Children(func() {
+			ui.Box(c).Width(inkRuleWidth).Background(at.Danger)
+			ui.Column(c).Grow(1).Padding(Space2, Space3).Gap(Space2).Children(func() {
+				ui.Text(c, s.ocrError).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Danger).Wrap()
+				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+					if PrimaryButton(c, t, "重新识别").Height(HeightControl).Clicked() {
 						a.retryScreenshotOCR()
 					}
-					if SecondaryButton(c, t, "重新截图").Height(HeightCompact).Clicked() {
+					if SecondaryButton(c, t, "重新截图").Height(HeightControl).Clicked() {
 						a.TriggerScreenshotOCR()
 					}
 					if LoadingSecondaryButton(c, t, "AI 精翻", "AI 精翻处理中…", s.aiRefining, iconSparkles).
-						Height(HeightCompact).Tooltip("把截图发给 AI 核对原文并翻译，避免 OCR 错字").Clicked() {
+						Height(HeightControl).Tooltip("把截图发给 AI 核对原文并翻译，避免 OCR 错字").Clicked() {
 						a.visionRefine()
 					}
 				})
@@ -423,7 +454,7 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 			a.ocrTextDraft = s.ocrText
 			a.ocrTextSynced = s.ocrText
 		}
-		ui.Text(c, "识别原文 · 可直接修正（回车翻译 · Shift+回车换行）").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
+		ui.Text(c, "识别原文 · 可直接修正（回车翻译 · Shift+回车换行）").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec)
 		ta := ui.TextArea(c, &a.ocrTextDraft).Height(72).FillWidth().
 			Placeholder("识别结果会出现在这里，也可直接输入文字 · 回车快速翻译 · Shift+回车换行").
 			OnTextKey(func(k ui.TextKey) bool {
@@ -443,21 +474,29 @@ func (a *app) renderScreenshotSource(c *ui.Context, t *ui.Theme, s snapshot) {
 			a.ocrText = a.ocrTextDraft
 			a.mu.Unlock()
 		}
-		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-			if PrimaryButton(c, t, "翻译修正后的原文").Height(HeightCompact).Clicked() {
-				a.translateEditedScreenshot()
-			}
-			if SecondaryButton(c, t, "重试").Height(HeightCompact).Tooltip("重新识别当前截图").Clicked() {
-				a.retryScreenshotOCR()
-			}
-			if SecondaryButton(c, t, "重新截图").Height(HeightCompact).Clicked() {
-				a.TriggerScreenshotOCR()
-			}
-			if LoadingSecondaryButton(c, t, "AI 精翻", "AI 精翻处理中…", s.aiRefining, iconSparkles).
-				Height(HeightCompact).Tooltip("把截图发给 AI 核对原文并翻译，避免 OCR 错字").Clicked() {
-				a.visionRefine()
-			}
-		})
+		if !hasErr {
+			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+				if PrimaryButton(c, t, "翻译修正后的原文").Height(HeightControl).Clicked() {
+					a.translateEditedScreenshot()
+				}
+				if SecondaryButton(c, t, "重试").Height(HeightControl).Tooltip("重新识别当前截图").Clicked() {
+					a.retryScreenshotOCR()
+				}
+				if SecondaryButton(c, t, "重新截图").Height(HeightControl).Clicked() {
+					a.TriggerScreenshotOCR()
+				}
+				if LoadingSecondaryButton(c, t, "AI 精翻", "AI 精翻处理中…", s.aiRefining, iconSparkles).
+					Height(HeightControl).Tooltip("把截图发给 AI 核对原文并翻译，避免 OCR 错字").Clicked() {
+					a.visionRefine()
+				}
+			})
+		} else if strings.TrimSpace(s.ocrText) != "" {
+			ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
+				if SecondaryButton(c, t, "翻译修正后的原文").Height(HeightControl).Clicked() {
+					a.translateEditedScreenshot()
+				}
+			})
+		}
 	}
 }
 

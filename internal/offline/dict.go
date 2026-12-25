@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Entry struct {
@@ -88,10 +89,12 @@ func (e Entry) ExchangeLabel() string {
 type Store struct {
 	Paths []string
 
-	once  sync.Once
-	mu    sync.RWMutex
-	idx   *flatIndex
-	ready atomic.Bool
+	loadMu    sync.Mutex
+	nextRetry time.Time
+	mu        sync.RWMutex
+	idx       *flatIndex
+	ready     atomic.Bool
+	errMsg    string
 }
 
 func (s *Store) currentIndex() *flatIndex {
@@ -102,11 +105,18 @@ func (s *Store) currentIndex() *flatIndex {
 }
 
 func (s *Store) Close() error {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
 	s.mu.Lock()
 	idx := s.idx
 	s.idx = nil
-	s.ready.Store(false)
+	s.errMsg = "离线词库未加载"
+	s.nextRetry = time.Time{}
 	s.mu.Unlock()
+	s.ready.Store(false)
+	if idx == nil {
+		return nil
+	}
 	return idx.close()
 }
 
@@ -171,11 +181,41 @@ func WarmAsync(onReady func()) {
 				log.Printf("fastDictionary: panic in offline.WarmAsync: %v", r)
 			}
 		}()
-		defaultStore.load()
-		if onReady != nil {
-			onReady()
+		// Android asset extraction on first launch can take several seconds; retry until
+		// ready instead of burning a one-shot load on an empty/missing path.
+		for attempt := 0; attempt < 20; attempt++ {
+			defaultStore.load()
+			if defaultStore.ready.Load() {
+				if onReady != nil {
+					onReady()
+				}
+				return
+			}
+			if onReady != nil {
+				onReady()
+			}
+			time.Sleep(3 * time.Second)
 		}
 	}()
+}
+
+// LoadStatus reports whether the offline dictionary is genuinely ready and a
+// short human-readable reason when it is not.
+func LoadStatus() (bool, string) {
+	return defaultStore.LoadStatus()
+}
+
+func (s *Store) LoadStatus() (bool, string) {
+	if s.ready.Load() {
+		return true, ""
+	}
+	s.mu.RLock()
+	msg := s.errMsg
+	s.mu.RUnlock()
+	if msg == "" {
+		msg = "离线词库尚未加载"
+	}
+	return false, msg
 }
 
 func WordsByTag(tag string, limit int) []Entry {
@@ -199,82 +239,105 @@ func fallbackIndexDir() string {
 }
 
 func (s *Store) load() {
-	s.once.Do(func() {
-		defer s.ready.Store(true)
-		paths := s.Paths
-		if len(paths) == 0 {
-			paths = DefaultPaths()
-		}
-		fbDir := fallbackIndexDir()
-		for _, p := range paths {
-			info, err := os.Stat(p)
-			if err != nil {
-				continue
-			}
-			srcSize := info.Size()
-			srcMod := info.ModTime().UnixNano()
-			idxPath := p + ".fdix"
-			if idx, ok := loadFlatIndexFile(idxPath, srcSize, srcMod); ok {
-				s.mu.Lock()
-				s.idx = idx
-				s.mu.Unlock()
-				return
-			}
-			var cacheIdxPath string
-			if fbDir != "" {
-				cacheIdxPath = filepath.Join(fbDir, filepath.Base(p)+".fdix")
-				if idx, ok := loadFlatIndexFile(cacheIdxPath, srcSize, srcMod); ok {
-					s.mu.Lock()
-					s.idx = idx
-					s.mu.Unlock()
-					return
-				}
-			}
-			f, err := os.Open(p)
-			if err != nil {
-				continue
-			}
-			var magic [2]byte
-			n, _ := f.Read(magic[:])
-			_, _ = f.Seek(0, io.SeekStart)
-			isGzip := (n == 2 && magic[0] == 0x1f && magic[1] == 0x8b) || strings.HasSuffix(strings.ToLower(p), ".gz")
+	if s.ready.Load() {
+		return
+	}
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+	if s.ready.Load() {
+		return
+	}
+	if !s.nextRetry.IsZero() && time.Now().Before(s.nextRetry) {
+		return
+	}
 
-			var r io.Reader = f
-			var idx *flatIndex
-			if isGzip {
-				gz, gzErr := gzip.NewReader(f)
-				if gzErr != nil {
-					f.Close()
-					continue
-				}
-				r = gz
-				idx, err = buildFlatIndex(r, srcSize, srcMod)
-				gz.Close()
-			} else {
-				idx, err = buildFlatIndex(r, srcSize, srcMod)
-			}
-			f.Close()
-			if err == nil && idx != nil && idx.entryCount > 0 {
-				writtenPath := ""
-				if writeFlatIndexFile(idxPath, idx.data) == nil {
-					writtenPath = idxPath
-				} else if cacheIdxPath != "" {
-					if _ = os.MkdirAll(filepath.Dir(cacheIdxPath), 0o755); writeFlatIndexFile(cacheIdxPath, idx.data) == nil {
-						writtenPath = cacheIdxPath
-					}
-				}
-				if writtenPath != "" && runtime.GOOS != "windows" {
-					if mapped, ok := loadFlatIndexFile(writtenPath, srcSize, srcMod); ok {
-						idx = mapped
-					}
-				}
-				s.mu.Lock()
-				s.idx = idx
-				s.mu.Unlock()
+	paths := s.Paths
+	if len(paths) == 0 {
+		paths = DefaultPaths()
+	}
+	fbDir := fallbackIndexDir()
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		srcSize := info.Size()
+		srcMod := info.ModTime().UnixNano()
+		idxPath := p + ".fdix"
+		if idx, ok := loadFlatIndexFile(idxPath, srcSize, srcMod); ok && idx != nil && idx.entryCount > 0 {
+			s.markReady(idx)
+			return
+		}
+		cacheIdxPath := ""
+		if fbDir != "" {
+			cacheIdxPath = filepath.Join(fbDir, filepath.Base(p)+".fdix")
+			if idx, ok := loadFlatIndexFile(cacheIdxPath, srcSize, srcMod); ok && idx != nil && idx.entryCount > 0 {
+				s.markReady(idx)
 				return
 			}
 		}
-	})
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		var magic [2]byte
+		n, _ := f.Read(magic[:])
+		_, _ = f.Seek(0, io.SeekStart)
+		isGzip := (n == 2 && magic[0] == 0x1f && magic[1] == 0x8b) || strings.HasSuffix(strings.ToLower(p), ".gz")
+
+		var r io.Reader = f
+		var idx *flatIndex
+		if isGzip {
+			gz, gzErr := gzip.NewReader(f)
+			if gzErr != nil {
+				f.Close()
+				continue
+			}
+			r = gz
+			idx, err = buildFlatIndex(r, srcSize, srcMod)
+			gz.Close()
+		} else {
+			idx, err = buildFlatIndex(r, srcSize, srcMod)
+		}
+		f.Close()
+		if err == nil && idx != nil && idx.entryCount > 0 {
+			writtenPath := ""
+			if writeFlatIndexFile(idxPath, idx.data) == nil {
+				writtenPath = idxPath
+			} else if cacheIdxPath != "" {
+				if _ = os.MkdirAll(filepath.Dir(cacheIdxPath), 0o755); writeFlatIndexFile(cacheIdxPath, idx.data) == nil {
+					writtenPath = cacheIdxPath
+				}
+			}
+			if writtenPath != "" && runtime.GOOS != "windows" {
+				if mapped, ok := loadFlatIndexFile(writtenPath, srcSize, srcMod); ok && mapped != nil && mapped.entryCount > 0 {
+					_ = idx.close()
+					idx = mapped
+				}
+			}
+			s.markReady(idx)
+			return
+		}
+	}
+
+	s.ready.Store(false)
+	s.nextRetry = time.Now().Add(3 * time.Second)
+	s.mu.Lock()
+	s.errMsg = "离线词库文件缺失或尚未就绪，当前使用在线翻译"
+	s.mu.Unlock()
+	log.Printf("fastDictionary: offline dictionary not ready (checked %d paths); will retry after backoff", len(paths))
+}
+
+func (s *Store) markReady(idx *flatIndex) {
+	s.mu.Lock()
+	old := s.idx
+	s.idx = idx
+	s.errMsg = ""
+	s.mu.Unlock()
+	s.ready.Store(true)
+	if old != nil && old != idx {
+		_ = old.close()
+	}
 }
 
 func (s *Store) PrefixSearch(prefix string, limit int) []Entry {

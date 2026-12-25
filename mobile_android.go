@@ -17,16 +17,17 @@ import (
 )
 
 type mobileNavItem struct {
-	id    string
-	label string
-	icon  *ui.SVG
+	id         string
+	label      string
+	icon       *ui.SVG
+	activeIcon *ui.SVG
 }
 
 var mobileNavItems = []mobileNavItem{
-	{"home", "查词", iconSearch},
-	{"split_translate", "翻译", iconTranslate},
-	{"vocabulary", "背词", iconBookmark},
-	{"general", "设置", iconGear},
+	{"home", "查词", iconSearch, iconSearchFill},
+	{"split_translate", "翻译", iconTranslate, iconTranslateFill},
+	{"vocabulary", "生词", iconBookmark, iconBookmarkFill},
+	{"general", "设置", iconGear, iconGearFill},
 }
 
 var (
@@ -35,7 +36,7 @@ var (
 	mobileLastURLTS        string
 	mobilePreferUS         = true
 	mobileOverlayStatus    androidlookup.OverlayStatus
-	mobileOverlayAutoStart bool
+	mobileOverlayEntryMode = overlayEntryTile
 )
 
 func fixDoubledLettersAll(text string) string {
@@ -75,52 +76,33 @@ func (a *app) refreshAndroidOverlayStatus() {
 	go func() {
 		defer recoverLog("mobile_android.go:refreshAndroidOverlayStatus")
 		st := androidlookup.GetOverlayStatus()
+		mode := normalizeOverlayEntryMode(androidlookup.GetOverlayEntryMode())
 		mygo.RunOnMain(func() {
 			mobileOverlayStatus = st
-			if mobileOverlayAutoStart && st.HasPermission && !st.Running {
-				mobileOverlayAutoStart = false
-				a.toggleAndroidFloatingOverlay(true)
-				return
-			}
+			mobileOverlayEntryMode = mode
 			a.settingsRefresh()
 		})
 	}()
 }
 
-func (a *app) toggleAndroidFloatingOverlay(enable bool) {
-	if enable {
-		go func() {
-			defer recoverLog("mobile_android.go:enableFloatingOverlay")
-			st := androidlookup.GetOverlayStatus()
-			if !st.HasPermission {
-				mygo.RunOnMain(func() {
-					mobileOverlayStatus = st
-					mobileOverlayAutoStart = true
-					a.setActionSavedMsg("请开启「显示在其他应用上层」权限")
-					a.settingsRefresh()
-				})
-				_ = androidlookup.RequestOverlayPermission()
-				return
-			}
-			next, err := androidlookup.SetFloatingEnabled(true)
-			mygo.RunOnMain(func() {
-				mobileOverlayAutoStart = false
-				mobileOverlayStatus = next
-				if err == nil && next.Running {
-					a.setActionSavedMsg("悬浮翻译球已开启")
-				}
-				a.settingsRefresh()
-			})
-		}()
-		return
-	}
-	mobileOverlayAutoStart = false
+func (a *app) setAndroidOverlayEntryMode(mode string) {
+	nextMode := normalizeOverlayEntryMode(mode)
+	mobileOverlayEntryMode = nextMode
 	go func() {
-		defer recoverLog("mobile_android.go:disableFloatingOverlay")
-		next, _ := androidlookup.SetFloatingEnabled(false)
+		defer recoverLog("mobile_android.go:setAndroidOverlayEntryMode")
+		st, err := androidlookup.SetOverlayEntryMode(nextMode)
 		mygo.RunOnMain(func() {
-			mobileOverlayStatus = next
-			a.setActionSavedMsg("悬浮翻译球已关闭")
+			mobileOverlayStatus = st
+			if err != nil {
+				a.setActionSavedMsg("切换悬浮方式失败：" + err.Error())
+			} else {
+				switch nextMode {
+				case overlayEntryTile:
+					a.setActionSavedMsg("已切到快捷磁贴单次卡片（用完即收）")
+				case overlayEntryOff:
+					a.setActionSavedMsg("已关闭悬浮，可使用长按菜单「fast词典」翻译")
+				}
+			}
 			a.settingsRefresh()
 		})
 	}()
@@ -128,13 +110,10 @@ func (a *app) toggleAndroidFloatingOverlay(enable bool) {
 
 func initAndroidDefaults(a *app) {
 	cfg := a.store.Get()
-	changed := false
-	if cfg.EngineMode == "" || cfg.EngineMode == "tencent" {
-		changed = true
-	}
-	if cfg.AIEnabled && cfg.AIKey == "" && cfg.AIKeyEnc == "" {
-		changed = true
-	}
+	normTheme := normalizeAccentTheme(cfg.AccentTheme)
+	changed := cfg.EngineMode == "" || cfg.EngineMode == "tencent" ||
+		(cfg.AIEnabled && cfg.AIKey == "" && cfg.AIKeyEnc == "") ||
+		cfg.AccentTheme != normTheme
 	if changed {
 		a.store.Update(func(c *Config) {
 			if c.EngineMode == "" || c.EngineMode == "tencent" {
@@ -143,6 +122,7 @@ func initAndroidDefaults(a *app) {
 			if c.AIEnabled && c.AIKey == "" && c.AIKeyEnc == "" {
 				c.AIEnabled = false
 			}
+			c.AccentTheme = normalizeAccentTheme(c.AccentTheme)
 		})
 	}
 }
@@ -207,9 +187,6 @@ func runMobileApp(a *app) bool {
 
 	androidlookup.OnOverlayStateChanged(func(st androidlookup.OverlayStatus) {
 		mobileOverlayStatus = st
-		if st.Running {
-			mobileOverlayAutoStart = false
-		}
 		a.settingsRefresh()
 	})
 
@@ -282,8 +259,10 @@ func runMobileApp(a *app) bool {
 			defer recoverLog("mobile_android.go:notifyGoReady")
 			_ = androidlookup.NotifyGoReady(buildOverlayConfig(a.store.Get(), mobilePreferUS))
 			st := androidlookup.GetOverlayStatus()
+			mode := normalizeOverlayEntryMode(androidlookup.GetOverlayEntryMode())
 			mygo.RunOnMain(func() {
 				mobileOverlayStatus = st
+				mobileOverlayEntryMode = mode
 				a.settingsRefresh()
 			})
 		}()
@@ -303,33 +282,63 @@ func runMobileApp(a *app) bool {
 }
 
 func (a *app) handleMobileBack() bool {
-	if mobileLangSheetOpen {
+	sheetOpen := mobileLangSheetOpen || mobileSourceSheetOpen || mobileClearSheetOpen
+	sessionActive := mobileSession != nil && mobileSession.Active
+	a.mu.Lock()
+	dictQuery := a.home.dictQuery
+	translateIn := a.home.input
+	a.mu.Unlock()
+
+	action := mobileResolveBackAction(
+		sheetOpen,
+		sessionActive,
+		a.page,
+		mobileVocabSubPage,
+		mobileDictShowList,
+		dictQuery,
+		translateIn,
+	)
+
+	switch action {
+	case mobileBackCloseSheet:
 		mobileLangSheetOpen = false
+		mobileSourceSheetOpen = false
+		mobileClearSheetOpen = false
 		a.settingsRefresh()
 		return true
-	}
-	if mobileSession != nil && mobileSession.Active {
+	case mobileBackCloseSession:
 		stopMobileSpeak()
 		mobileSession = nil
 		a.settingsRefresh()
 		return true
-	}
-	if a.page == "vocabulary" && mobileVocabSubPage != vocabSubHome {
+	case mobileBackVocabHome:
 		mobileVocabSubPage = vocabSubHome
 		a.settingsRefresh()
 		return true
-	}
-	if a.page == "home" && !mobileDictShowList {
+	case mobileBackDictList:
 		mobileDictShowList = true
 		a.settingsRefresh()
 		return true
-	}
-	if a.page != "" && a.page != "home" {
+	case mobileBackClearDictInput:
+		mobileDictInput = ""
+		a.mu.Lock()
+		a.home.dictQuery = ""
+		a.mu.Unlock()
+		mobileDictScroll.Y = 0
+		a.settingsRefresh()
+		return true
+	case mobileBackClearTranslateInput:
+		mobileTranslateInput = ""
+		a.homeClear()
+		a.settingsRefresh()
+		return true
+	case mobileBackHomeTab:
 		a.page = "home"
 		a.settingsRefresh()
 		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func (a *app) drainMobileToast(c *ui.Context) {
@@ -366,70 +375,78 @@ func (a *app) mobileView(c *ui.Context) {
 	}
 	a.drainMobileToast(c)
 
-	_, _, bottomInset, _ := c.SafeArea()
+	topInset, _, bottomInset, _ := c.SafeArea()
 	keyboardOpen := bottomInset > 120
 	inStudySession := a.page == "vocabulary" && mobileSession != nil && mobileSession.Active
 
-	ui.Column(c).FillWidth().FillHeight().Background(at.Surface).Children(func() {
+	ui.Column(c).FillWidth().FillHeight().Background(at.Surface).Padding(topInset, 0, 0, 0).Children(func() {
 		ui.Box(c).FillWidth().Grow(1).Background(at.Surface).Clip().Children(func() {
 			switch a.page {
 			case "home":
-				a.renderMobileDictView(c, t, at, cfg)
+				a.renderMobileDictView(c, t, at, cfg, bottomInset)
 			case "split_translate":
-				a.renderMobileTranslateView(c, t, at, cfg)
+				a.renderMobileTranslateView(c, t, at, cfg, bottomInset)
 			case "vocabulary":
-				a.renderMobileVocabView(c, t, at, cfg)
+				a.renderMobileVocabView(c, t, at, cfg, bottomInset)
 			default:
-				a.renderMobileSettingsView(c, t, at, cfg)
+				a.renderMobileSettingsView(c, t, at, cfg, bottomInset)
 			}
 		})
 
 		if !inStudySession && !keyboardOpen {
 			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
-			a.renderMobileBottomBar(c, at)
+			a.renderMobileBottomBar(c, at, bottomInset)
 		}
 	})
 }
 
-func (a *app) renderMobileBottomBar(c *ui.Context, at AppTheme) {
+func (a *app) renderMobileBottomBar(c *ui.Context, at AppTheme, bottomInset float32) {
 	sum := GetStudyPlanStore().TodaySummaryCached(GetVocabularyStore(), time.Now())
 	todayRemain := sum.RemainingNew + sum.RemainingReview
-	ui.Row(c).FillWidth().Height(62).Background(at.Surface).
-		Padding(4, 8, 6, 8).AlignItems(ui.Center).Gap(4).Children(func() {
+	padBottom := bottomInset
+	if padBottom < 4 {
+		padBottom = 4
+	}
+	ui.Row(c).FillWidth().Background(at.Surface).
+		Padding(0, 4, padBottom, 4).AlignItems(ui.Center).Gap(2).Children(func() {
 		for _, item := range mobileNavItems {
 			active := a.page == item.id
 			if item.id == "general" && isSettingsSubPage(a.page) {
 				active = true
 			}
-			b := ui.ButtonBase(c).Key("mnav-" + item.id).Grow(1).Height(50).Radius(14).Center()
-			if active {
-				b.Background(at.AccentSoft)
-			} else if b.Pressed() {
+			b := ui.ButtonBase(c).Key("mnav-" + item.id).Grow(1).Height(56).Center().
+				Role(ui.RoleButton).Label(item.label).Background(ui.Transparent)
+			if b.Pressed() {
 				b.Background(at.SurfacePress)
-			} else {
-				b.Background(ui.Transparent)
 			}
 			fg := at.TextSec
-			weight := 400
 			if active {
 				fg = at.Accent
-				weight = 600
 			}
 			b.Children(func() {
-				ui.Column(c).AlignItems(ui.Center).Gap(3).Children(func() {
-					ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-						ui.Icon(c, item.icon).Size(19, 19).TextColor(fg)
+				ui.Column(c).FillWidth().FillHeight().AlignItems(ui.Center).Justify(ui.Center).Gap(3).Children(func() {
+					barColor := ui.Transparent
+					if active {
+						barColor = at.Accent
+					}
+					ui.Box(c).Width(24).Height(2).Background(barColor)
+					ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+						navIcon := item.icon
+						if active && item.activeIcon != nil {
+							navIcon = item.activeIcon
+						}
+						ui.Icon(c, navIcon).Size(19, 19).TextColor(fg)
 						if item.id == "vocabulary" && todayRemain > 0 {
 							badge := fmt.Sprintf("%d", todayRemain)
 							if todayRemain > 99 {
 								badge = "99+"
 							}
-							ui.Box(c).Padding(1, 5).Radius(8).Background(at.Accent).Children(func() {
-								ui.Text(c, badge).Font(fontUI).FontSize(10.5).FontWeight(600).TextColor(at.AccentText).SingleLine()
+							ui.Box(c).Padding(0, 5).Radius(RadiusXS).Background(at.AccentSoft).Children(func() {
+								ui.Text(c, badge).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 							})
 						}
 					})
-					ui.Text(c, item.label).Font(fontUI).FontSize(12).FontWeight(weight).TextColor(fg).SingleLine()
+					ui.Text(c, item.label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(fg).SingleLine()
 				})
 			})
 			if b.Clicked() && !active {

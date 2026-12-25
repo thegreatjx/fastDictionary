@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"math"
 	"strings"
 	"sync"
 	"syscall"
@@ -149,16 +150,8 @@ func (a *app) showSelIcon(px, py int32, text string) {
 	gen := a.sel.gen
 	a.mu.Unlock()
 
-	win.SetSize(chipWindowWidth(width), chipWindowHeight())
+	win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: chipWindowWidth(width), Height: chipWindowHeight()})
 	win.SetAlwaysOnTop(true)
-
-	a.mu.Lock()
-	stillValid := a.sel.shown && a.sel.gen == gen
-	a.mu.Unlock()
-	if !stillValid {
-		return
-	}
-	win.ShowInactive()
 
 	mygo.RunOnMain(func() {
 		a.mu.Lock()
@@ -171,34 +164,32 @@ func (a *app) showSelIcon(px, py int32, text string) {
 			return
 		}
 		hwnd := win.NativeHandle()
-		if hwnd == 0 {
+		if hwnd != 0 {
+			ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
+			want := ex | wsExNoActivate
+			if want != ex {
+				procSetWindowLongPtr.Call(hwnd, gwlExStyle, want)
+			}
+			clearChipFrame(hwnd)
+			a.placeChipWindow(hwnd, x, y, false)
+			var rr winRect
+			procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rr)))
+			log.Printf("fastDictionary: after placeChipWindow(%d,%d): hwnd=%#x rect=(%d,%d %dx%d)",
+				x, y, hwnd, rr.Left, rr.Top, rr.Right-rr.Left, rr.Bottom-rr.Top)
+		}
+		a.mu.Lock()
+		stillValid := a.sel.shown && a.sel.gen == gen
+		a.mu.Unlock()
+		if !stillValid {
+			if !win.IsDestroyed() {
+				win.Hide()
+			}
 			return
 		}
-		ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
-		// Panel 已设 WS_EX_TOOLWINDOW；mygo 把 Focusable 写死为 true，NOACTIVATE 只能手动补。
-		want := ex | wsExNoActivate
-		if want != ex {
-			procSetWindowLongPtr.Call(hwnd, gwlExStyle, want)
-		}
-		clearChipFrame(hwnd)
-		a.placeChipWindow(hwnd, x, y)
-		if want != ex {
-			a.placeChipWindow(hwnd, x, y)
-		}
-		var rr winRect
-		procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rr)))
-		log.Printf("fastDictionary: after placeChipWindow(%d,%d): hwnd=%#x rect=(%d,%d %dx%d)",
-			x, y, hwnd, rr.Left, rr.Top, rr.Right-rr.Left, rr.Bottom-rr.Top)
+		win.ShowInactive()
+		win.Update(func() {})
+		armChipHover()
 	})
-	win.Update(func() {})
-
-	a.mu.Lock()
-	stillValid = a.sel.shown && a.sel.gen == gen
-	a.mu.Unlock()
-	if !stillValid {
-		return
-	}
-	armChipHover()
 
 	go a.sampleChipPointer(gen)
 }
@@ -244,7 +235,14 @@ func chipDPIForDIP(displays []geomDisplay, primary geomDisplay, x, y int) int {
 	return int(scaleOf(primary)*96 + 0.5)
 }
 
-func (a *app) placeChipWindow(hwnd uintptr, x, y int) {
+func roundDipToPx(v, dpi int) int32 {
+	if v >= 0 {
+		return int32((v*dpi + 48) / 96)
+	}
+	return int32((v*dpi - 48) / 96)
+}
+
+func (a *app) placeChipWindow(hwnd uintptr, x, y int, show bool) {
 	geom := a.chipTip.geomSnapshot()
 	var dpi int
 	if len(geom.displays) > 0 {
@@ -252,18 +250,20 @@ func (a *app) placeChipWindow(hwnd uintptr, x, y int) {
 	} else {
 		dpi = monitorDPIAt(x, y)
 	}
-	px := int32((x*dpi + 48) / 96)
-	py := int32((y*dpi + 48) / 96)
-	w := int32((chipWindowWidth(a.currentSelectionChipWidth())*dpi + 48) / 96)
-	h := int32((chipWindowHeight()*dpi + 48) / 96)
+	px := roundDipToPx(x, dpi)
+	py := roundDipToPx(y, dpi)
+	w := roundDipToPx(chipWindowWidth(a.currentSelectionChipWidth()), dpi)
+	h := roundDipToPx(chipWindowHeight(), dpi)
 	const (
-		swpNoZOrder   = 0x0004
 		swpNoActivate = 0x0010
+		swpShowWindow = 0x0040
 		hwndTopmost   = ^uintptr(0)
 	)
-	const swpShowWindow = 0x0040
-	procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(px), uintptr(py), uintptr(w), uintptr(h),
-		swpNoActivate|swpShowWindow)
+	flags := uintptr(swpNoActivate)
+	if show {
+		flags |= swpShowWindow
+	}
+	procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(px), uintptr(py), uintptr(w), uintptr(h), flags)
 }
 
 // Win11 给顶层窗口画 1px DWM 边框，会压住胶囊描边；Win10 调用失败可忽略。
@@ -613,23 +613,12 @@ func (a *app) raiseChipTip(label string, anchor ui.Rect) {
 		win.SetAnchor(anchorRect)
 	}
 	t.mu.Lock()
-	stale := t.gen != gen
+	stale := t.gen != gen || !t.shown
 	t.mu.Unlock()
 	if stale {
 		return
 	}
 	win.ShowInactive()
-	mygo.RunOnMain(func() {
-		t.mu.Lock()
-		stale := t.gen != gen || !t.shown
-		t.mu.Unlock()
-		if stale {
-			win.Hide()
-			return
-		}
-		win.SetSize(width, chipTipHeight)
-		win.SetAnchor(anchorRect)
-	})
 	win.Update(func() {})
 }
 
@@ -787,11 +776,11 @@ func physicalToDIPIn(displays []geomDisplay, primary geomDisplay, px, py int32) 
 		top := float64(d.Bounds.Y) * sf
 		if float64(px) >= left && float64(px) < left+float64(d.Bounds.Width)*sf &&
 			float64(py) >= top && float64(py) < top+float64(d.Bounds.Height)*sf {
-			return int(float64(px) / sf), int(float64(py) / sf)
+			return int(math.Round(float64(px) / sf)), int(math.Round(float64(py) / sf))
 		}
 	}
 	sf := scaleOf(primary)
-	return int(float64(px) / sf), int(float64(py) / sf)
+	return int(math.Round(float64(px) / sf)), int(math.Round(float64(py) / sf))
 }
 
 func workAreaAt(displays []geomDisplay, primary geomDisplay, x, y int) mygo.Rectangle {
@@ -985,7 +974,7 @@ func (a *app) showPopupText(m popupMode, text string) {
 		a.showPopup(m, text)
 		return
 	}
-	a.openPopupWithText(m, text)
+	a.openPopupWithTextPassive(m, text)
 }
 
 func (a *app) onGlobalMouseDown(px, py int32) {
@@ -1087,9 +1076,10 @@ func (a *app) selIconView(c *ui.Context) {
 				}
 				recordHit(a.chipIconButton(c, t, icon, chipToneInk, act.Name, func() {
 					a.actOnSelection(func(text string) {
-						a.openPopupAction(mode, text)
 						if mode == modeTranslate {
-							a.runAction(act.ID, text)
+							a.openPopupActionForID(mode, text, act.ID)
+						} else {
+							a.openPopupAction(mode, text)
 						}
 					})
 				}), act.Name)
@@ -1144,7 +1134,7 @@ const (
 	moreMenuHeight = 156
 )
 
-func (a *app) placeMoreMenuWindow(hwnd uintptr, x, y int) {
+func (a *app) placeMoreMenuWindow(hwnd uintptr, x, y int, show bool) {
 	geom := a.chipTip.geomSnapshot()
 	var dpi int
 	if len(geom.displays) > 0 {
@@ -1152,17 +1142,20 @@ func (a *app) placeMoreMenuWindow(hwnd uintptr, x, y int) {
 	} else {
 		dpi = monitorDPIAt(x, y)
 	}
-	px := int32((x*dpi + 48) / 96)
-	py := int32((y*dpi + 48) / 96)
-	w := int32((moreMenuWidth*dpi + 48) / 96)
-	h := int32((moreMenuHeight*dpi + 48) / 96)
+	px := roundDipToPx(x, dpi)
+	py := roundDipToPx(y, dpi)
+	w := roundDipToPx(moreMenuWidth, dpi)
+	h := roundDipToPx(moreMenuHeight, dpi)
 	const (
 		swpNoActivate = 0x0010
 		swpShowWindow = 0x0040
 		hwndTopmost   = ^uintptr(0)
 	)
-	procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(px), uintptr(py), uintptr(w), uintptr(h),
-		swpNoActivate|swpShowWindow)
+	flags := uintptr(swpNoActivate)
+	if show {
+		flags |= swpShowWindow
+	}
+	procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(px), uintptr(py), uintptr(w), uintptr(h), flags)
 }
 
 func (a *app) toggleMoreFlyout() {
@@ -1241,7 +1234,6 @@ func (a *app) toggleMoreFlyout() {
 
 	win.SetPosition(mx, my)
 	win.SetAlwaysOnTop(true)
-	win.ShowInactive()
 	mygo.RunOnMain(func() {
 		a.mu.Lock()
 		ok := a.moreFlyout == win && a.moreFlyoutShown && a.sel.shown && a.sel.gen == selGen
@@ -1253,18 +1245,18 @@ func (a *app) toggleMoreFlyout() {
 			return
 		}
 		hwnd := win.NativeHandle()
-		if hwnd == 0 {
-			return
+		if hwnd != 0 {
+			ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
+			want := ex | wsExNoActivate
+			if want != ex {
+				procSetWindowLongPtr.Call(hwnd, gwlExStyle, want)
+			}
+			clearChipFrame(hwnd)
+			a.placeMoreMenuWindow(hwnd, mx, my, false)
 		}
-		ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
-		want := ex | wsExNoActivate
-		if want != ex {
-			procSetWindowLongPtr.Call(hwnd, gwlExStyle, want)
-		}
-		clearChipFrame(hwnd)
-		a.placeMoreMenuWindow(hwnd, mx, my)
+		win.ShowInactive()
+		win.Update(func() {})
 	})
-	win.Update(func() {})
 }
 
 func (a *app) moreFlyoutView(c *ui.Context) {
@@ -1330,7 +1322,7 @@ func (a *app) chipMenuItem(c *ui.Context, t *ui.Theme, icon *ui.SVG, label strin
 	item.Children(func() {
 		ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).Size(14, 14).TextColor(iconFg)
-			ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(500).TextColor(fg).SingleLine()
+			ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(fg).SingleLine()
 		})
 	})
 	if !item.Clicked() {

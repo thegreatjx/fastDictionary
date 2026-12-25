@@ -213,6 +213,13 @@ type app struct {
 	feedbackText         string
 	feedbackAt           time.Time
 	feedbackTimer        *time.Timer
+	replaceUndoText      string
+	replaceUndoHWND      uintptr
+	replaceUndoExpiry    time.Time
+	replaceUndoTimer     *time.Timer
+	replaceErr           string
+	replaceFailedText    string
+	popupScroll          ui.ScrollState
 	tabStates            map[popupMode]*tabViewState
 
 	// 截图与 OCR 状态
@@ -285,6 +292,9 @@ type snapshot struct {
 	saveErr              string
 	savedDictTerm        string
 	copiedMsg            string
+	replaceUndoAvailable bool
+	replaceErr           string
+	replaceFailedText    string
 	showSlashes          bool
 	showTree             bool
 	notesSaved           bool
@@ -348,6 +358,7 @@ func (a *app) snap() snapshot {
 	if !a.feedbackVisibleLocked() {
 		copiedMsg, actionSavedMsg = "", ""
 	}
+	replaceUndoAvailable := a.replaceUndoText != "" && a.replaceUndoHWND != 0 && time.Now().Before(a.replaceUndoExpiry)
 	var notes []NoteItem
 	if len(a.notes) > 0 {
 		notes = append([]NoteItem(nil), a.notes...)
@@ -358,7 +369,7 @@ func (a *app) snap() snapshot {
 		dict: a.dict, gdict: a.gdict, aiText: a.aiText, aiBusy: a.aiBusy,
 		inputText: a.inputText, inputTargetMode: a.inputTargetMode, isWord: isWord(a.source), pinned: a.pinned, notes: notes, notesBusy: a.notesBusy, onlyTrunk: a.onlyTrunk, grammarResult: a.grammarResult, grammarResultPrefill: a.grammarResultPrefill, aiRefining: a.aiRefining, aiRefineErr: a.aiRefineErr,
 		contextSense: a.contextSense, contextSenseBusy: a.contextSenseBusy, contextSenseErr: a.contextSenseErr, contextSenseSentence: a.contextSenseSentence,
-		activeActionID: a.activeActionID, dictResult: a.dictResult, writingResult: a.writingResult, actionSavedMsg: actionSavedMsg, saveErr: a.saveErr, savedDictTerm: a.savedDictTerm, copiedMsg: copiedMsg, showSlashes: a.showSlashes, showTree: a.showTree, notesSaved: a.notesSaved, grammarSaved: a.grammarSaved, writingSaved: a.writingSaved, canReplaceInPlace: a.sourceHWND != 0,
+		activeActionID: a.activeActionID, dictResult: a.dictResult, writingResult: a.writingResult, actionSavedMsg: actionSavedMsg, saveErr: a.saveErr, savedDictTerm: a.savedDictTerm, copiedMsg: copiedMsg, replaceUndoAvailable: replaceUndoAvailable, replaceErr: a.replaceErr, replaceFailedText: a.replaceFailedText, showSlashes: a.showSlashes, showTree: a.showTree, notesSaved: a.notesSaved, grammarSaved: a.grammarSaved, writingSaved: a.writingSaved, canReplaceInPlace: a.sourceHWND != 0,
 		isScreenshotMode: a.isScreenshotMode, snipBitmap: a.snipBitmap, sourceExpanded: a.sourceExpanded,
 		snipExpanded: a.snipExpanded, notesExpanded: a.notesExpanded, ocrBusy: a.ocrBusy, ocrError: a.ocrError, ocrText: a.ocrText,
 		ocrCompare: a.ocrCompare, ocrExpanded: a.ocrExpanded, popupW: a.popupW,
@@ -483,9 +494,9 @@ func (a *app) switchMode(m popupMode) {
 	notice := ""
 	if (m == modeGrammar || m == modeWriting) && !isPopupModeEnabled(cfg, m) {
 		m = modeTranslate
-	} else if problem := cfg.AISetupProblem(); (m == modeGrammar || m == modeWriting) && problem != "" {
+	} else if problem := cfg.AISetupProblem(); (m == modeGrammar || m == modeWriting || m == modeDictionary) && problem != "" {
 		m = modeTranslate
-		notice = "AI 精翻暂不可用（" + problem + "），已使用机器翻译。可在 设置 → AI 精翻 中设置。"
+		notice = "AI 服务暂不可用（" + problem + "），已使用机器翻译。可在 设置 → AI 服务 中检查。"
 	}
 	a.stopScreenshotOCR()
 	a.mu.Lock()
@@ -531,11 +542,25 @@ func (a *app) switchMode(m popupMode) {
 	a.rerunCurrentMode(text)
 }
 
+func (a *app) clearReplaceUndoLocked() {
+	if a.replaceUndoTimer != nil {
+		a.replaceUndoTimer.Stop()
+		a.replaceUndoTimer = nil
+	}
+	a.replaceUndoText = ""
+	a.replaceUndoHWND = 0
+	a.replaceUndoExpiry = time.Time{}
+}
+
 func (a *app) resetPopupTransientLocked() {
+	a.grammarLayer = grammarLayerBackbone
 	a.onlyTrunk = false
 	a.showSlashes = false
 	a.showTree = false
 	a.activeActionID = ""
+	a.replaceErr = ""
+	a.replaceFailedText = ""
+	a.clearReplaceUndoLocked()
 }
 
 func (a *app) resetScreenshotPinLocked() {
@@ -545,13 +570,30 @@ func (a *app) resetScreenshotPinLocked() {
 	}
 }
 
+const replaceUndoTTL = 10 * time.Second
+
+var writeClipboardTextFunc = func(text string) {
+	mygo.Clipboard.WriteText(text)
+}
+
 func (a *app) replaceSelectionWithText(text string) {
 	a.mu.Lock()
 	hwnd := a.sourceHWND
+	orig := a.source
 	win := a.win
+	a.replaceErr = ""
+	a.replaceFailedText = ""
+	a.clearReplaceUndoLocked()
 	a.mu.Unlock()
 	if hwnd == 0 || strings.TrimSpace(text) == "" {
 		a.copyToClipboard(text)
+		a.mu.Lock()
+		a.replaceErr = "未检测到可写回的目标窗口，已为你复制到剪贴板"
+		a.replaceFailedText = text
+		a.mu.Unlock()
+		if win != nil && !win.IsDestroyed() {
+			win.Update(func() {})
+		}
 		return
 	}
 	if win != nil && !win.IsDestroyed() {
@@ -559,11 +601,144 @@ func (a *app) replaceSelectionWithText(text string) {
 	}
 	go func() {
 		defer recoverLog("popup.go:replaceSelectionWithText")
-		replaceSelectionFunc(hwnd, text)
+		ok := replaceSelectionFunc(hwnd, text)
+		a.mu.Lock()
+		if !ok {
+			a.replaceErr = "目标窗口不支持原地替换，已为你复制到剪贴板"
+			a.replaceFailedText = text
+			a.clearReplaceUndoLocked()
+		} else {
+			a.replaceErr = ""
+			a.replaceFailedText = ""
+			a.replaceUndoText = orig
+			a.replaceUndoHWND = hwnd
+			a.replaceUndoExpiry = time.Now().Add(replaceUndoTTL)
+			if a.replaceUndoTimer != nil {
+				a.replaceUndoTimer.Stop()
+			}
+			undoWin := a.win
+			a.replaceUndoTimer = time.AfterFunc(replaceUndoTTL, func() {
+				a.mu.Lock()
+				a.clearReplaceUndoLocked()
+				a.mu.Unlock()
+				if undoWin != nil && !undoWin.IsDestroyed() {
+					undoWin.Update(func() {})
+				}
+			})
+		}
+		curWin := a.win
+		a.mu.Unlock()
+		if !ok {
+			writeClipboardTextFunc(text)
+		}
+		if curWin != nil && !curWin.IsDestroyed() {
+			curWin.ShowInactive()
+			curWin.Update(func() {})
+		}
+	}()
+}
+
+func (a *app) undoLastReplace() {
+	a.mu.Lock()
+	hwnd := a.replaceUndoHWND
+	orig := a.replaceUndoText
+	expired := time.Now().After(a.replaceUndoExpiry)
+	a.clearReplaceUndoLocked()
+	win := a.win
+	a.mu.Unlock()
+	if hwnd == 0 || orig == "" || expired {
+		if win != nil && !win.IsDestroyed() {
+			win.Update(func() {})
+		}
+		return
+	}
+	if win != nil && !win.IsDestroyed() {
+		win.Hide()
+	}
+	go func() {
+		defer recoverLog("popup.go:undoLastReplace")
+		ok := replaceSelectionFunc(hwnd, orig)
+		a.mu.Lock()
+		if !ok {
+			a.replaceErr = "未能自动撤销写回，已把原文复制到剪贴板"
+			a.replaceFailedText = orig
+		} else {
+			a.replaceErr = ""
+			a.replaceFailedText = ""
+		}
+		curWin := a.win
+		a.mu.Unlock()
+		if !ok {
+			writeClipboardTextFunc(orig)
+		}
+		if curWin != nil && !curWin.IsDestroyed() {
+			curWin.ShowInactive()
+			curWin.Update(func() {})
+		}
 	}()
 }
 
 func (a *app) openPopupAction(m popupMode, text string) {
+	text, ok := a.showPopupForAction(m, text)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	a.resetPopupTransientLocked()
+	a.resetScreenshotPinLocked()
+	a.mu.Unlock()
+	if text != "" {
+		a.rerunCurrentMode(text)
+	}
+}
+
+func (a *app) openPopupWithText(m popupMode, text string) {
+	text, ok := a.showPopupWithText(m, text, true)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	a.resetPopupTransientLocked()
+	a.resetScreenshotPinLocked()
+	a.mu.Unlock()
+	if text != "" {
+		a.rerunCurrentMode(text)
+	}
+}
+
+func (a *app) openPopupActionForID(m popupMode, text, actionID string) {
+	text, ok := a.showPopupForAction(m, text)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	a.resetPopupTransientLocked()
+	a.resetScreenshotPinLocked()
+	a.mu.Unlock()
+	if text != "" {
+		if actionID != "" {
+			a.runAction(actionID, text)
+		} else {
+			a.rerunCurrentMode(text)
+		}
+	}
+}
+
+func (a *app) openPopupWithTextPassive(m popupMode, text string) {
+	text, ok := a.showPopupWithText(m, text, false)
+	if !ok {
+		return
+	}
+	a.mu.Lock()
+	a.resetPopupTransientLocked()
+	a.resetScreenshotPinLocked()
+	a.mu.Unlock()
+	if text != "" {
+		a.rerunCurrentMode(text)
+	}
+}
+
+func (a *app) showPopupForAction(m popupMode, text string) (string, bool) {
 	extHWND := externalForegroundWindow()
 	a.stopScreenshotOCR()
 	cfg := a.store.Get()
@@ -571,7 +746,7 @@ func (a *app) openPopupAction(m popupMode, text string) {
 	text = cleanSourceForLayout(raw, cfg.LayoutMode, false)
 	win := a.win
 	if win == nil {
-		return
+		return "", false
 	}
 
 	a.hideSelIcon()
@@ -630,7 +805,6 @@ func (a *app) openPopupAction(m popupMode, text string) {
 	a.notesSaved = false
 	a.grammarSaved = text != "" && nb.Contains("grammar", grammarAnalysisText(text))
 	a.writingSaved = text != "" && nb.Contains("writing", text)
-	a.resetPopupTransientLocked()
 	a.notes = nil
 	a.notesBusy = false
 	a.isScreenshotMode = false
@@ -639,7 +813,6 @@ func (a *app) openPopupAction(m popupMode, text string) {
 	a.notesExpanded = false
 	a.ocrText, a.ocrPath, a.ocrError = "", "", ""
 	a.ocrCompare, a.ocrExpanded = false, false
-	a.resetScreenshotPinLocked()
 	a.mu.Unlock()
 
 	win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: int(w), Height: initH})
@@ -647,13 +820,10 @@ func (a *app) openPopupAction(m popupMode, text string) {
 	win.Show()
 	win.Focus()
 	win.Update(func() {})
-
-	if text != "" {
-		a.rerunCurrentMode(text)
-	}
+	return text, true
 }
 
-func (a *app) openPopupWithText(m popupMode, text string) {
+func (a *app) showPopupWithText(m popupMode, text string, focus bool) (string, bool) {
 	extHWND := externalForegroundWindow()
 	a.stopScreenshotOCR()
 	cfg := a.store.Get()
@@ -661,7 +831,7 @@ func (a *app) openPopupWithText(m popupMode, text string) {
 	text = cleanSourceForLayout(raw, cfg.LayoutMode, false)
 	win := a.win
 	if win == nil {
-		return
+		return "", false
 	}
 
 	pt := mygo.Screen.CursorScreenPoint()
@@ -714,21 +884,20 @@ func (a *app) openPopupWithText(m popupMode, text string) {
 	a.notes, a.notesBusy, a.notesSaved, a.notesExpanded = nil, false, false, false
 	a.grammarSaved = text != "" && nb.Contains("grammar", grammarAnalysisText(text))
 	a.writingSaved = text != "" && nb.Contains("writing", text)
-	a.resetPopupTransientLocked()
 	a.isScreenshotMode, a.snipExpanded = false, false
 	a.snipBitmap = nil
 	a.ocrText, a.ocrPath, a.ocrError = "", "", ""
 	a.ocrCompare, a.ocrExpanded = false, false
-	a.resetScreenshotPinLocked()
 	a.mu.Unlock()
 
 	win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: int(w), Height: initH})
 	win.SetAlwaysOnTop(cfg.AlwaysOnTop)
-	win.Show()
-	win.Focus()
-	win.Update(func() {})
-
-	if text != "" {
-		a.rerunCurrentMode(text)
+	if focus {
+		win.Show()
+		win.Focus()
+	} else {
+		win.ShowInactive()
 	}
+	win.Update(func() {})
+	return text, true
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -14,6 +15,7 @@ func swapOCRRecognizer(t *testing.T, fake func(context.Context, string, string) 
 	return func() { recognizeImageFileIn = old }
 }
 
+// Contract updated per docs/DESIGN.md: formatOCRErrorMessage appends actionable guidance when offline OCR is unavailable.
 func waitForOCRGoroutine(t *testing.T, a *app, wantErr string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -21,7 +23,7 @@ func waitForOCRGoroutine(t *testing.T, a *app, wantErr string) {
 		a.mu.Lock()
 		got := a.ocrError
 		a.mu.Unlock()
-		if got == wantErr {
+		if got == wantErr || strings.HasPrefix(got, wantErr+"（") {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)

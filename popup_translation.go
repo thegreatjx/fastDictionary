@@ -40,6 +40,9 @@ func (a *app) renderPopupHeader(c *ui.Context, t *ui.Theme, cfg Config, s snapsh
 			if renderIconButton(c, iconClose, "关闭（Esc）", 30, 14, false).Clicked() && a.win != nil {
 				stopAudio()
 				a.stopScreenshotOCR()
+				a.mu.Lock()
+				a.clearReplaceUndoLocked()
+				a.mu.Unlock()
 				a.win.Hide()
 			}
 		})
@@ -124,7 +127,7 @@ func (a *app) renderPopupModeTabs(c *ui.Context, cfg Config, s snapshot) {
 	opts := enabledPopupModes(cfg)
 	if len(opts) <= 1 {
 		at := appTheme(c.Theme())
-		ui.Text(c, opts[0].label).Font(fontUI).FontSize(FontControl).FontWeight(600).
+		ui.Text(c, opts[0].label).Font(fontUI).FontSize(FontControl).FontWeight(400).
 			TextColor(at.Text).Padding(0, Space1).SingleLine()
 		return
 	}
@@ -141,7 +144,7 @@ func (a *app) renderCompactModeMenu(c *ui.Context, cfg Config, s snapshot) {
 	opts := enabledPopupModes(cfg)
 	if len(opts) <= 1 {
 		at := appTheme(c.Theme())
-		ui.Text(c, opts[0].label).Font(fontUI).FontSize(FontControl).FontWeight(600).
+		ui.Text(c, opts[0].label).Font(fontUI).FontSize(FontControl).FontWeight(400).
 			TextColor(at.Text).Padding(0, Space1).SingleLine()
 		return
 	}
@@ -231,7 +234,7 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 			a.renderScreenshotPairActions(c, t, cfg, s)
 		} else {
 			if (s.isScreenshotMode || hasMultiPara) && strings.Contains(s.target, "\n") {
-				if ui.Button(c, "段落对照").Height(24).Padding(1, 6).FontSize(10).Clicked() {
+				if SecondaryButton(c, t, "段落对照").Height(HeightCompact).Clicked() {
 					a.mu.Lock()
 					a.ocrCompare = true
 					a.mu.Unlock()
@@ -239,17 +242,14 @@ func (a *app) renderTranslationContent(c *ui.Context, t *ui.Theme, cfg Config, s
 				}
 			}
 			at := appTheme(t)
-			ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
-				Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-				ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-					ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
-						for _, para := range splitDisplayParagraphs(s.target) {
-							ui.Text(c, para).FontSize(15).FontWeight(400).
-								TextColor(at.Text).Wrap().LineHeight(1.6)
-						}
-					})
-					a.renderTranslationActionBar(c, t, cfg, s, false)
+			ui.Column(c).FillWidth().Gap(Space3).Padding(Space2, 0).Children(func() {
+				ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
+					for _, para := range splitDisplayParagraphs(s.target) {
+						ui.Text(c, para).FontSize(FontBody).FontWeight(400).
+							TextColor(at.Text).Wrap().LineHeight(1.6)
+					}
 				})
+				a.renderTranslationActionBar(c, t, cfg, s, false)
 			})
 		}
 	}
@@ -308,7 +308,7 @@ func (a *app) renderTranslationActionBar(c *ui.Context, t *ui.Theme, cfg Config,
 					btnNotes.Children(func() {
 						ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
 							ui.Icon(c, iconBookmark).Size(14, 14).TextColor(at.Accent)
-							ui.Text(c, btnText).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent)
+							ui.Text(c, btnText).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Accent)
 						})
 					})
 					if btnNotes.Clicked() {
@@ -370,134 +370,131 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 		headFont = fontUI
 	}
 
-	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusTrack).
-		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space2 + 2).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, headText).Font(headFont).FontSize(FontWordHead).
-					FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
-				copyIcon, copyTip := iconCopy, "复制原文"
-				if s.copiedMsg != "" {
-					copyIcon, copyTip = iconCheck, "已复制"
+	ui.Column(c).FillWidth().Gap(Space2+2).Padding(Space1, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+			ui.Text(c, headText).Font(headFont).FontSize(FontPopupHead).
+				FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
+			copyIcon, copyTip := iconCopy, "复制原文"
+			if s.copiedMsg != "" {
+				copyIcon, copyTip = iconCheck, "已复制"
+			}
+			if renderIconButton(c, copyIcon, copyTip, HeightIconMd, 14, false).Clicked() {
+				a.copyToClipboard(s.source)
+			}
+			if !hasPhones {
+				if renderIconButton(c, iconSpeak, "朗读原文", HeightIconMd, 14, false).Clicked() {
+					PlaySpeechLang(s.source, a.speechLang(), false)
 				}
-				if renderIconButton(c, copyIcon, copyTip, HeightIconMd, 14, false).Clicked() {
-					a.copyToClipboard(s.source)
+			}
+			if s.isWord {
+				renderWordSaveButton(c, t, s, a)
+			}
+		})
+
+		if hasPhones {
+			ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
+				if s.dict != nil && s.dict.UKPhone != "" {
+					renderHomePhonePill(c, at, "UK", s.dict.UKPhone, func() {
+						a.play(s.source, false)
+					})
 				}
-				if !hasPhones {
-					if renderIconButton(c, iconSpeak, "朗读原文", HeightIconMd, 14, false).Clicked() {
-						PlaySpeechLang(s.source, a.speechLang(), false)
-					}
-				}
-				if s.isWord {
-					renderWordSaveButton(c, t, s, a)
+				if s.dict != nil && s.dict.USPhone != "" {
+					renderHomePhonePill(c, at, "US", s.dict.USPhone, func() {
+						a.play(s.source, true)
+					})
+				} else if s.gdict != nil && s.gdict.Pron != "" {
+					renderHomePhonePill(c, at, "", s.gdict.Pron, func() {
+						a.play(s.source, false)
+					})
 				}
 			})
+		}
 
-			if hasPhones {
-				ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Center).Wrap().Children(func() {
-					if s.dict != nil && s.dict.UKPhone != "" {
-						renderHomePhonePill(c, at, "UK", s.dict.UKPhone, func() {
-							a.play(s.source, false)
+		if s.busy {
+			ui.Box(c).FillWidth().Padding(Space1, 0).Children(func() {
+				ui.Text(c, "正在翻译…").FontSize(FontControl).FontWeight(400).TextColor(at.TextSec)
+			})
+		}
+
+		if hasDict {
+			dictBlock(c, t, s, a)
+			if s.target != "" {
+				ui.Row(c).FillWidth().AlignItems(ui.Stretch).
+					Background(at.SurfaceSubtle).Children(func() {
+					ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+					ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+							ui.Text(c, "速译").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).SingleLine()
+							ui.Text(c, flattenTranslation(s.target)).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().Grow(1).Selectable()
+							if renderIconButton(c, iconCopy, "复制译文", HeightIconMd, 14, false).Clicked() {
+								a.copyToClipboard(s.target)
+							}
 						})
-					}
-					if s.dict != nil && s.dict.USPhone != "" {
-						renderHomePhonePill(c, at, "US", s.dict.USPhone, func() {
-							a.play(s.source, true)
-						})
-					} else if s.gdict != nil && s.gdict.Pron != "" {
-						renderHomePhonePill(c, at, "", s.gdict.Pron, func() {
-							a.play(s.source, false)
-						})
-					}
+					})
 				})
 			}
-
-			if s.busy {
-				ui.Box(c).FillWidth().Padding(Space1, 0).Children(func() {
-					ui.Text(c, "正在翻译…").FontSize(13).TextColor(at.TextMuted)
-				})
-			}
-
-			if hasDict {
-				dictBlock(c, t, s, a)
-				if s.target != "" {
-					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
-						Background(at.SurfaceHover).Clip().Children(func() {
+			if cfg.AISetupProblem() == "" {
+				if s.contextSense != "" || s.contextSenseBusy {
+					ui.Row(c).FillWidth().AlignItems(ui.Stretch).
+						Background(at.AccentSoft).Children(func() {
 						ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
 						ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-								ui.Text(c, "速译").Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.TextMuted).SingleLine()
-								ui.Text(c, flattenTranslation(s.target)).Font(fontUI).FontSize(13.5).FontWeight(500).TextColor(at.TextSec).Wrap().Grow(1).Selectable()
-								if renderIconButton(c, iconCopy, "复制译文", 22, 12, false).Clicked() {
-									a.copyToClipboard(s.target)
+								label := "语境义"
+								if s.contextSenseSentence == "" {
+									label = "AI 词义"
 								}
+								ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
+								body := s.contextSense
+								if body == "" {
+									body = "正在结合语境解读…"
+								}
+								ui.Text(c, body).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).Wrap().Grow(1).Selectable()
 							})
 						})
 					})
-				}
-				if cfg.AISetupProblem() == "" {
-					if s.contextSense != "" || s.contextSenseBusy {
-						ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusSM).
-							Background(at.TintSurface).Clip().Children(func() {
-							ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-							ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-									label := "语境义"
-									if s.contextSenseSentence == "" {
-										label = "AI 词义"
-									}
-									ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(600).TextColor(at.Accent).SingleLine()
-									body := s.contextSense
-									if body == "" {
-										body = "正在结合语境解读…"
-									}
-									ui.Text(c, body).Font(fontUI).FontSize(13).TextColor(at.Text).Wrap().Grow(1).Selectable()
-								})
-							})
-						})
-					} else {
-						btnLabel := "AI 语境释义"
-						btnTip := "用一句话说明该词的核心用法与语境含义"
-						if s.contextSenseSentence != "" {
-							btnTip = "结合刚才查过的句子解释当前语境含义"
+				} else {
+					btnLabel := "AI 语境释义"
+					btnTip := "用一句话说明该词的核心用法与语境含义"
+					if s.contextSenseSentence != "" {
+						btnTip = "结合刚才查过的句子解释当前语境含义"
+					}
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
+						if SecondaryButton(c, t, btnLabel, iconSparkles).Height(HeightCompact).Tooltip(btnTip).Clicked() {
+							a.requestContextSense(s.source, s.contextSenseSentence)
 						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-							if SecondaryButton(c, t, btnLabel, iconSparkles).Height(HeightCompact).Tooltip(btnTip).Clicked() {
-								a.requestContextSense(s.source, s.contextSenseSentence)
-							}
-							if s.contextSenseErr != "" {
-								ui.Text(c, s.contextSenseErr).Font(fontUI).FontSize(FontMicro).TextColor(at.Danger).Wrap().Grow(1)
-							}
-						})
-					}
-				}
-			} else if s.target != "" {
-				ui.Divider(c).FillWidth()
-				ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
-					for _, para := range splitDisplayParagraphs(s.target) {
-						ui.Text(c, para).FontSize(17).FontWeight(600).TextColor(at.Text).Wrap().LineHeight(1.45)
-					}
-				})
-				ui.Row(c).FillWidth().Gap(Space1).AlignItems(ui.Center).Children(func() {
-					copyIcon := iconCopy
-					copyTip := "复制译文"
-					if s.copiedMsg != "" {
-						copyIcon = iconCheck
-						copyTip = "译文已复制"
-					}
-					if renderIconButton(c, copyIcon, copyTip, 28, 14, false).Clicked() {
-						a.copyToClipboard(s.target)
-					}
-					spText, spLang, spTip := primarySpeechTarget(s.source, s.target)
-					if spText != "" {
-						if renderIconButton(c, iconSpeak, spTip, 28, 14, false).Clicked() {
-							PlaySpeechLang(spText, spLang, false)
+						if s.contextSenseErr != "" {
+							ui.Text(c, s.contextSenseErr).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Danger).Wrap().Grow(1)
 						}
-					}
-					renderAIRefineControls(c, t, a, s)
-				})
+					})
+				}
 			}
-		})
+		} else if s.target != "" {
+			ui.Divider(c).FillWidth()
+			ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
+				for _, para := range splitDisplayParagraphs(s.target) {
+					ui.Text(c, para).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.6)
+				}
+			})
+			ui.Row(c).FillWidth().Gap(Space1).AlignItems(ui.Center).Children(func() {
+				copyIcon := iconCopy
+				copyTip := "复制译文"
+				if s.copiedMsg != "" {
+					copyIcon = iconCheck
+					copyTip = "译文已复制"
+				}
+				if renderIconButton(c, copyIcon, copyTip, HeightIconMd, 14, false).Clicked() {
+					a.copyToClipboard(s.target)
+				}
+				spText, spLang, spTip := primarySpeechTarget(s.source, s.target)
+				if spText != "" {
+					if renderIconButton(c, iconSpeak, spTip, HeightIconMd, 14, false).Clicked() {
+						PlaySpeechLang(spText, spLang, false)
+					}
+				}
+				renderAIRefineControls(c, t, a, s)
+			})
+		}
 	})
 }
 
@@ -634,7 +631,7 @@ func (a *app) renderTranslationSource(c *ui.Context, t *ui.Theme, s snapshot) {
 			headFont = fontUI
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(2, 2).Children(func() {
-			ui.Text(c, headText).Font(headFont).FontSize(FontWordHead).
+			ui.Text(c, headText).Font(headFont).FontSize(FontPopupHead).
 				FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
 			if renderIconButton(c, iconCopy, "复制原文", HeightIconMd, 14, false).Clicked() {
 				a.copyToClipboard(s.source)
@@ -774,26 +771,33 @@ func (a *app) renderNotesSummary(c *ui.Context, t *ui.Theme, cfg Config, s snaps
 }
 
 func (a *app) renderPopupFooter(c *ui.Context, t *ui.Theme, cfg Config, s snapshot) {
+	at := appTheme(t)
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 		if s.mode != modeTranslate && s.mode != modeInput && s.mode != modeSelectionPreview {
-			ui.Icon(c, iconSparkles).Size(12, 12).TextColor(t.Accent)
+			ui.Icon(c, iconSparkles).Size(12, 12).TextColor(at.Accent)
 			model := cfg.AIModel
 			if act := cfg.GetAction(s.activeActionID); act != nil && act.Model != "" {
 				model = act.Model
 			}
-			ui.Text(c, model).FontSize(10).TextColor(t.TextMuted).Grow(1).SingleLine().Ellipsis("…").Tooltip(model)
+			ui.Text(c, modelShortName(model)).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Grow(1).SingleLine().Ellipsis("…").Tooltip(model)
 		} else {
 			a.renderEngineMenu(c, cfg, s)
 			renderEngineCaptionWithAIState(c, t, s, cfg)
 		}
+		if s.actionSavedMsg != "" {
+			ui.Row(c).Gap(Space1).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.Success)
+				ui.Text(c, "已保存").FontSize(FontMicro).FontWeight(400).TextColor(at.Success).SingleLine().Tooltip(s.actionSavedMsg)
+			})
+		}
 		ui.Spacer(c).Grow(1)
-		if renderIconButton(c, iconExpand, "全屏 / 恢复窗口", 28, 13, false).Clicked() && a.win != nil {
+		if renderIconButton(c, iconExpand, "全屏 / 恢复窗口", HeightIconMd, 14, false).Clicked() && a.win != nil {
 			a.win.ToggleFullScreen()
 		}
-		if renderIconButton(c, iconRefresh, "重新翻译（Ctrl+R / F5）", 28, 13, false).Clicked() && s.source != "" {
+		if renderIconButton(c, iconRefresh, "重新翻译（Ctrl+R / F5）", HeightIconMd, 14, false).Clicked() && s.source != "" {
 			a.rerunCurrentModeFresh(s.source)
 		}
-		if renderIconButton(c, iconMore, "翻译设置", 28, 15, false).Clicked() {
+		if renderIconButton(c, iconMore, "翻译设置", HeightIconMd, 15, false).Clicked() {
 			a.page = "translate"
 			a.showSettings()
 		}
@@ -812,9 +816,9 @@ func modelShortName(id string) string {
 }
 
 func (a *app) renderEngineMenu(c *ui.Context, cfg Config, s snapshot) {
-	raceMenuLabel := "自动兜底（有道 → 微软 → 谷歌）"
+	raceMenuLabel := "智能竞速（有道 / 微软 / 谷歌）"
 	if cfg.AIEnabled && cfg.IsMagpie() {
-		raceMenuLabel = "自动兜底（腾讯 HY → 有道 → 微软 → 谷歌）"
+		raceMenuLabel = "智能竞速（腾讯混元 / 有道 / 微软 / 谷歌）"
 	}
 
 	label := "Microsoft"
@@ -822,18 +826,18 @@ func (a *app) renderEngineMenu(c *ui.Context, cfg Config, s snapshot) {
 	case "google":
 		label = "Google"
 	case "tencent":
-		label = "腾讯 HY"
+		label = "腾讯混元"
 	case "youdao":
 		label = "有道翻译"
 	case "race":
-		label = "自动兜底"
+		label = "智能竞速"
 	}
 	if isAIResultEngine(s.engine) {
 		label = s.engine + " · " + modelShortName(cfg.AIModel)
 	}
 	options := []struct{ label, mode string }{
 		{raceMenuLabel, "race"},
-		{"腾讯 HY 翻译（需 Magpie）", "tencent"},
+		{"腾讯混元翻译（需 Magpie）", "tencent"},
 		{"有道翻译", "youdao"},
 		{"Microsoft Translator", "microsoft"},
 		{"Google Translate", "google"},
@@ -847,7 +851,7 @@ func (a *app) renderEngineMenu(c *ui.Context, cfg Config, s snapshot) {
 				}
 			}
 		}
-	}).Height(28).FontSize(12).Shrink(0).Label("翻译引擎")
+	}).Height(HeightCompact).FontSize(FontMicro).Shrink(0).Label("翻译引擎")
 }
 
 func (a *app) saveTranslationToVocab(source, target string) {
@@ -856,9 +860,15 @@ func (a *app) saveTranslationToVocab(source, target string) {
 	}
 	go func() {
 		defer recoverLog("popup_translation.go:saveTranslationToVocab")
-		GetVocabularyStore().Add(VocabularyEntry{Term: TruncateEllipsis(source, 80), Context: source, ContextTranslation: target, Source: "translate"})
+		ok := GetVocabularyStore().Add(VocabularyEntry{Term: TruncateEllipsis(source, 80), Context: source, ContextTranslation: target, Source: "translate"})
 		a.mu.Lock()
-		a.actionSavedMsg = "原文与译文已保存到本地生词本 ✓"
+		if ok {
+			a.saveErr = ""
+			a.actionSavedMsg = "原文与译文已保存到本地生词本"
+		} else {
+			a.actionSavedMsg = ""
+			a.saveErr = "保存到生词本失败，请稍后重试"
+		}
 		a.mu.Unlock()
 		if a.win != nil {
 			a.win.Update(func() {})

@@ -20,8 +20,16 @@ func TestDesignSystemScale(t *testing.T) {
 	if HeightCompact != 28 || HeightControl != 32 || HeightSearch != 34 {
 		t.Errorf("控件高度标尺被改动：%v/%v/%v", HeightCompact, HeightControl, HeightSearch)
 	}
-	if FontPageTitle != 20 || FontControl != 13 || FontHelper != 12.5 {
-		t.Errorf("字阶被改动：%v/%v/%v", FontPageTitle, FontControl, FontHelper)
+	if FontPageTitle != 20 || FontControl != 13 || FontHelper != 12 || FontBody != 14 || FontPopupHead != 24 {
+		t.Errorf("字阶被改动：page=%v control=%v helper=%v body=%v popupHead=%v", FontPageTitle, FontControl, FontHelper, FontBody, FontPopupHead)
+	}
+	for _, fs := range []float32{FontMicro, FontIPASize, FontHelper, FontControl, FontBody, FontSection, FontPageTitle, FontPopupHead, FontWordHead} {
+		if fs < 12 || fs != float32(int(fs)) {
+			t.Errorf("字号必须为 >=12 的整数，得到 %v", fs)
+		}
+	}
+	if SplitPaneMinWidth != 720 {
+		t.Errorf("SplitPaneMinWidth 断点被改动：%v", SplitPaneMinWidth)
 	}
 }
 
@@ -190,12 +198,13 @@ func TestSettingsNavIsGroupedAndAligned(t *testing.T) {
 		}
 	}
 
-	for _, grp := range []string{"常规", "翻译与 AI", "其他"} {
+	// Contract updated per docs/DESIGN.md: §6.2/§7.2 settings groups use 翻译与词典 and entries AI 服务 / 自定义指令.
+	for _, grp := range []string{"常规", "翻译与词典", "其他"} {
 		if !tt.HasText(grp) {
 			t.Errorf("设置目录缺少分组标题 %q", grp)
 		}
 	}
-	for _, tab := range []string{"通用", "快捷键", "划词", "翻译", "词典", "AI 精翻", "AI 指令", "关于"} {
+	for _, tab := range []string{"通用", "快捷键", "划词", "翻译", "词典", "AI 服务", "自定义指令", "关于"} {
 		if !tt.HasText(tab) {
 			t.Errorf("设置目录缺少页面项 %q", tab)
 		}

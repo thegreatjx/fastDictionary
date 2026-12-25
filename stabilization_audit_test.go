@@ -349,7 +349,7 @@ func TestVocabularyAndStudyPlanCacheConcurrentRace(t *testing.T) {
 	wg.Wait()
 }
 
-func TestMobileDarkThemeAndWarmPaperContrast(t *testing.T) {
+func TestMobileDaylightOnlyAndWarmPaperContrast(t *testing.T) {
 	paper := themeForContract(t, "paper")
 	paperAT := appTheme(paper)
 	pureWhite := ui.Hex("#FFFFFF")
@@ -369,13 +369,13 @@ func TestMobileDarkThemeAndWarmPaperContrast(t *testing.T) {
 		darkTheme = c.Theme()
 	}, 40, 20)
 	tt.Frame()
-	if darkTheme == nil || !darkTheme.Dark {
-		t.Fatalf("applyMobileTheme(\"dark\") produced Dark=%v, want true", darkTheme != nil && darkTheme.Dark)
+	if darkTheme == nil || darkTheme.Dark {
+		t.Fatalf("applyMobileTheme(\"dark\") must force daylight theme, got Dark=%v", darkTheme != nil && darkTheme.Dark)
 	}
 	darkAT := appTheme(darkTheme)
-	requireContrast(t, "mobile dark Text on Surface", darkAT.Text, darkAT.Surface, 4.5)
-	requireContrast(t, "mobile dark TextSec on Surface", darkAT.TextSec, darkAT.Surface, 4.5)
-	requireContrast(t, "mobile dark TextMuted on Surface", darkAT.TextMuted, darkAT.Surface, 4.5)
-	requireContrast(t, "mobile dark Accent on Surface", darkAT.Accent, darkAT.Surface, 4.5)
-	requireContrast(t, "mobile dark AccentText on Accent", darkAT.AccentText, darkAT.Accent, 4.5)
+	requireContrast(t, "legacy dark request Text on Surface", darkAT.Text, darkAT.Surface, 4.5)
+	requireContrast(t, "legacy dark request TextSec on Surface", darkAT.TextSec, darkAT.Surface, 4.5)
+	requireContrast(t, "legacy dark request TextMuted on Surface", darkAT.TextMuted, darkAT.Surface, 4.5)
+	requireContrast(t, "legacy dark request Accent on Surface", darkAT.Accent, darkAT.Surface, 4.5)
+	requireContrast(t, "legacy dark request AccentText on Accent", darkAT.AccentText, darkAT.Accent, 4.5)
 }

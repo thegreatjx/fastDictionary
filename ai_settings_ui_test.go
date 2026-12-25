@@ -11,7 +11,8 @@ func TestSettingsAIPageRendersBothServiceModes(t *testing.T) {
 	a.page = "ai"
 
 	tt := ui.NewTester(a.settingsView, 880, 640)
-	for _, want := range []string{"AI 精翻", "模型服务", "本机 Magpie", "网关地址", "推理强度", "测试连接"} {
+	// Contract updated per docs/DESIGN.md: §7.2 settings AI page title is AI 服务.
+	for _, want := range []string{"AI 服务", "模型服务", "本机 Magpie", "网关地址", "推理强度", "测试连接"} {
 		if !tt.HasText(want) {
 			t.Errorf("Magpie mode is missing %q: %v", want, tt.Texts())
 		}

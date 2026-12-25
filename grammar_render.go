@@ -32,7 +32,7 @@ type grammarInk struct {
 }
 
 const (
-	grammarLayerDefault  = 0 // backwards-compatible default (renders full layer for legacy callers/tests)
+	grammarLayerDefault  = 0 // zero-value config resolves to backbone via effectiveGrammarLayer
 	grammarLayerBackbone = 1
 	grammarLayerClauses  = 2
 	grammarLayerFull     = 3
@@ -43,7 +43,7 @@ func effectiveGrammarLayer(layer int) int {
 	case grammarLayerBackbone, grammarLayerClauses, grammarLayerFull:
 		return layer
 	default:
-		return grammarLayerFull
+		return grammarLayerBackbone
 	}
 }
 
@@ -121,6 +121,8 @@ func renderGrammarVisualCardEx(c *ui.Context, t *ui.Theme, origText string, res 
 	st.SentenceCount = len(splitGrammarSentences(origText))
 	st.ClauseCount = len(res.Clauses)
 	st.PhraseCount = len(res.Phrases)
+	winW, _ := c.Size()
+	sideBySide := useSideBySideInPopup(popupContentWidth(winW))
 
 	ui.Column(c).FillWidth().Gap(Space4).Children(func() {
 		renderGrammarCardHeader(c, t, saved, st)
@@ -146,7 +148,7 @@ func renderGrammarVisualCardEx(c *ui.Context, t *ui.Theme, origText string, res 
 		hasLeft := res.Translation != "" || strings.TrimSpace(res.BackboneSummary) != ""
 		hasRight := len(res.Difficulties) > 0
 		switch {
-		case hasLeft && hasRight:
+		case hasLeft && hasRight && sideBySide:
 			ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space6).Padding(Space2, 0, 0, 0).Children(func() {
 				ui.Column(c).Grow(1).Gap(Space2).Children(func() {
 					renderGrammarBackboneAndTranslation(c, t, at, res.BackboneSummary, res.Translation, st.Prefill)
@@ -155,6 +157,12 @@ func renderGrammarVisualCardEx(c *ui.Context, t *ui.Theme, origText string, res 
 				ui.Column(c).Grow(1).Gap(Space2).Children(func() {
 					renderGrammarDifficultiesFlat(c, t, at, res.Difficulties)
 				})
+			})
+		case hasLeft && hasRight:
+			ui.Column(c).FillWidth().Gap(Space3).Padding(Space1, 0, 0, 0).Children(func() {
+				renderGrammarBackboneAndTranslation(c, t, at, res.BackboneSummary, res.Translation, st.Prefill)
+				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
+				renderGrammarDifficultiesFlat(c, t, at, res.Difficulties)
 			})
 		case hasLeft:
 			renderGrammarBackboneAndTranslation(c, t, at, res.BackboneSummary, res.Translation, st.Prefill)
@@ -172,21 +180,21 @@ func renderGrammarCardHeader(c *ui.Context, t *ui.Theme, saved bool, st grammarC
 			scope = "句法拆解"
 		}
 		ui.Box(c).Padding(2, Space2).Radius(RadiusXS).
-			Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
-			ui.Text(c, scope).Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).
-				FontWeight(600).TextColor(at.TextSec).SingleLine()
+			Background(at.SurfaceSubtle).Children(func() {
+			ui.Text(c, scope).Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).
+				FontWeight(400).TextColor(at.TextSec).SingleLine()
 		})
 
 		ui.Spacer(c).Grow(1)
 
-		btnSpeak := renderIconButton(c, iconSpeak, "朗读整段", 28, 14, false)
+		btnSpeak := renderIconButton(c, iconSpeak, "朗读整段", HeightIconMd, 14, false)
 		if btnSpeak.Clicked() && st.OnSpeak != nil {
 			st.OnSpeak()
 		}
 		if st.Prefill {
 			ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).Size(12, 12).TextColor(at.Accent)
-				ui.Text(c, "句法分析中…").FontSize(FontMicro).FontWeight(500).TextColor(at.TextMuted).SingleLine()
+				ui.Text(c, "句法分析中…").FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).SingleLine()
 			})
 			return
 		}
@@ -197,21 +205,21 @@ func renderGrammarCardHeader(c *ui.Context, t *ui.Theme, saved bool, st grammarC
 func renderGrammarHeaderSave(c *ui.Context, t *ui.Theme, at AppTheme, saved bool, onSave func()) {
 	if saved {
 		ui.Row(c).Height(HeightCompact).Gap(Space1).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.TextMuted)
-			ui.Text(c, "已存入句法笔记").FontSize(FontMicro).FontWeight(500).TextColor(at.TextMuted).SingleLine()
+			ui.Icon(c, iconCheck).Size(12, 12).TextColor(at.Success)
+			ui.Text(c, "已存入句法笔记").FontSize(FontMicro).FontWeight(400).TextColor(at.Success).SingleLine()
 		})
 		return
 	}
 	if onSave == nil {
 		return
 	}
-	btnSave := ui.Button(c, "").Height(HeightCompact).Padding(0, Space3).Radius(RadiusSM).
+	btnSave := ui.Button(c, "").Height(HeightControl).Padding(0, Space3).Radius(RadiusSM).
 		Tooltip("将这条长难句拆解存入句法笔记")
 	saveFG := saveButtonStyle(btnSave, t)
 	btnSave.Children(func() {
 		ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, iconBookmark).Size(12, 12).TextColor(saveFG)
-			ui.Text(c, "存入句法笔记").FontSize(FontMicro).FontWeight(600).SingleLine()
+			ui.Text(c, "存入句法笔记").FontSize(FontMicro).FontWeight(400).SingleLine()
 		})
 	})
 	if btnSave.Clicked() {
@@ -295,6 +303,11 @@ type grammarBracketDrawNode struct {
 	phraseID string
 	color    ui.Color
 	seed     int64
+}
+
+type grammarFoldChipDrawNode struct {
+	el ui.Element
+	bg ui.Color
 }
 
 type grammarSlashDrawNode struct {
@@ -455,6 +468,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 	var decorClause []string
 	var decorPhrase []string
 	var foldEls []ui.Element
+	var foldChips []grammarFoldChipDrawNode
 	var foldClause []string
 	var foldPhrase []string
 	hoveredSegIndex := -1
@@ -466,11 +480,11 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 	layer := effectiveGrammarLayer(st.Layer)
 	showClauseMarks := layer >= grammarLayerClauses
 	showFullMarks := layer == grammarLayerFull
-	lineHeight := float32(2.15)
+	lineHeight := float32(1.85)
 	if showFullMarks {
-		lineHeight = 2.95
+		lineHeight = 2.15
 	} else if showClauseMarks {
-		lineHeight = 2.5
+		lineHeight = 2.0
 	}
 	para := ui.RichText(c).FillWidth().LineHeight(lineHeight).Selectable()
 	para.Children(func() {
@@ -484,14 +498,18 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 
 		closePhrase := func(trail string) {
 			if activePhrase == "" {
+				if trail != "" {
+					ui.Text(c, trail).FontSize(FontBody).Unselectable()
+					lastEndsSpace = true
+				}
 				return
 			}
 			if !activePhraseOwnParens {
-				bracketCol := at.TextMuted
+				bracketCol := at.TextSec
 				if activePhraseInfo != nil {
-					bracketCol = grammarPhrasePalette(t, grammarPhraseShortTag(*activePhraseInfo)).bracket
+					bracketCol = grammarPhrasePalette(t, grammarPhraseShortTag(*activePhraseInfo)).text
 				}
-				el := ui.Text(c, ")").FontSize(13).FontWeight(700).TextColor(ui.Transparent).Unselectable()
+				el := ui.Text(c, ")").FontSize(FontControl).FontWeight(400).TextColor(ui.Transparent).Unselectable()
 				brackets = append(brackets, grammarBracketDrawNode{
 					el: el, isLeft: false, clauseID: activePhraseClause, phraseID: activePhrase,
 					color: bracketCol, seed: int64(len(brackets)+1) * 19,
@@ -505,7 +523,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 			activePhraseInfo = nil
 			activePhraseOwnParens = false
 			if trail != "" {
-				ui.Text(c, trail).Unselectable()
+				ui.Text(c, trail).FontSize(FontBody).Unselectable()
 				lastEndsSpace = true
 			} else {
 				lastEndsSpace = false
@@ -526,7 +544,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 			if st.ShowSlashes && itemIndex > 0 && (first.BreakBefore || isClauseBoundary) {
 				slashEl := renderGrammarSlash(c)
 				slashes = append(slashes, grammarSlashDrawNode{
-					el: slashEl, isDouble: isClauseBoundary, color: ink.predicate.Alpha(0.70),
+					el: slashEl, isDouble: isClauseBoundary, color: ink.predicateLine,
 					seed: int64(itemIndex+1) * 29,
 				})
 				decorEls = append(decorEls, slashEl)
@@ -555,7 +573,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 					}
 				}
 				if strings.TrimSpace(runText) == "" {
-					ui.Text(c, runText).Unselectable()
+					ui.Text(c, runText).FontSize(FontBody).Unselectable()
 					lastEndsSpace = strings.HasSuffix(runText, " ")
 					continue
 				}
@@ -563,8 +581,11 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				if !lastEndsSpace && leadingSpace(runText) != "" {
 					prefix = leadingSpace(runText)
 				}
-				el := renderGrammarFoldMarker(c, t, clause, phrase, runText, prefix)
+				el, chipBg := renderGrammarFoldMarker(c, t, clause, phrase, runText, prefix)
 				foldEls = append(foldEls, el)
+				if chipBg.A > 0 {
+					foldChips = append(foldChips, grammarFoldChipDrawNode{el: el, bg: chipBg})
+				}
 				foldID, pID := "", ""
 				if clause != nil {
 					foldID = clause.ID
@@ -575,7 +596,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				foldClause = append(foldClause, foldID)
 				foldPhrase = append(foldPhrase, pID)
 				if tail := trailingSpace(runText); tail != "" {
-					ui.Text(c, tail).Unselectable()
+					ui.Text(c, tail).FontSize(FontBody).Unselectable()
 					lastEndsSpace = true
 				} else {
 					lastEndsSpace = false
@@ -608,7 +629,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 					bEl := renderGrammarClauseBadge(c, t, *clause)
 					badges = append(badges, grammarBadgeDrawNode{
 						el: bEl, isClause: true, clauseID: seg.ClauseID,
-						bg: at.Surface, border: cc.badgeText.Alpha(0.55), textCol: cc.badgeText,
+						bg: at.Surface, border: at.AccentRing, textCol: cc.badgeText,
 						target: clause.Target, wordIdx: len(words),
 					})
 					decorEls = append(decorEls, bEl)
@@ -638,15 +659,15 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				lead := leadingSpace(segText)
 				segText = strings.TrimPrefix(segText, lead)
 				if lead != "" && !slashed && itemIndex > 0 && !lastEndsSpace {
-					ui.Text(c, lead).Unselectable()
+					ui.Text(c, lead).FontSize(FontBody).Unselectable()
 				}
 				pc := grammarPhrasePalette(t, grammarPhraseShortTag(*phrase))
 				ownParens := phraseSpanHasOuterParens(res.Segments, items, itemIndex, seg.PhraseID)
 				if !ownParens {
-					openEl := ui.Text(c, "(").FontSize(13).FontWeight(700).TextColor(ui.Transparent).Unselectable()
+					openEl := ui.Text(c, "(").FontSize(FontControl).FontWeight(400).TextColor(ui.Transparent).Unselectable()
 					brackets = append(brackets, grammarBracketDrawNode{
 						el: openEl, isLeft: true, clauseID: seg.ClauseID, phraseID: seg.PhraseID,
-						color: pc.bracket, seed: int64(len(brackets)+1) * 17,
+						color: pc.text, seed: int64(len(brackets)+1) * 17,
 					})
 					decorEls = append(decorEls, openEl)
 					decorClause = append(decorClause, seg.ClauseID)
@@ -656,7 +677,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				badgeEl := renderGrammarPhraseBadge(c, t, *phrase)
 				badges = append(badges, grammarBadgeDrawNode{
 					el: badgeEl, isClause: false, clauseID: seg.ClauseID, phraseID: seg.PhraseID,
-					bg: at.Surface, border: pc.border, textCol: pc.badgeText,
+					bg: at.Surface, border: pc.text, textCol: pc.badgeText,
 					target: phrase.Target, wordIdx: len(words),
 				})
 				decorEls = append(decorEls, badgeEl)
@@ -668,7 +689,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 					hoverText = phraseDetail(*phrase)
 				}
 				if strings.TrimSpace(segText) != "" {
-					gapEl := ui.Text(c, " ").FontSize(13).Unselectable()
+					gapEl := ui.Text(c, " ").FontSize(FontControl).Unselectable()
 					decorEls = append(decorEls, gapEl)
 					decorClause = append(decorClause, seg.ClauseID)
 					decorPhrase = append(decorPhrase, seg.PhraseID)
@@ -680,14 +701,14 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				activePhraseOwnParens = ownParens
 			}
 
-			isLastInPhrase := phrase != nil && (itemIndex+1 >= len(items) || items[itemIndex+1].fold || res.Segments[items[itemIndex+1].segments[0]].PhraseID != seg.PhraseID)
+			isLastInPhrase := activePhrase != "" && phrase != nil && (itemIndex+1 >= len(items) || items[itemIndex+1].fold || res.Segments[items[itemIndex+1].segments[0]].PhraseID != seg.PhraseID)
 			phraseTrail := ""
 			if isLastInPhrase {
 				phraseTrail = trailingSpace(segText)
 				segText = strings.TrimSuffix(segText, phraseTrail)
 			}
 
-			subTag, subTagCol := "", ink.muted
+			subTag, subTagCol := "", at.TextSec
 			if showFullMarks {
 				subTag, subTagCol = grammarSubTagForSegment(t, ink, seg, segIdx, clause, phrase, justOpenedPhrase, diffTitleBySeg)
 			}
@@ -696,7 +717,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 
 			for _, r := range runs {
 				if r.space {
-					ui.Text(c, r.text).FontSize(14).Unselectable()
+					ui.Text(c, r.text).FontSize(FontBody).Unselectable()
 					continue
 				}
 				isFirstWord := wordInSeg == 0
@@ -704,7 +725,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 
 				wEl := renderGrammarWordElement(c, t, at, ink, seg, r.text, clause, phrase)
 				if !showClauseMarks && (!seg.IsBackbone || seg.ClauseID != "") && seg.Role != RolePunct {
-					wEl.TextColor(at.TextMuted).FontWeight(400)
+					wEl.TextColor(at.TextSec).FontWeight(400)
 				}
 				if wEl.Hovered() {
 					hoveredSegIndex = segIdx
@@ -749,7 +770,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 					keep = true
 				}
 				if !keep {
-					w.el.Opacity(0.34)
+					w.el.Opacity(0.55)
 				}
 			}
 			for i, el := range decorEls {
@@ -759,7 +780,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				if hoveredClause == "" && hoveredPhrase != "" && decorPhrase[i] == hoveredPhrase {
 					continue
 				}
-				el.Opacity(0.34)
+				el.Opacity(0.55)
 			}
 			for i, el := range foldEls {
 				if i == hoveredFoldIndex {
@@ -771,7 +792,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				if hoveredClause == "" && hoveredPhrase != "" && foldPhrase[i] == hoveredPhrase {
 					continue
 				}
-				el.Opacity(0.34)
+				el.Opacity(0.55)
 			}
 		}
 	})
@@ -831,19 +852,28 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 	}
 
 	para.Draw(func(p *ui.Painter, r ui.Rect) {
+		for _, fc := range foldChips {
+			fb := fc.el.Bounds()
+			if fb.W <= 0 || fb.H <= 0 {
+				continue
+			}
+			midY := fb.Y + fb.H*0.5
+			p.Fill(ui.Rect{X: fb.X, Y: midY - 8, W: fb.W, H: 16}, fc.bg, RadiusXS)
+		}
 		for _, b := range badges {
 			bb := b.el.Bounds()
 			if bb.W <= 0 || bb.H <= 0 {
 				continue
 			}
 			midY := bb.Y + bb.H*0.5
-			chip := ui.Rect{X: bb.X + 1, Y: midY - 7.5, W: max(bb.W-2, 14), H: 15}
-			p.Fill(chip, withAlpha(b.border, 0.24), 3)
+			chip := ui.Rect{X: bb.X + 1, Y: midY - 8, W: max(bb.W-2, 16), H: 16}
+			p.Fill(chip, b.bg, RadiusXS)
+			p.Stroke(chip, b.border, 1, RadiusXS)
 		}
 	})
 
 	para.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		drawGrammarRoleMarksAndTags(p, t, ink, words, phraseByID, layer)
+		drawGrammarRoleMarksAndTags(p, t, at, ink, words, phraseByID, layer, r.X+r.W)
 
 		if showFullMarks {
 			for _, br := range brackets {
@@ -853,7 +883,7 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				}
 				midY := bb.Y + bb.H*0.5
 				rect := ui.Rect{X: bb.X, Y: midY - 9.0, W: max(bb.W, 5.0), H: 18}
-				drawCurvedBracket(p, rect, br.isLeft, withAlpha(br.color, 0.56), br.seed)
+				drawCurvedBracket(p, rect, br.isLeft, br.color, br.seed)
 			}
 		}
 
@@ -887,6 +917,9 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				if tb.W <= 0 {
 					continue
 				}
+				if bb.X < r.X || bb.X+bb.W > r.X+r.W || tb.X < r.X || tb.X+tb.W > r.X+r.W {
+					continue
+				}
 				bMid := bb.Y + bb.H*0.5
 				tMid := tb.Y + tb.H*0.5
 				if math.Abs(float64(tMid-bMid)) > 6 {
@@ -895,10 +928,9 @@ func renderGrammarSentence(c *ui.Context, t *ui.Theme, res *SentenceAnalysisResu
 				fromRect := ui.Rect{X: bb.X, Y: bMid - 8.5, W: bb.W, H: 16}
 				toRect := ui.Rect{X: tb.X, Y: tMid - 9.5, W: tb.W, H: 18}
 				col := ar.badge.textCol
-				width := float32(1.6)
+				width := float32(1.5)
 				if !ar.active {
-					col = withAlpha(col, 0.58)
-					width = 1.35
+					width = 1.25
 				}
 				drawModifierArrow(p, fromRect, toRect, r.Y-11, col, width)
 			}
@@ -934,19 +966,19 @@ func grammarSubTagForSegment(
 			return "主语", ink.subjectLine
 		}
 		if seg.ClauseID != "" {
-			return "从句主语", withAlpha(ink.subjectLine, 0.85)
+			return "从句主语", ink.subjectLine
 		}
 	case RolePredicate:
 		if seg.IsBackbone && seg.ClauseID == "" {
 			return "谓语", ink.predicate
 		}
-		return "从句谓语", withAlpha(ink.predicate, 0.85)
+		return "从句谓语", ink.predicate
 	case RoleObject:
 		if seg.IsBackbone && seg.ClauseID == "" {
 			return "宾语", ink.objectLine
 		}
 		if seg.ClauseID != "" {
-			return "从句宾语", withAlpha(ink.objectLine, 0.85)
+			return "从句宾语", ink.objectLine
 		}
 	case RoleConnector:
 		return "引导词", ink.connectorText
@@ -954,7 +986,7 @@ func grammarSubTagForSegment(
 		if seg.PhraseID == "" && seg.Note != "" {
 			switch {
 			case strings.Contains(seg.Note, "倒装") || strings.Contains(seg.Note, "前置"):
-				return "★ 前置/倒装", ink.obstacleStar
+				return "前置/倒装", ink.obstacleStar
 			case strings.Contains(seg.Note, "定语"):
 				return "后置定语", ink.muted
 			case strings.Contains(seg.Note, "状语"):
@@ -968,10 +1000,12 @@ func grammarSubTagForSegment(
 func drawGrammarRoleMarksAndTags(
 	p *ui.Painter,
 	t *ui.Theme,
+	at AppTheme,
 	ink grammarInk,
 	words []grammarWordDrawNode,
 	phraseByID map[string]PhraseInfo,
 	layer int,
+	maxRight float32,
 ) {
 	if len(words) == 0 {
 		return
@@ -1005,7 +1039,7 @@ func drawGrammarRoleMarksAndTags(
 
 		seg := first.seg
 		midY := spanRect.Y + spanRect.H*0.5
-		markY := midY + 5.8
+		markY := midY + 5.5
 		seed := int64(first.segIndex*31 + i + 1)
 
 		isMainBackbone := seg.IsBackbone && seg.ClauseID == ""
@@ -1016,31 +1050,16 @@ func drawGrammarRoleMarksAndTags(
 
 		switch seg.Role {
 		case RoleSubject:
-			col := ink.subjectLine
-			if !seg.IsBackbone || seg.ClauseID != "" {
-				col = withAlpha(col, 0.55)
-			}
-			drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(markUnderline)}, markUnderline, col, seed)
+			drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(markUnderline)}, markUnderline, ink.subjectLine, seed)
 		case RolePredicate:
-			col := ink.predicateLine
-			if !seg.IsBackbone && seg.ClauseID != "" {
-				col = withAlpha(col, 0.72)
-			}
-			drawMark(p, ui.Rect{X: spanRect.X, Y: markY - 0.5, W: spanRect.W, H: markHeight(markWavy)}, markWavy, col, seed)
+			drawMark(p, ui.Rect{X: spanRect.X, Y: markY - 0.5, W: spanRect.W, H: markHeight(markWavy)}, markWavy, ink.predicateLine, seed)
 		case RoleObject:
-			col := ink.objectLine
-			if !seg.IsBackbone || seg.ClauseID != "" {
-				col = withAlpha(col, 0.58)
+			if showClause {
+				drawMark(p, ui.Rect{X: spanRect.X, Y: markY - 0.3, W: spanRect.W, H: markHeight(markDouble)}, markDouble, ink.objectLine, seed)
 			}
-			drawMark(p, ui.Rect{X: spanRect.X, Y: markY - 0.3, W: spanRect.W, H: markHeight(markDouble)}, markDouble, col, seed)
 		case RoleConnector:
 			if showClause {
-				if len(strings.TrimSpace(seg.Text)) <= 18 {
-					oval := ui.Rect{X: spanRect.X - 3.5, Y: midY - 9.2, W: spanRect.W + 7, H: 18.4}
-					drawConnectorOval(p, oval, ink.connectorRing, seed)
-				} else {
-					drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: 5}, markUnderline, ink.connectorRing, seed)
-				}
+				drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(markUnderline)}, markUnderline, ink.connectorText, seed)
 			}
 		case RoleModifier:
 			if showFull {
@@ -1051,7 +1070,7 @@ func drawGrammarRoleMarksAndTags(
 					if isNonFinitePhrase(pInfo) {
 						kind = markDotted
 					}
-					drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(kind)}, kind, pc.underline, seed)
+					drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(kind)}, kind, pc.text, seed)
 				} else if j-i >= 2 || seg.Note != "" {
 					drawMark(p, ui.Rect{X: spanRect.X, Y: markY, W: spanRect.W, H: markHeight(markDashed)}, markDashed, ink.adverbialLine, seed)
 				}
@@ -1060,15 +1079,10 @@ func drawGrammarRoleMarksAndTags(
 
 		if showFull && first.subTag != "" {
 			lineKey := int(math.Round(float64(midY / 14.0)))
-			span := ui.Span{Text: first.subTag, Font: fontUI, Size: 12, Weight: 400, Color: first.subTagColor}
+			span := ui.Span{Text: first.subTag, Font: fontUI, Size: FontMicro, Weight: 400, Color: first.subTagColor}
 			tw, _ := p.MeasureText(0, span)
-			starOffset := float32(0)
-			if first.lastInDiff {
-				starOffset = 12
-			}
-			totalW := tw + starOffset
 			tx := spanRect.X
-			maxShift := max(spanRect.W-totalW+12, float32(20))
+			maxShift := max(spanRect.W-tw+12, float32(20))
 			canDraw := true
 			if prevRight, exists := lastTagRightByLine[lineKey]; exists && tx < prevRight+6 {
 				if tx+maxShift >= prevRight+6 {
@@ -1077,13 +1091,13 @@ func drawGrammarRoleMarksAndTags(
 					canDraw = false
 				}
 			}
+			if maxRight > 0 && tx+tw > maxRight {
+				canDraw = false
+			}
 			if canDraw {
-				tagY := midY + 9.5
-				if first.lastInDiff {
-					drawHandStar(p, ui.Rect{X: tx, Y: tagY + 2, W: 9, H: 9}, ink.obstacleStar, seed)
-				}
-				p.RichText(tx+starOffset, tagY, 0, span)
-				lastTagRightByLine[lineKey] = tx + totalW
+				tagY := markY + 3.5
+				p.RichText(tx, tagY, 0, span)
+				lastTagRightByLine[lineKey] = tx + tw
 			}
 		}
 
@@ -1092,34 +1106,34 @@ func drawGrammarRoleMarksAndTags(
 }
 
 func renderGrammarWordElement(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk, seg Segment, text string, clause *ClauseInfo, phrase *PhraseInfo) ui.Element {
-	el := ui.Text(c, text).FontSize(14)
+	el := ui.Text(c, text).FontSize(FontBody)
 
 	switch {
 	case seg.Role == RolePredicate:
-		weight := 700
-		if !seg.IsBackbone && seg.ClauseID != "" {
-			weight = 600
+		weight := 400
+		if seg.IsBackbone && seg.ClauseID == "" {
+			weight = 500
 		}
 		el.TextColor(ink.predicate).FontWeight(weight)
 	case seg.Role == RoleConnector:
-		el.TextColor(ink.connectorText).FontWeight(700)
+		el.TextColor(ink.connectorText).FontWeight(400)
 	case seg.IsBackbone && (seg.Role == RoleSubject || seg.Role == RoleObject):
-		el.TextColor(ink.body).FontWeight(700)
+		el.TextColor(ink.body).FontWeight(500)
 	case seg.IsBackbone:
-		el.TextColor(ink.body).FontWeight(600)
+		el.TextColor(ink.body).FontWeight(400)
 	case seg.Role == RolePunct:
-		el.TextColor(ink.muted)
+		el.TextColor(at.TextSec).FontWeight(400)
 	case seg.PhraseID != "" && phrase != nil:
 		pc := grammarPhrasePalette(t, grammarPhraseShortTag(*phrase))
-		el.TextColor(pc.text).FontWeight(500)
+		el.TextColor(pc.text).FontWeight(400)
 	case seg.ClauseID != "" && clause != nil:
 		if seg.Role == RoleSubject || seg.Role == RoleObject {
-			el.TextColor(ink.body).FontWeight(500)
+			el.TextColor(ink.body).FontWeight(400)
 		} else {
-			el.TextColor(ink.clauseText).FontWeight(500)
+			el.TextColor(ink.clauseText).FontWeight(400)
 		}
 	default:
-		el.TextColor(ink.muted).FontWeight(500)
+		el.TextColor(at.TextSec).FontWeight(400)
 	}
 
 	if note := grammarSegmentTooltip(seg, clause, phrase); note != "" {
@@ -1195,7 +1209,7 @@ func renderGrammarPhraseBadge(c *ui.Context, t *ui.Theme, phrase PhraseInfo) ui.
 	raw := grammarPhraseShortTag(phrase)
 	pc := grammarPhrasePalette(t, raw)
 	label := strings.Join(strings.Split(raw, ""), "\u2060")
-	return ui.Text(c, "\u00A0"+label+"\u00A0").FontSize(10).FontWeight(700).
+	return ui.Text(c, "\u00A0"+label+"\u00A0").FontSize(FontMicro).FontWeight(400).
 		TextColor(pc.badgeText).Unselectable().
 		Tooltip(phraseDetail(phrase))
 }
@@ -1204,38 +1218,38 @@ func renderGrammarClauseBadge(c *ui.Context, t *ui.Theme, clause ClauseInfo) ui.
 	raw := grammarClauseLabel(clause)
 	colors := grammarClausePalette(t, raw)
 	label := strings.Join(strings.Split(raw, ""), "\u2060")
-	return ui.Text(c, "\u00A0"+label+"\u00A0").FontSize(10).FontWeight(700).
+	return ui.Text(c, "\u00A0"+label+"\u00A0").FontSize(FontMicro).FontWeight(400).
 		TextColor(colors.badgeText).Unselectable().
 		Tooltip(grammarClauseTooltip(clause))
 }
 
 func renderGrammarSlash(c *ui.Context) ui.Element {
-	return ui.Text(c, " / ").FontSize(13).FontWeight(500).
+	return ui.Text(c, " / ").FontSize(FontControl).FontWeight(400).
 		TextColor(ui.Transparent).Unselectable()
 }
 
-func renderGrammarFoldMarker(c *ui.Context, t *ui.Theme, clause *ClauseInfo, phrase *PhraseInfo, runText, prefix string) ui.Element {
+func renderGrammarFoldMarker(c *ui.Context, t *ui.Theme, clause *ClauseInfo, phrase *PhraseInfo, runText, prefix string) (ui.Element, ui.Color) {
 	at := appTheme(t)
 	tip := strings.TrimSpace(runText)
 	if clause != nil {
 		label := "[" + grammarClauseLabel(*clause) + " …]"
 		tip = grammarFoldNote(clause, phrase, runText)
 		colors := grammarClausePalette(t, grammarClauseLabel(*clause))
-		return ui.Text(c, prefix+label).FontSize(12).FontWeight(600).
-			TextColor(colors.badgeText).Background(colors.badgeBg).
-			Unselectable().Tooltip(tip)
+		return ui.Text(c, prefix+label).FontSize(FontMicro).FontWeight(400).
+			TextColor(colors.badgeText).
+			Unselectable().Tooltip(tip), at.SurfaceSubtle
 	}
 	if phrase != nil {
 		tag := grammarPhraseShortTag(*phrase)
 		pc := grammarPhrasePalette(t, tag)
 		label := "(" + tag + " …)"
 		tip = grammarFoldNote(nil, phrase, runText)
-		return ui.Text(c, prefix+label).FontSize(11).FontWeight(600).
-			TextColor(pc.badgeText).Background(pc.badgeBg).
-			Unselectable().Tooltip(tip)
+		return ui.Text(c, prefix+label).FontSize(FontMicro).FontWeight(400).
+			TextColor(pc.badgeText).
+			Unselectable().Tooltip(tip), at.SurfaceSubtle
 	}
-	return ui.Text(c, prefix+"…").FontSize(13).FontWeight(600).
-		TextColor(at.TextSec).Unselectable().Tooltip(tip)
+	return ui.Text(c, prefix+"…").FontSize(FontControl).FontWeight(400).
+		TextColor(at.TextSec).Unselectable().Tooltip(tip), ui.Transparent
 }
 
 func leadingSpace(s string) string {
@@ -1270,11 +1284,11 @@ func renderGrammarHintBar(c *ui.Context, t *ui.Theme, at AppTheme, text string) 
 	if text == "" {
 		return
 	}
-	ui.Row(c).FillWidth().AlignItems(ui.Stretch).Radius(RadiusXS).
-		Background(at.Surface).Clip().Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Stretch).
+		Background(at.SurfaceSubtle).Children(func() {
 		ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
-		ui.Box(c).Grow(1).Padding(5, 8).Children(func() {
-			ui.Text(c, text).FontSize(11).FontWeight(500).TextColor(at.TextSec).
+		ui.Box(c).Grow(1).Padding(6, 10).Children(func() {
+			ui.Text(c, text).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).
 				LineHeight(1.45).Wrap().MaxLines(2).Tooltip(text).FillWidth()
 		})
 	})
@@ -1285,11 +1299,12 @@ func renderGrammarLoadingBanner(c *ui.Context, t *ui.Theme, at AppTheme, text st
 	if text == "" {
 		return
 	}
-	ui.Box(c).FillWidth().Padding(8, 10).Radius(RadiusXS).
-		Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Stretch).
+		Background(at.SurfaceSubtle).Children(func() {
+		ui.Box(c).Width(inkRuleWidth).Background(at.Accent)
+		ui.Row(c).Grow(1).Padding(8, 10).AlignItems(ui.Center).Gap(Space2).Children(func() {
 			ui.Spinner(c).Size(14, 14).TextColor(at.Accent)
-			ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(at.TextSec).
+			ui.Text(c, text).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).
 				LineHeight(1.45).Wrap().Grow(1)
 		})
 	})
@@ -1297,13 +1312,13 @@ func renderGrammarLoadingBanner(c *ui.Context, t *ui.Theme, at AppTheme, text st
 
 func renderGrammarFallbackSentence(c *ui.Context, t *ui.Theme, origText string, res *SentenceAnalysisResult, st grammarCardState) {
 	at := appTheme(t)
-	ui.Text(c, origText).FontSize(14).TextColor(at.Text).LineHeight(1.7).Wrap().Selectable()
+	ui.Text(c, origText).FontSize(FontBody).FontWeight(400).TextColor(at.Text).LineHeight(1.7).Wrap().Selectable()
 	if st.Prefill {
 		renderGrammarLoadingBanner(c, t, at, "正在拆解句法结构（主干 / 从句 / 短语），先看机器译文…")
 		return
 	}
 	ui.Text(c, "这次回答没有按原文切分，已先显示原句与译文。可以点刷新按钮再试一次。").
-		FontSize(11).FontWeight(500).TextColor(at.TextMuted).Wrap()
+		FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).Wrap()
 	renderGrammarHintBar(c, t, at, grammarDefaultHint(res, st.Prefill))
 }
 
@@ -1314,7 +1329,7 @@ func renderGrammarControls(c *ui.Context, t *ui.Theme, ink grammarInk, st gramma
 		if st.OnSetLayer != nil && !st.ShowTree {
 			layerIdx := layer - 1
 			if layerIdx < 0 || layerIdx > 2 {
-				layerIdx = 2
+				layerIdx = 0
 			}
 			SegmentedControlCompact(c, &layerIdx, "① 主干", "② 从句", "③ 全览").
 				Tooltip("逐层展开句法标注：先读主干，再看从句边界，最后全览").
@@ -1327,7 +1342,7 @@ func renderGrammarControls(c *ui.Context, t *ui.Theme, ink grammarInk, st gramma
 			viewIdx = 1
 		}
 		SegmentedControlCompact(c, &viewIdx, "括号标注", "结构树").
-			Tooltip("在阅读蛙式手绘句法标注与缩进句法树之间切换").
+			Tooltip("在手绘句法标注与缩进句法树之间切换").
 			OnChange(func() {
 				if (viewIdx == 1) != st.ShowTree && st.OnToggleTree != nil {
 					st.OnToggleTree()
@@ -1337,17 +1352,24 @@ func renderGrammarControls(c *ui.Context, t *ui.Theme, ink grammarInk, st gramma
 		if grammarToggle(c, t, "折叠从句", st.OnlyTrunk, "只留主句骨架，从句和修饰短语折叠成省略号").Clicked() && st.OnToggleTrunk != nil {
 			st.OnToggleTrunk()
 		}
-		if grammarToggle(c, t, "断句", st.ShowSlashes, "在自然意群与从句边界显示手绘单/双断句斜线").Clicked() && st.OnToggleSlash != nil {
-			st.OnToggleSlash()
+		if !st.ShowTree {
+			if grammarToggle(c, t, "断句", st.ShowSlashes, "在自然意群与从句边界显示手绘单/双断句斜线").Clicked() && st.OnToggleSlash != nil {
+				st.OnToggleSlash()
+			}
 		}
 
 		ui.Spacer(c).Grow(1)
 
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if st.ShowTree {
+			ui.Text(c, "缩进表示从属层级").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextSec).SingleLine()
+			return
+		}
+
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 			grammarLegendStatic(c, t, at, ink, "主语", "subject")
 			grammarLegendStatic(c, t, at, ink, "谓语", "predicate")
-			grammarLegendStatic(c, t, at, ink, "宾语", "object")
 			if layer >= grammarLayerClauses {
+				grammarLegendStatic(c, t, at, ink, "宾语", "object")
 				grammarLegendStatic(c, t, at, ink, "从句", "clause")
 			}
 			if layer == grammarLayerFull {
@@ -1363,7 +1385,7 @@ func grammarLegendStatic(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk
 	box := ui.Box(c).Padding(1, 3, 5, 3).Center()
 	switch kind {
 	case "subject":
-		box.Tooltip("手绘单横线：主语（动作发起者）")
+		box.Tooltip("单横线：主语（动作发起者）")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(ink.body).SingleLine()
 		})
@@ -1371,7 +1393,7 @@ func grammarLegendStatic(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk
 			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5, W: max(r.W-4, 8), H: 4.5}, markUnderline, ink.subjectLine, 101)
 		})
 	case "predicate":
-		box.Tooltip("手绘蓝波浪线：核心谓语动词")
+		box.Tooltip("波浪线：核心谓语动词")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(ink.predicate).SingleLine()
 		})
@@ -1379,7 +1401,7 @@ func grammarLegendStatic(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk
 			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5.5, W: max(r.W-4, 8), H: 5.5}, markWavy, ink.predicateLine, 102)
 		})
 	case "object":
-		box.Tooltip("手绘双横线：宾语 / 表语")
+		box.Tooltip("双横线：宾语 / 表语")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(ink.body).SingleLine()
 		})
@@ -1388,53 +1410,61 @@ func grammarLegendStatic(c *ui.Context, t *ui.Theme, at AppTheme, ink grammarInk
 		})
 	case "clause":
 		cc := grammarClausePalette(t, "宾从")
-		box.Padding(1, 5, 2, 5).Radius(4).Background(at.Surface).Border(1, cc.badgeText.Alpha(0.50)).
-			Tooltip("描边微标 + 绿圈引导词：各类从句")
+		box.Padding(1, 5, 2, 5).Radius(RadiusXS).Background(at.Surface).Border(1, at.AccentRing).
+			Tooltip("从句类别标签与边界线")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(cc.badgeText).SingleLine()
 		})
 	case "prep":
 		pc := grammarPhrasePalette(t, "介短")
-		box.Tooltip("青靛色手绘弧括号 + 虚线：介词短语（定语/状语）")
+		box.Tooltip("虚线：介词短语（定语/状语）")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(pc.badgeText).SingleLine()
 		})
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5, W: max(r.W-4, 8), H: 4.5}, markDashed, pc.underline, 105)
+			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5, W: max(r.W-4, 8), H: 4.5}, markDashed, pc.text, 105)
 		})
 	case "nonfinite":
 		pc := grammarPhrasePalette(t, "分词")
-		box.Tooltip("暖琥珀手绘弧括号 + 圆点线：非谓语短语（分词 / 不定式 / 动名词）")
+		box.Tooltip("圆点线：非谓语短语（分词 / 不定式 / 动名词）")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(pc.badgeText).SingleLine()
 		})
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5, W: max(r.W-4, 8), H: 4.5}, markDotted, pc.underline, 106)
+			drawMark(p, ui.Rect{X: r.X + 2, Y: r.Y + r.H - 5, W: max(r.W-4, 8), H: 4.5}, markDotted, pc.text, 106)
 		})
 	case "appositive":
 		pc := grammarPhrasePalette(t, "同位")
-		box.Padding(1, 6, 3, 6).Tooltip("梅紫手绘弧括号：同位语 / 插入语")
+		box.Padding(1, 6, 3, 6).Tooltip("弧括号：同位语 / 插入语")
 		box.Children(func() {
 			ui.Text(c, label).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(pc.badgeText).SingleLine()
 		})
 		box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			drawCurvedBracket(p, ui.Rect{X: r.X, Y: r.Y + 2, W: 4.5, H: r.H - 4}, true, pc.bracket, 107)
-			drawCurvedBracket(p, ui.Rect{X: r.X + r.W - 4.5, Y: r.Y + 2, W: 4.5, H: r.H - 4}, false, pc.bracket, 108)
+			drawCurvedBracket(p, ui.Rect{X: r.X, Y: r.Y + 2, W: 4.5, H: r.H - 4}, true, pc.text, 107)
+			drawCurvedBracket(p, ui.Rect{X: r.X + r.W - 4.5, Y: r.Y + 2, W: 4.5, H: r.H - 4}, false, pc.text, 108)
 		})
 	}
 }
 
 func grammarToggle(c *ui.Context, t *ui.Theme, label string, on bool, tip string) ui.Element {
+	at := appTheme(t)
 	bg := ui.Transparent
-	text := t.Text
-	border := t.Border
+	text := at.TextSec
+	border := at.BorderCtrl
 	if on {
 		bg, text, border = grammarToggleOnColors(t)
 	}
-	btn := ui.Button(c, "").Height(24).Padding(2, 10).Radius(5).
+	btn := ui.Button(c, "").Height(HeightCompact).Padding(0, 10).Radius(RadiusSM).
 		Background(bg).TextColor(text).Border(1, border).Tooltip(tip)
+	if !on && btn.Hovered() {
+		btn.Background(at.SurfaceHover).Border(1, at.BorderHover)
+		text = at.Text
+	} else if !on && btn.Pressed() {
+		btn.Background(at.SurfacePress)
+		text = at.Text
+	}
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(text)
+		ui.Text(c, label).FontSize(FontMicro).FontWeight(400).TextColor(text).SingleLine()
 	})
 	return btn
 }
@@ -1445,13 +1475,13 @@ func renderGrammarBackboneAndTranslation(c *ui.Context, t *ui.Theme, at AppTheme
 		head = "先看译文（语法分析生成中）"
 	}
 	ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-		ui.Text(c, head).Font(fontUI).FontSize(14).FontWeight(700).TextColor(at.Text).SingleLine()
+		ui.Text(c, head).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text).SingleLine()
 		if b := strings.TrimSpace(backbone); b != "" {
-			ui.Text(c, b).Font(fontHeadword).FontSize(14.5).FontWeight(400).
+			ui.Text(c, b).Font(fontHeadword).FontSize(FontBody).FontWeight(400).
 				TextColor(at.Text).Wrap().LineHeight(1.6)
 		}
 		if tr := strings.TrimSpace(translation); tr != "" {
-			ui.Text(c, tr).Font(fontUI).FontSize(14).FontWeight(400).
+			ui.Text(c, tr).Font(fontUI).FontSize(FontBody).FontWeight(400).
 				TextColor(at.TextSec).Wrap().LineHeight(1.65)
 		}
 	})
@@ -1462,7 +1492,7 @@ func renderGrammarDifficultiesFlat(c *ui.Context, t *ui.Theme, at AppTheme, poin
 		points = points[:3]
 	}
 	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
-		ui.Text(c, "结构难点").Font(fontUI).FontSize(14).FontWeight(700).TextColor(at.Text).SingleLine()
+		ui.Text(c, "结构难点").Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text).SingleLine()
 		for _, point := range points {
 			ui.Column(c).FillWidth().Gap(3).Children(func() {
 				title := strings.TrimSpace(point.Title)
@@ -1472,72 +1502,14 @@ func renderGrammarDifficultiesFlat(c *ui.Context, t *ui.Theme, at AppTheme, poin
 				if sp := strings.TrimSpace(point.SpanText); sp != "" {
 					title += " · " + sp
 				}
-				ui.Text(c, title).Font(fontUI).FontSize(FontControl).FontWeight(600).
+				ui.Text(c, title).Font(fontUI).FontSize(FontControl).FontWeight(400).
 					TextColor(at.Text).Wrap()
 				if exp := strings.TrimSpace(point.Explanation); exp != "" {
-					ui.Text(c, exp).Font(fontUI).FontSize(FontHelper).TextColor(at.TextSec).
+					ui.Text(c, exp).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextSec).
 						Wrap().LineHeight(1.55)
 				}
 			})
 		}
-	})
-}
-
-func renderGrammarTranslation(c *ui.Context, t *ui.Theme, at AppTheme, translation string, prefill bool) {
-	head := "地道精翻"
-	if prefill {
-		head = "先看译文（机翻，语法分析生成中）"
-	}
-	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Text(c, head).FontSize(11).FontWeight(600).TextColor(at.TextMuted)
-		ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(10).Children(func() {
-			ui.Box(c).Width(2).Background(at.Accent.Alpha(0.55))
-			ui.Text(c, translation).FontSize(14).FontWeight(500).TextColor(at.Text).
-				Wrap().LineHeight(1.6).Grow(1)
-		})
-	})
-}
-
-func renderGrammarDifficulties(c *ui.Context, t *ui.Theme, at AppTheme, points []DifficultyPoint) {
-	if len(points) > 3 {
-		points = points[:3]
-	}
-	d := grammarDifficultyPalette(at)
-	ui.Box(c).FillWidth().Padding(Space3, Space4).Radius(RadiusSM).
-		Background(d.surface).Border(1, d.border).Children(func() {
-		ui.Column(c).FillWidth().Gap(Space2).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-				ui.Icon(c, iconInfo).Size(12, 12).TextColor(d.icon)
-				ui.Text(c, "语法难点").FontSize(11).FontWeight(600).TextColor(d.heading)
-				ui.Spacer(c).Grow(1)
-				ui.Text(c, fmt.Sprintf("%d", len(points))).Font(fontMono).
-					FontFeatures("tnum").FontSize(10).TextColor(d.count)
-			})
-			for _, point := range points {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-						ui.Box(c).Size(4, 4).Radius(2).Background(d.dot).Shrink(0)
-						title := point.Title
-						if title == "" {
-							title = "难点"
-						}
-						ui.Box(c).Padding(1, 6).Radius(RadiusXS).
-							Background(d.chipBg).Border(1, d.chipBorder).Children(func() {
-							ui.Text(c, title).FontSize(10).FontWeight(600).
-								TextColor(d.chipText).SingleLine()
-						})
-						if point.SpanText != "" {
-							ui.Text(c, point.SpanText).FontSize(12).FontWeight(600).
-								TextColor(d.span).SingleLine().Tooltip(point.SpanText).Grow(1)
-						}
-					})
-					if point.Explanation != "" {
-						ui.Text(c, point.Explanation).FontSize(11).TextColor(d.note).
-							Wrap().MarginStart(10)
-					}
-				})
-			}
-		})
 	})
 }
 

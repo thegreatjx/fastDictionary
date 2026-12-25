@@ -31,7 +31,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 		ui.Column(c).FillWidth().Padding(Space8, Space4).AlignItems(ui.Center).Gap(Space4).Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, "句法笔记还是空的").Font(fontUI).FontSize(18).FontWeight(600).TextColor(at.Text)
+				ui.Text(c, "句法笔记还是空的").Font(fontUI).FontSize(FontPageTitle).FontWeight(600).TextColor(at.Text)
 				ui.Text(c, "在「句法」或「写作」中保存结果，即可在这里随时回看结构树与润色批注。").
 					Font(fontUI).FontSize(FontControl).FontWeight(400).LineHeight(1.6).TextColor(at.TextSec).Wrap()
 			})
@@ -53,9 +53,9 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 	cAll, cGrammar, cWriting := notebookStore.KindCounts()
 	ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 		SegmentedControlCompact(c, &a.notebookCategoryIdx,
-			fmt.Sprintf("全部 (%d)", cAll),
-			fmt.Sprintf("长难句 (%d)", cGrammar),
-			fmt.Sprintf("写作 (%d)", cWriting),
+			fmt.Sprintf("全部（%d）", cAll),
+			fmt.Sprintf("长难句（%d）", cGrammar),
+			fmt.Sprintf("写作（%d）", cWriting),
 		).OnChange(func() { a.resetNotebookViewState() })
 
 		lobefield.SearchBar(c, &a.notebookSearchQuery, lobefield.SearchBarProps{
@@ -74,10 +74,11 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 					btnYes := DangerConfirmButton(c, t, "确认清空").Tooltip("删除全部句法与写作笔记，无法恢复")
 					if btnYes.Clicked() {
 						if err := notebookStore.Clear(); err != nil {
-							a.setActionSavedMsg("清空失败: " + err.Error())
+							showSettingsNotice("清空句法笔记失败："+err.Error(), true, 6*time.Second)
 						} else {
-							a.setActionSavedMsg("句法笔记已清空")
 							a.notebookExpandedID = ""
+							a.lastDeletedNotebook = nil
+							showSettingsNotice("句法笔记已清空", false, 2*time.Second)
 						}
 						a.confirmClearNotebook = false
 						a.settingsRefresh()
@@ -109,13 +110,14 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 
 	entries := notebookStore.Filter(kindKey, a.notebookSearchQuery)
 	if len(entries) == 0 {
-		ui.Box(c).FillWidth().Padding(36, 20).Radius(RadiusTrack).Background(at.Surface).Border(1, at.BorderSubtle).Children(func() {
+		a.renderNotebookUndoButton(c, t, notebookStore)
+		ui.Column(c).FillWidth().Padding(Space6, Space4).Children(func() {
 			ui.Column(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 				if a.notebookSearchQuery != "" {
 					ui.Icon(c, iconSearch).Size(24, 24).TextColor(at.TextMuted)
 					ui.Text(c, fmt.Sprintf("未找到与「%s」相关的句法或写作笔记", a.notebookSearchQuery)).
-						FontSize(14).FontWeight(600).TextColor(at.Text)
-					ui.Text(c, "尝试缩短搜索词，或切换上方分类查看。").FontSize(12).TextColor(at.TextMuted)
+						Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text)
+					ui.Text(c, "尝试缩短搜索词，或切换上方分类查看。").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted)
 					if SecondaryButton(c, t, "清除搜索关键词").Height(HeightCompact).Clicked() {
 						a.notebookSearchQuery = ""
 						a.settingsRefresh()
@@ -131,8 +133,8 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 						title = "暂无写作润色笔记"
 						desc = "在「写作」生成批改与润色后，点击【存入写作笔记】即可归档原文、修改建议与导师总评。"
 					}
-					ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(at.Text)
-					ui.Text(c, desc).FontSize(12).TextColor(at.TextMuted).Wrap()
+					ui.Text(c, title).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text)
+					ui.Text(c, desc).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).Wrap()
 					hints := formatShortcutHints(
 						shortcutHint{"划词翻译", cfg.HotkeySelection},
 						shortcutHint{"输入翻译", cfg.HotkeyInput},
@@ -205,10 +207,12 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 						if btnConfirm.Clicked() {
 							entryCopy := entry
 							if notebookStore.Delete(entry.ID) {
-								a.lastDeletedNotebook = &entryCopy
 								if err := notebookStore.LastSaveError(); err != nil {
+									notebookStore.Add(entryCopy)
+									a.lastDeletedNotebook = nil
 									a.setActionSavedMsg("删除未写入磁盘: " + err.Error())
 								} else {
+									a.lastDeletedNotebook = &entryCopy
 									a.setActionSavedMsg("已删除笔记")
 								}
 							}
@@ -233,15 +237,11 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 			})
 
 			ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, entry.Source).Font(fontUI).FontSize(14).FontWeight(600).TextColor(at.Text).Wrap().LineHeight(1.5).Grow(1)
-				if renderIconButton(c, iconSpeak, "朗读", 22, 13, false).Clicked() {
+				ui.Text(c, entry.Source).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.5).Grow(1)
+				if IconButton(c, t, iconSpeak, "朗读").Height(HeightCompact).Width(HeightCompact).Clicked() {
 					PlaySpeechLang(entry.Source, "", false)
 				}
-				if renderIconButton(c, iconCopy, "复制", 22, 13, false).Clicked() {
-					mygo.Clipboard.WriteText(entry.Source)
-					a.setActionSavedMsg("已复制原文 ✓")
-					a.settingsRefresh()
-				}
+				workbenchCopyIconButton(c, t, entry.Source, "复制原文")
 			})
 
 			if !expanded {
@@ -255,13 +255,9 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 				if normalizeNotebookKind(entry.Kind) == "writing" {
 					if entry.Writing != nil {
-						renderImproveWritingCard(c, t, entry.Source, entry.Writing, true, func(txt string) {
-							mygo.Clipboard.WriteText(txt)
-							a.setActionSavedMsg("改后版本已复制 ✓")
-							a.settingsRefresh()
-						}, nil)
+						renderImproveWritingCard(c, t, entry.Source, entry.Writing, true, nil, nil)
 					} else if entry.Translation != "" {
-						ui.Text(c, entry.Translation).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.55)
+						ui.Text(c, entry.Translation).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.55)
 					}
 				} else {
 					if entry.Grammar != nil {
@@ -303,11 +299,11 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 					} else {
 						ui.Column(c).FillWidth().Gap(8).Children(func() {
 							if entry.Translation != "" {
-								ui.Text(c, entry.Translation).FontSize(13).TextColor(at.Text).Wrap().LineHeight(1.55)
+								ui.Text(c, entry.Translation).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.55)
 							}
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 								ui.Text(c, "旧版迁移记录仅保留了原文与译文，可在工作台重新拆解并保存完整结构树。").
-									FontSize(11).TextColor(at.TextMuted).Wrap().Grow(1)
+									Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).Wrap().Grow(1)
 								if SecondaryButton(c, t, "在工作台拆解").Height(HeightCompact).Clicked() {
 									a.page = "split_grammar"
 									a.mu.Lock()
@@ -325,7 +321,17 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 			ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
 		})
 	})
+	_, winH := c.Size()
+	listHeight := winH - 320
+	if listHeight < 180 {
+		listHeight = 180
+	}
 	list.FillWidth()
+	if winH >= 500 {
+		list.Grow(1).MinHeight(listHeight)
+	} else {
+		list.Height(listHeight)
+	}
 	renderNotebookPathFooter(c, t, notebookStore.Path())
 }
 
@@ -346,14 +352,16 @@ func (a *app) renderNotebookUndoButton(c *ui.Context, t *ui.Theme, notebookStore
 	if a.lastDeletedNotebook == nil {
 		return
 	}
-	btnUndo := AccentSoftButton(c, t, "↩ 撤销删除「"+truncateFor(a.lastDeletedNotebook.Source, 16)+"」").
-		Height(HeightCompact).Tooltip("恢复刚刚删除的笔记条目")
+	src := a.lastDeletedNotebook.Source
+	label := "撤销删除「" + truncateFor(src, 12) + "」"
+	btnUndo := SecondaryButton(c, t, label).
+		Height(HeightCompact).Label(label).Tooltip("恢复刚刚删除的笔记条目")
 	if btnUndo.Clicked() {
 		notebookStore.Add(*a.lastDeletedNotebook)
 		if err := notebookStore.LastSaveError(); err != nil {
 			a.setActionSavedMsg("恢复失败: " + err.Error())
 		} else {
-			a.setActionSavedMsg("已恢复笔记 ✓")
+			showSettingsNotice("已恢复笔记", false, 2*time.Second)
 			a.lastDeletedNotebook = nil
 		}
 		a.settingsRefresh()

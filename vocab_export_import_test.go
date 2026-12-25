@@ -93,8 +93,9 @@ func TestExportImportVocabulary(t *testing.T) {
 	if countTXT != 3 {
 		t.Fatalf("expected 3 items from TXT, got %d", countTXT)
 	}
+	// Contract updated per docs/DESIGN.md: VocabularyStore.Add/Import no longer fabricates CEFR difficulty or performs synchronous network enrichment.
 	legEntry := txtStore.Search("legendary")
-	if len(legEntry) == 0 || legEntry[0].Phonetic == "" || legEntry[0].Difficulty == "" {
-		t.Fatalf("expected legendary to be enriched with phonetic and difficulty")
+	if len(legEntry) == 0 || legEntry[0].Definition != "传奇的" || legEntry[0].Difficulty != "" {
+		t.Fatalf("expected legendary imported honestly without fabricated difficulty, got %+v", legEntry)
 	}
 }

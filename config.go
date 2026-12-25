@@ -538,6 +538,7 @@ func (s *store) load() bool {
 		s.mu.Unlock()
 	}
 	normalizeAIProviderConfig(&cfg, data)
+	normalizeThemeAndPronounceConfig(&cfg)
 	provider := normalizeAIProvider(cfg.AIProvider)
 	if cfg.AISettingsByProvider == nil {
 		cfg.AISettingsByProvider = make(map[string]aiProviderSettings)
@@ -843,6 +844,20 @@ func legacyGrammarAnnotationsPrompt(prompt string) bool {
 	return strings.Contains(prompt, `"annotations"`) &&
 		!strings.Contains(prompt, `"segments"`) &&
 		strings.Contains(prompt, `"translation"`)
+}
+
+func normalizeThemeAndPronounceConfig(cfg *Config) {
+	cfg.AccentTheme = normalizeAccentTheme(cfg.AccentTheme)
+	switch cfg.AutoPronounce {
+	case "off", "uk", "us":
+	default:
+		// Legacy "word" value came from the duplicate general-page toggle; treat as UK pronunciation.
+		if cfg.AutoPronounce == "word" {
+			cfg.AutoPronounce = "uk"
+		} else {
+			cfg.AutoPronounce = "off"
+		}
+	}
 }
 
 func ensureDefaultActions(cfg *Config) bool {

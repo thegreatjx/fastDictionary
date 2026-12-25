@@ -385,38 +385,6 @@ func fillSmooth(p *ui.Painter, r ui.Rect, box markBox, pts [][2]float32, c ui.Co
 	p.FillPath(path, c)
 }
 
-// drawConnectorOval ports Read-Frog's _e() double-loop hand-drawn oval around
-// clause connectors (which, that, because, while, if, etc.).
-func drawConnectorOval(p *ui.Painter, r ui.Rect, c ui.Color, seed int64) {
-	if r.W <= 2 || r.H <= 2 || c.A == 0 {
-		return
-	}
-	j := newJitter(markSeed(79, int(seed)))
-	buildLoop := func(rx, ry, startDeg, sweepDeg float32, steps int) [][2]float32 {
-		pts := make([][2]float32, 0, steps+1)
-		for s := 0; s <= steps; s++ {
-			cur := sweepDeg * float32(s) / float32(steps)
-			rad := float64((startDeg + cur) * math.Pi / 180.0)
-			spiral := float32(1.0)
-			if sweepDeg > 360 && cur > 360 {
-				spiral = 1.0 - 0.06*(cur-360)/max(1, sweepDeg-360)
-			}
-			d := (1.0 + j.amp(0.035)) * spiral
-			vx := 50 + rx*d*float32(math.Cos(rad))
-			vy := 21.5 + ry*d*float32(math.Sin(rad)) + j.amp(0.55)
-			pts = append(pts, [2]float32{
-				r.X + (vx/100.0)*r.W,
-				r.Y + (vy/40.0)*r.H,
-			})
-		}
-		return pts
-	}
-	outer := buildLoop(47, 18.5, 150, 382, 10)
-	inner := buildLoop(44, 16.8, 135, 335, 8)
-	strokeQuadChain(p, outer, false, 1.5, c)
-	strokeQuadChain(p, inner, false, 1.0, withAlpha(c, 0.52))
-}
-
 // drawCurvedBracket ports Read-Frog's ge('left'/'right') hand-drawn bowed bracket.
 func drawCurvedBracket(p *ui.Painter, r ui.Rect, isLeft bool, c ui.Color, seed int64) {
 	if r.W <= 1 || r.H <= 2 || c.A == 0 {
@@ -446,41 +414,6 @@ func drawCurvedBracket(p *ui.Painter, r ui.Rect, isLeft bool, c ui.Color, seed i
 		})
 	}
 	strokeQuadChain(p, pts, false, 1.95, c)
-}
-
-// drawHandStar ports Read-Frog's ye() hand-drawn 5-point obstacle star.
-func drawHandStar(p *ui.Painter, r ui.Rect, c ui.Color, seed int64) {
-	if r.W <= 2 || r.H <= 2 || c.A == 0 {
-		return
-	}
-	j := newJitter(markSeed(83, int(seed)))
-	var verts [6][2]float32
-	for n := 0; n <= 5; n++ {
-		rad := float64((-90.0 + 144.0*float32(n) + j.amp(3.8)) * math.Pi / 180.0)
-		radius := 8.3 + j.amp(0.55)
-		vx := 10.0 + radius*float32(math.Cos(rad))
-		vy := 10.6 + radius*float32(math.Sin(rad))
-		verts[n] = [2]float32{
-			r.X + (vx/20.0)*r.W,
-			r.Y + (vy/20.0)*r.H,
-		}
-	}
-	path := &ui.Path{}
-	path.MoveTo(verts[0][0], verts[0][1])
-	prev := verts[0]
-	for n := 1; n <= 5; n++ {
-		cur := verts[n]
-		mx, my := (prev[0]+cur[0])/2, (prev[1]+cur[1])/2
-		dx, dy := cur[0]-prev[0], cur[1]-prev[1]
-		length := float32(math.Hypot(float64(dx), float64(dy)))
-		if length < 1 {
-			length = 1
-		}
-		bend := j.amp(0.55)
-		path.QuadTo(mx-dy/length*bend, my+dx/length*bend, cur[0], cur[1])
-		prev = cur
-	}
-	p.StrokePath(path, 1.45, c)
 }
 
 // drawHandSlash ports Read-Frog's xe(isDouble) hand-drawn single/double sense-group slash.
