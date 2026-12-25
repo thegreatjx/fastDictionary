@@ -1,5 +1,40 @@
 # 更新日志
 
+## 1.10.0 — 2026-12-25（跨端 UI/UX 全面重构 · Phosphor 图标 · 清透暖纸 · 移除常驻悬浮球）
+
+### 变更
+
+- **全端统一设计系统与主题（`theme.go`、`mobile_theme.go`、`config.go`、`docs/DESIGN.md`、`docs/ENGINEERING_CONTRACT.md`）**：
+  - 全端彻底移除暗色模式（旧配置 `dark` 自动迁移为 `sky`），保留 5 套名实相符的浅色主题：霁蓝（`sky`）、松青（`mint`）、墨堇（`violet` `#5B4BA6`）、暖陶（`coral`）、暖纸（`paper`）。
+  - 暖纸（`paper`）重调为清透象牙棉纸（`#F4F3EE` 画布 / `#F8F7F2` 左栏 / `#FDFCF9` 纸面，全屏零纯白 `#FFFFFF`）；Android 悬浮卡片改由 Go `OverlayConfig` 下发色板，不再维护独立色表。
+  - 清零全端 `<12px` / `<12sp` 与 `.5` 半像素字号，中文正文统一常规字重；新增 `cross_platform_guard_test.go` 守卫。
+- **官方 Phosphor Icons 图标体系（`icons.go`、`resources/icons/`、`settings.go`、`mobile_*.go`、`OverlayTheme.kt`、`OverlayCardView.kt`）**：
+  - 参考 Folio 方案，全端换装 `@phosphor-icons/core@2.1.1`（MIT）：常规按钮 `Regular`、关闭/箭头/对勾 `Bold`、导航选中态切换 `Fill` 实心图标；「笔记」替换 `¶` 为 `notebook`、「排版」替换 `rows`；清理手机端与悬浮卡片 `×`/`⇄` 纯字符按钮。
+  - Android 悬浮卡片以零依赖 `Canvas + Path` 绘制官方 Phosphor 矢量路径（规避运行时 `VectorDrawable.inflate` 解析文本 XML 崩溃），底栏 `朗读`/`复制`/`生词本` 改为图标紧贴文字居中对齐。
+- **桌面工作台、数据诚实与设置精修（`home.go`、`home_split.go`、`vocabulary.go`、`actions.go`、`settings*.go`、`vocab_review_view.go`、`grammar_*.go`、`popup*.go`、`selicon.go`、`snip.go`、`ocr.go`）**：
+  - 打通 `errText` 与 `wordDetailErr` 可见错误行与重试入口，新增 `errKind` 区分请求重试与保存重试，避免保存失败误触发 AI 重跑；输入改动时保留旧结果并在顶部显示更新提示，删空输入回空态。
+  - `VocabularyStore.Add` 移除同步联网与 `estimateCEFR`/`generateSampleSentence`/`generateMemoryTip` 伪造数据；`Clear()` 失败时带 `version` CAS 保护恢复内存快照；统一入库音标格式。
+  - 写作润色新增 `writingOriginSource` 原稿快照保护与 10 秒撤销窗口；全入口长难句默认「① 主干」；窄窗 `<720` 划词弹窗改上下流式；划词图标先定位后显示。
+  - 设置页移除重复的通用自动发音开关，改用 5 张主题纸面小景预览卡与 `212px` 紧凑标签列；统一「AI 服务」「自定义指令」「智能竞速」「腾讯混元」文案；拆解生词/笔记嵌套滚动与复习闪卡按钮套按钮；收敛复制入口为 2 秒轻量反馈；删除失败时不再残留撤销状态。
+- **Android 移动端与无常驻球体验（`mobile_*.go`、`internal/androidlookup/`）**：
+  - **彻底移除「常驻悬浮球」档位**，只保留「快捷磁贴单次卡片」（默认，关卡片即停止服务）与「仅系统长按翻译」（`PROCESS_TEXT`），旧 `ball` 配置自动迁回 `tile`。
+  - 禁用根视图与控件默认焦点高亮（消除系统黄绿描边，带 API 26 守卫）；英/美音标改为两行 `60×48dp` 对齐按钮；去重离线词库未就绪文案；完善键盘 IME 避让与 `startForegroundSafe` 失败安全退出；6 个场景热区全部 ≥48dp。
+
+### 验证
+
+- `gofmt` / `go vet ./...` / `go build ./...`：全部通过（退出码 `0`）。
+- 桌面端门禁 `scripts/verify-gate.py`：**PASS**（真实运行顶层测试 `844` 个：`PASS=833, FAIL=0, SKIP=11`；未批准删除 `0`，Skip 调用 `23 -> 23`）。
+- 桌面原生取证：`build/ui-evidence/`（`sky` 与 `paper` 多视图，含 Phosphor 图标与新暖纸）。
+- Android 模拟器无头取证：`build/android-ui-evidence/`（`app-home`、`app-word-deeplink`、`card-word`、`card-sentence`、`card-keyboard`、`card-outside-dismiss` 全部 `ok`、`0` 闪退、`under48dp` 清零）。
+
+### 分发
+
+- 源码提交：`700643c`（含本条 `CHANGELOG.md` / `README.md` 与截图更新）
+- Windows 桌面端：`fastDictionary-v2026.12.25-win64.zip`（`71,529,410 bytes`；内含 `fastDictionary.exe` `18,727,424 bytes`）
+  - SHA256：`D0769B78A53B4B9054D726E349074DF88416F8740102895C9372CDEF4264A5D1`
+- Android 移动端：`fastdictionary-1.10.0.apk`（`35,811,857 bytes`，arm64，本机 debug 签名）
+  - SHA256：`ACE3F55F6D93B7F3CC4F6C3F05B84C68D25DDE3A5122546C67D14CE036AAA172`
+
 ## 1.9.0（续） — 2026-12-23（桌面端译文划词复制修复 · Android 悬浮翻译球 · 非 Windows 编译桩补齐）
 
 ### 变更

@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/thegreatjx/fastDictionary/releases/latest"><img src="https://img.shields.io/github/v/release/thegreatjx/fastDictionary?style=flat-square&color=2B56B5&label=release" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Platform" />
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Android-0078D6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Go-1.27.3-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go" />
   <img src="https://img.shields.io/badge/UI-MyGo%20v0.10.0-5B4BA6?style=flat-square" alt="MyGo" />
   <img src="https://img.shields.io/badge/runtime-native%20%C2%B7%20no%20WebView-0F766E?style=flat-square" alt="Native Runtime" />
@@ -36,9 +36,10 @@
 
 [**前往 Releases 下载最新版 →**](https://github.com/thegreatjx/fastDictionary/releases/latest)
 
-- **绿色版**：`fastDictionary-vYYYY.MM.DD-win64.zip`，解压后双击 `fastDictionary.exe`，无需安装。
+- **Windows 绿色版**：`fastDictionary-vYYYY.MM.DD-win64.zip`，解压后双击 `fastDictionary.exe`，无需安装。
+- **Android 移动端**：`fastdictionary-1.10.0.apk`（arm64，debug 签名），支持系统长按 `PROCESS_TEXT` 翻译与下拉快捷磁贴单次弹窗（**无常驻悬浮球**，用完即收）。
 - **校验文件**：同名的 `.sha256` 文件，用来确认下载完整。
-- 不写注册表、不提供 `setup.exe`；删除解压目录即可卸载。
+- Windows 版不写注册表、不提供 `setup.exe`；删除解压目录即可卸载。
 - Release 页面底部的 **Assets** 区域才是可执行程序；`Source code (zip/tar.gz)` 是源码，不是安装包。
 
 > Windows SmartScreen 可能对未签名的新版本给出提示，选择「更多信息 → 仍要运行」即可。项目暂未购买代码签名证书。
@@ -49,9 +50,10 @@
 | --- | --- |
 | 最新版本 | `v1.10.0` |
 | 界面框架 | MyGo `v0.10.0` 原生 UI（Go，无 WebView） |
-| 运行平台 | Windows 10 / 11 x64 |
-| 分发方式 | 绿色版 zip，无安装程序、不写注册表 |
-| 翻译引擎 | 微软 / 谷歌 / 腾讯免密竞速，可接任意 OpenAI 兼容服务 |
+| 运行平台 | Windows 10 / 11 x64、Android（arm64） |
+| 分发方式 | Windows 绿色版 zip / Android APK（debug 签名） |
+| 翻译引擎 | 微软 / 谷歌 / 腾讯混元免密智能竞速，可接任意 OpenAI 兼容服务 |
+| 图标体系 | [Phosphor Icons](resources/icons/LICENSE-phosphor.txt)（MIT）：常规 Regular / 小控件 Bold / 导航选中 Fill |
 | 本地 OCR | Indra OCR + ONNX Runtime，模型缺失时自动回落 Windows OCR |
 | 用户数据 | `%APPDATA%\fastDictionary\`；查询缓存 `%LOCALAPPDATA%\fastDictionary\query_cache.json` |
 
@@ -67,8 +69,12 @@
     <td width="50%"><img src="docs/screenshots/writing.png" alt="英文写作改进" width="100%"><br/><sub>写作润色 · 逐项批注与改写版本</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/settings.png" alt="设置 · 通用" width="100%"><br/><sub>设置 · 白昼纸墨外观与四套墨水色</sub></td>
-    <td width="50%"><img src="docs/screenshots/settings-translate.png" alt="设置 · 翻译" width="100%"><br/><sub>翻译引擎 · 免密竞速、状态自检</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="设置 · 通用（暖纸）" width="100%"><br/><sub>设置 · 清透暖纸与五套浅色主题预览卡</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings-translate.png" alt="设置 · 翻译" width="100%"><br/><sub>翻译引擎 · 智能竞速、状态自检</sub></td>
+  </tr>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/mobile-home.png" alt="Android 手机端查词首页" width="52%"><br/><sub>Android 手机端 · Phosphor Fill 底栏与诚实离线状态</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/mobile-card.png" alt="Android 跨 App 悬浮卡片" width="52%"><br/><sub>Android 跨 App 单次卡片 · 无常驻球、图标居中、≥48dp 热区</sub></td>
   </tr>
 </table>
 
@@ -89,15 +95,14 @@
 ### 学习者词典
 
 - 自动展示 **IPA 国际音标**，区分 UK / US 发音，一键朗读。
-- **CEFR 难度分级**（A1–C2），用墨色与字重区分，不靠三色高亮制造噪音。
-- 提供双语例句、词形还原、词性对齐与**词根 / 词源记忆技巧**。
-- 查词结果可一键存入生词本，后续继续补全音标、难度与例句。
+- 如实保存词典返回的真实释义、音标与例句，**不编造假 CEFR 等级、模板例句或记忆技巧**。
+- 查词结果可一键存入生词本（无界面卡顿的同步联网），清空失败自动恢复内存快照。
 
 ### 长难句语法
 
 - 基于英语教学 **SVOCM 骨架 + 括号法**，标注主谓宾、从句、介词短语、分词、不定式与动名词。
+- 全入口（主窗口、句法笔记、划词弹窗）**默认只展示「① 主干」**，按需逐层展开「② 从句」「③ 全览」。
 - 无从句的长句也能逐层拆出链式后置修饰，给出语法难点与地道整句精翻。
-- 支持「括号标注 / 结构树 / 只看主干 / 断句」四种阅读方式。
 - 分析结果可完整存入独立的「句法笔记」，之后继续切换视图复盘。
 
 ### 写作润色
@@ -128,23 +133,31 @@
 ### 原生工作台
 
 - 单栏「查词与翻译」工作台：多行输入回车即查，`Shift+回车`换行，粘贴翻译与截图翻译并列在顶部。
-- 左栏按「工作台 / 偏好设置 / AI 能力 / 关于」分组，底部常驻划词状态胶囊。
+- 左侧导航按「常规 / 翻译与词典 / 其他」分组，选中态切换 Phosphor `Fill` 实心图标；「AI 服务」与「自定义指令」独立分层。
+- 翻译、句法、写作双栏对照；改写原文后保留旧结果并在顶部提示更新，报错行与重试入口真实可见。
+- 写作结果全卡唯一实心主按钮「存入写作笔记」，原地替换保留原稿快照并提供 10 秒撤销。
 - 普通启动进入工作台；`--autostart` 与 `--minimized` 静默进托盘，再次双击 exe 唤醒。
 - 托盘左键直达主窗口，关闭主窗口不影响后台划词。
 
+### Android 移动端与无常驻球翻译卡片
+
+- 与桌面端共享同一套主题色板（由 Go 下发 `AppTheme`，彻底移除暗色模式与独立色表）。
+- 跨 App 翻译取消了容易遮挡画面的常驻悬浮球，提供两档清爽模式：**快捷磁贴单次卡片**（默认，关卡片即停止服务）与 **仅系统长按翻译**（`PROCESS_TEXT`）。
+- 卡片采用原生 `Canvas + Path` 绘制官方 Phosphor 矢量图标，热区均 ≥48dp，键盘弹起时底栏贴合键盘上沿零遮挡。
+
 ## 设计
 
-fast词典 的界面以「白昼纸墨」为基底：晨雾白画布、纯白瓷面、发丝分割线与衬线词头，层级靠字阶和留白建立，不靠渐变、发光和卡片堆叠。
+fast词典 的界面以「白昼纸墨」为基底（全端无暗色模式，旧配置 `dark` 自动迁移为 `sky`）：清朗浅色画布、发丝分割线与衬线词头，层级靠字阶和留白建立，不靠多层圆角套框、渐变与投影堆叠。
 
-五套低饱和墨水主题贯穿主色、胶囊高亮、焦点边框与原文微底：
+五套名实相符的低饱和浅色主题贯穿桌面主窗口、划词弹窗、手机 App 与悬浮卡片：
 
 | 主题 | 色值 | 气质 |
 | --- | --- | --- |
-| 纸张银 | `#1E4ED8` | 冷静、清晰，默认主题 |
-| 松烟墨 | `#1D5E51` | 安静、偏阅读 |
-| 美术馆白 | `#111827` | 克制、极简画廊感 |
-| 暖陶 | `#B1432C` | 温暖、偏纸感 |
-| 暖纸 | `#256155` | 柔和米纸底，久读不刺眼 |
+| 霁蓝（`sky`） | `#1E4ED8` | 墨蓝纸白，默认主题 |
+| 松青（`mint`） | `#1D5E51` | 安静松绿，偏长文阅读 |
+| 墨堇（`violet`） | `#5B4BA6` | 素雅堇紫 |
+| 暖陶（`coral`） | `#B1432C` | 温暖陶土红 |
+| 暖纸（`paper`） | `#256155` | 清透象牙棉纸底（无纯白 `#FFFFFF`） |
 
 > 设计契约与组件规范见 [docs/DESIGN.md](docs/DESIGN.md)。
 
@@ -186,7 +199,7 @@ cd fastDictionary
 .\build.ps1 -Package
 
 # 出包并指定版本号
-.\build.ps1 -Package -Version 1.6.3
+.\build.ps1 -Package -Version 1.10.0
 ```
 
 > `build.ps1 -Package` 会按 `scripts/ocr-deps.json` 校验模型与 DLL；缺失或哈希不符时直接失败，避免发出没有本地 OCR 的包。
@@ -204,7 +217,7 @@ cd fastDictionary
 └── notebook.html        # 网页版生词本导出
 ```
 
-查询缓存位于 `%LOCALAPPDATA%\fastDictionary\query_cache.json`，可在「设置 → AI 指令 → 查询缓存」查看条数或清空。
+查询缓存位于 `%LOCALAPPDATA%\fastDictionary\query_cache.json`，可在「设置 → 自定义指令 → 查询缓存」查看条数或清空。
 
 日志默认只记录字符数，不记录选中的原文与 OCR 结果；排查取词问题可在「设置 → 关于 → 诊断日志」临时打开，也可以在那里打开日志目录。
 
@@ -220,4 +233,4 @@ cd fastDictionary
 
 ## 许可证
 
-本项目源码基于 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 发布（源码可用，除 Anthropic / Claude 外授予 MIT 同等权限）。随包分发的 ONNX Runtime 与 Indra OCR 模型另有许可证（模型为 OpenRAIL），详见 [NOTICE](NOTICE)。
+本项目源码基于 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 发布（源码可用，除 Anthropic / Claude 外授予 MIT 同等权限）。界面图标使用 [Phosphor Icons](resources/icons/LICENSE-phosphor.txt)（MIT）。随包分发的 ONNX Runtime 与 Indra OCR 模型另有许可证（模型为 OpenRAIL），详见 [NOTICE](NOTICE)。
