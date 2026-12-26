@@ -460,7 +460,8 @@ func renderDictionaryCard(c *ui.Context, t *ui.Theme, origText string, res *Dict
 					d := strings.ToUpper(strings.TrimSpace(res.Difficulty))
 					bg, fg := cefrColors(t, d)
 					ui.Box(c).Padding(2, 8).Radius(RadiusXS).Background(bg).Children(func() {
-						ui.Text(c, d).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(fg)
+						ui.Text(c, d).Font(fontUI).FontSize(FontMicro).FontWeight(400).
+							LetterSpacing(headwordTracking(d, TrackBadge)).TextColor(fg)
 					})
 				}
 			})
@@ -800,5 +801,5 @@ func buildHighlightedContextSpans(sentence, targetWord string, normalCol, accent
 
 func renderHighlightedContext(c *ui.Context, t *ui.Theme, sentence, targetWord string) {
 	spans := buildHighlightedContextSpans(sentence, targetWord, t.Text, t.Accent)
-	ui.RichText(c, spans...).Font(fontUI).FontSize(13).LineHeight(1.5).Wrap().Grow(1)
+	ui.RichText(c, spans...).Font(fontUI).FontSize(FontControl).LineHeight(1.5).Wrap().Grow(1)
 }

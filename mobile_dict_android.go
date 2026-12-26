@@ -338,7 +338,9 @@ func (a *app) renderMobileDictDetail(c *ui.Context, t *ui.Theme, at AppTheme, cf
 	ui.Scroll(c).TrackScroll(&mobileDetailScroll).FillWidth().Grow(1).Padding(16, 16, padBottom, 16).Children(func() {
 		ui.Column(c).FillWidth().Gap(16).Children(func() {
 			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Text(c, word).Font(fontHeadword).FontSize(FontWordHead).FontWeight(700).TextColor(at.Text).Wrap()
+				ui.Text(c, word).Font(fontHeadword).FontSize(FontWordHead).FontWeight(700).
+					LineHeight(1.15).LetterSpacing(headwordTracking(word, TrackWordHead)).
+					TextColor(at.Text).Wrap()
 
 				phonetic := ""
 				if onlineDict != nil && (onlineDict.USPhone != "" || onlineDict.UKPhone != "") {

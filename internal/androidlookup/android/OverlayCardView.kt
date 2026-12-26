@@ -723,6 +723,10 @@ internal class OverlayCardView(
                 text = res.source
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, OverlayTokens.FONT_POPUP_HEAD_SP)
                 typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                if (!res.source.any { it.code >= 0x2E80 }) {
+                    letterSpacing = -0.02f
+                }
+                setLineSpacing(0f, 1.15f)
                 setTextColor(palette.text)
                 setTextIsSelectable(true)
             }

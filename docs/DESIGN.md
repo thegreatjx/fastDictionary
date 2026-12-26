@@ -82,30 +82,34 @@
 
 **主题预览卡规则（修旧 F09 四卡一样）：** 设置页主题选择使用「模拟纸面小景」（16dp 高的纸底色块 + 左侧 4dp `Accent` 竖条 + 一条文字线），下方标主题显示名；选中态用 `AccentSoft` 底 + `AccentRing` 描边，不用一条看不出差别的纯色长条。
 
-## 4. 字体、字阶与字重（全端纯整数档，禁半像素与 <12 小字）
+## 4. 字体、字阶、字重与排版细则（整数档，禁半像素）
 
-字体栈：
+字体栈（坚持「西文在前、中文在后」，避免西文和数字落入中文字体内置字形）：
 - UI 正文/控件（`fontUI`）：`Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Roboto, Noto Sans CJK SC, sans-serif`；Android Kotlin 使用系统默认中文无衬线 `Typeface.DEFAULT`。
 - 英文词头衬线（`fontHeadword`）：`Georgia, Sitka Text, Segoe UI Variable Display, Segoe UI, Noto Serif, serif`；Android Kotlin 词头使用 `Typeface.SERIF`（加粗衬线 `Typeface.SERIF_BOLD` 仅用于词头，不用于中文）。
 - 音标（`fontIPA`）：`Segoe UI, Lucida Sans Unicode, Arial Unicode MS, Noto Sans, sans-serif`。
-- 等宽（`fontMono`）：`Cascadia Mono, Consolas, Roboto Mono, monospace`；**仅限代码块、快捷键键帽、端口号/路径片段，禁止用于词性标签或中文正文**。
+- 等宽（`fontMono`）：`Cascadia Mono, Consolas, Roboto Mono, monospace`；**仅限代码块、纯 ASCII 快捷键键帽、端口号/路径片段，禁止用于词性标签、列表序号或含中文的文案**。
 
-统一字阶常量（禁止在组件里写 `10`、`10.5`、`11`、`11.5`、`12.5`、`13.5` 等字面量）：
+统一字阶常量（禁止在组件里写 `10`、`10.5`、`11.5`、`12.5`、`13.5` 等散落字面量；`11` 仅允许通过 `FontKeycap` 用于纯 ASCII 等宽键帽与快捷键微标）：
 
 | 常量 | 字号（DIP / sp） | 字重 | 用途与约束 |
 | --- | --- | --- | --- |
-| `FontWordHead` | `26` | 700（衬线） | 主窗口与词典详情主词头（硬下限 ≥26px） |
-| `FontPopupHead`（新增） | `24` | 700（衬线） | 划词弹窗与 Kotlin 悬浮卡片词头（统一替代 22 / 25f 散值） |
-| `FontPageTitle` | `20` | 600 | 一级页面标题；标题必须与当前选中项同名（修「通用」页顶写「偏好设置」） |
-| `FontSection` | `15` | 600 | 小节标题（「双解释义」「例句」「本次修改」等） |
-| `FontBody`（新增） | `14` | 400 | 长文阅读正文、译文主文本、例句正文（LineHeight 1.55–1.65） |
+| `FontWordHead` | `26` | 700（衬线） | 主窗口与词典详情主词头（硬下限 ≥26px，非 CJK 用 `TrackWordHead` 负字距） |
+| `FontPopupHead` | `24` | 700（衬线） | 划词弹窗与 Kotlin 悬浮卡片词头（非 CJK 用 `TrackPopupHead` 负字距） |
+| `FontPageTitle` | `20` | 600 | 一级页面标题（LineHeight `1.25`）；标题必须与当前选中项同名（修「通用」页顶写「偏好设置」） |
+| `FontSection` | `15` | 600 | 小节标题（LineHeight `1.35`，「双解释义」「例句」「本次修改」等） |
+| `FontBody` | `14` | 400 | 长文阅读正文、译文主文本、例句正文（LineHeight `1.55–1.65`，宽屏限制 `MeasureProse`） |
 | `FontControl` | `13` | 400（中文强制 400） | 按钮、输入框、列表主文案、导航项 |
 | `FontHelper` | `12`（由旧 12.5 改整数） | 400 | 辅助说明、音标、引擎耗时、键帽说明 |
-| `FontMicro` | `12` | 400（禁用 600/700 压字） | 徽标、词性标签、CEFR、行间成分标签（全端绝对下限） |
+| `FontMicro` | `12` | 400（禁用 600/700 压字） | 徽标、词性标签、CEFR、行间成分标签（所有含中文或可读正文文本的绝对下限） |
 | `FontIPASize` | `12` | 400 | 音标专用，紧跟词头左侧/下方 |
+| `FontKeycap` | `11` | 400（纯 ASCII 等宽） | **仅限 `Keycap` 与 tooltip 快捷键等纯 ASCII `fontMono` 键帽**，校准等宽字偏大的 x-height（约 `13px` 的 `0.85em`）；禁止用于中文、数字统计或常规标签 |
 
-字重红线：
-- **中文正文、列表、按钮文字一律 `FontWeight(400)`**（Android 对应 `Typeface.NORMAL`）；只有 `FontPageTitle` / `FontSection` 一级/二级标题与英文词头允许 600–700。
+字重、行宽、字距与数字红线：
+- **中文正文、列表、按钮文字一律 `FontWeight(400)`**（Android 对应 `Typeface.NORMAL`）；原因是 Windows 上 `Microsoft YaHei UI` 非可变字体，`450/500` 易回退或直接跳成发闷的 `700` 粗体。只有 `FontPageTitle` / `FontSection` 一级/二级标题与英文词头允许 `600–700`。
+- **行宽与断行**：长文正文/译文/释义限制 `MeasureProse`（`660px`，约中文 `40ic` / 英文 `60ch`）；标题启用 `.Balance()`，长文段落启用 `.Pretty()` 减少末尾孤字。
+- **动态字距（`LetterSpacing`）**：英文词头使用负字距 `TrackWordHead`（`-0.5` DIP ≈ `-0.02em`）/ `TrackPopupHead`（`-0.48` DIP），Android 词头 `letterSpacing = -0.02f`；纯大写 ASCII 小徽标（如 `UK`、`US`、CEFR `A1–C2`）使用正字距 `TrackBadge`（`0.7` DIP ≈ `+0.06em`）；**含 CJK 的文本一律保持 `0`，不压负字距**。
+- **等宽数字**：统计计数、进度、耗时延迟、日期与列表序号统一开启 `FontFeatures("tnum")`（Android `tnum`）。
 - **词性标签禁用粗体等宽代码字**：用 `FontMicro`（12px / 400）+ `TextSec`（或主题 `Accent`）呈现，可加中性浅底小胶囊（`SurfaceSubtle` 底、无四边粗框）。
 
 ## 5. 间距、圆角与热区
@@ -297,7 +301,7 @@
 2. 禁止多层套框：圆角纸面内再套圆角框、卡片内套带框修订卡、空态套双层描边盒；禁止同屏 >1 个投影元素。
 3. 禁止横向错位沙漏排版；桌面宽屏（≥960）禁纵向堆叠长文对照，窄弹窗（<720）与手机窄屏禁硬塞 50:50 左右双栏。
 4. 常规浅色主题禁暖灰底叠脏白块；`paper` 主题全屏禁出现任何 `#FFFFFF`（含 Kotlin 胶囊、微标、图标衬底）。
-5. 禁止任何 `<12px` / `<12sp` 字号、`x.5` 半像素字号、中文正文非 400 字重、词性粗体等宽字、词头 <26px（主窗口）或 <24px（窄弹窗/悬浮卡片）非衬线字。
+5. 禁止除纯 ASCII 等宽键帽 `FontKeycap`（11px）外的任何 `<12px` / `<12sp` 字号、禁止任何 `x.5` 半像素字号、中文正文非 400 字重、词性粗体等宽字、词头 <26px（主窗口）或 <24px（窄弹窗/悬浮卡片）非衬线字。
 6. 禁止在 `RichText` 内联子元素上调 `.Padding` / `.Radius` / `.Border` / `.Background`。
 7. 禁止组件内硬编码颜色（hex / `Color.parseColor` / `0x00...` 色值，允许白名单仅限 `theme.go`、Go `OverlayConfig` 默认兜底与 Kotlin `OverlayTheme.kt` 冷启动兜底色板——三处色值必须一致）。
 8. 禁止顶层符号 `¶` 充当导航图标、无文字无 tooltip 的图标按钮、可见文案与 `Label` 不一致。
@@ -313,7 +317,7 @@
 
 1. **扫描范围**：根目录全部非测试 `.go`（**不再跳过 `mobile_theme.go` 或任何 `mobile_*.go`**）+ `internal/androidlookup/android/*.kt`。
 2. **硬编码颜色守卫**：AST/正则检测非白名单文件中的 `ui.Hex("#` / `Color.parseColor("#` / `Color.rgb(` / 绘制用 `0x00` BGR 常量；`theme.go` 白名单内检查 `dark` 色值（`#0D1117`、`#161B22` 等）已清零；校验 `theme.go` 与 Kotlin 冷启动兜底 palette 的关键色值完全一致（防止两份兜底表漂移）。
-3. **字号与字重守卫**：AST 解析所有 `FontSize(...)` 常量实参（含常量引用解析）与 Kotlin `setTextSize(..., Nf)`，断言 **`12 <= N` 且 `N` 为整数**；检查 `FontWeight` 在正文/列表组件中不为 500+（标题/词头组件白名单豁免并注释理由）。
+3. **字号与字重守卫**：AST 解析所有 `FontSize(...)` 常量实参（含常量引用解析）与 Kotlin `setTextSize(..., Nf)`，断言 **`12 <= N` 且 `N` 为整数**（仅 `FontKeycap = 11` 例外，限纯 ASCII 等宽键帽/快捷键微标）；检查 `FontWeight` 在正文/列表组件中不为 500+（标题/词头组件白名单豁免并注释理由）。
 4. **框架契约守卫**：AST 链式调用检查 `RichText` 子节点（含链式 `.Text(...)` 构造表达式）不出现 `.Padding(`、`.Radius(`、`.Border(`、`.Background(`。
 5. **暗色守卫**：断言 `AccentTheme == "dark"` 经 `normalizeAccentTheme` 后必为 `"sky"`；源码中不存在 `newDarkAppTheme` 调用与 `OverlayThemes` 的 `dark` 分支。
 6. **长难句默认层守卫**：测试 `effectiveGrammarLayer` 对主窗口、笔记页、弹窗三种入口及零值/未知值输入一律返回 `grammarLayerBackbone`；测试弹窗 reset/save 流程包含 `grammarLayer` 字段；测试 `grammarInkFor` 全部角色在 `ListPane` 与 `Surface` 两底色上 `Over` 后文字 ≥4.5:1、线型 ≥3:1。

@@ -37,7 +37,7 @@
 [**前往 Releases 下载最新版 →**](https://github.com/thegreatjx/fastDictionary/releases/latest)
 
 - **Windows 绿色版**：`fastDictionary-vYYYY.MM.DD-win64.zip`，解压后双击 `fastDictionary.exe`，无需安装。
-- **Android 移动端**：`fastdictionary-1.10.0.apk`（arm64，debug 签名），支持系统长按 `PROCESS_TEXT` 翻译与下拉快捷磁贴单次弹窗（**无常驻悬浮球**，用完即收）。
+- **Android 移动端**：`fastdictionary-1.10.1.apk`（arm64，debug 签名），支持系统长按 `PROCESS_TEXT` 翻译与下拉快捷磁贴单次弹窗（**无常驻悬浮球**，用完即收）。
 - **校验文件**：同名的 `.sha256` 文件，用来确认下载完整。
 - Windows 版不写注册表、不提供 `setup.exe`；删除解压目录即可卸载。
 - Release 页面底部的 **Assets** 区域才是可执行程序；`Source code (zip/tar.gz)` 是源码，不是安装包。
@@ -48,7 +48,7 @@
 
 | 项目 | 现状 |
 | --- | --- |
-| 最新版本 | `v1.10.0` |
+| 最新版本 | `v1.10.1` |
 | 界面框架 | MyGo `v0.10.0` 原生 UI（Go，无 WebView） |
 | 运行平台 | Windows 10 / 11 x64、Android（arm64） |
 | 分发方式 | Windows 绿色版 zip / Android APK（debug 签名） |
@@ -199,7 +199,7 @@ cd fastDictionary
 .\build.ps1 -Package
 
 # 出包并指定版本号
-.\build.ps1 -Package -Version 1.10.0
+.\build.ps1 -Package -Version 1.10.1
 ```
 
 > `build.ps1 -Package` 会按 `scripts/ocr-deps.json` 校验模型与 DLL；缺失或哈希不符时直接失败，避免发出没有本地 OCR 的包。

@@ -227,6 +227,7 @@ func TestCrossPlatform_GoFontSizeLiteralsAreIntegerAtLeast12(t *testing.T) {
 			}
 			var val float64
 			var known bool
+			var isKeycap bool
 			switch arg := call.Args[0].(type) {
 			case *ast.BasicLit:
 				v, err := strconv.ParseFloat(arg.Value, 64)
@@ -236,11 +237,17 @@ func TestCrossPlatform_GoFontSizeLiteralsAreIntegerAtLeast12(t *testing.T) {
 			case *ast.Ident:
 				if v, ok := constants[arg.Name]; ok {
 					val, known = v, true
+					isKeycap = arg.Name == "FontKeycap"
 				}
 			}
-			if known && (val < 12 || val != math.Trunc(val)) {
+			// Contract updated per docs/DESIGN.md §4: FontKeycap (11px integer) is allowed exclusively for pure-ASCII mono keycaps/shortcuts.
+			minSize := 12.0
+			if isKeycap {
+				minSize = 11.0
+			}
+			if known && (val < minSize || val != math.Trunc(val)) {
 				pos := fset.Position(call.Pos())
-				t.Errorf("%s:%d: FontSize(%v) violates integer >=12px rule", pos.Filename, pos.Line, val)
+				t.Errorf("%s:%d: FontSize(%v) violates integer >=%vpx rule", pos.Filename, pos.Line, val, minSize)
 			}
 			return true
 		})

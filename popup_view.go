@@ -449,7 +449,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 							ui.Text(c, pos).Font(fontHeadword).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 						}
 					})
-					ui.Text(c, def).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62).Selectable()
+					ui.Text(c, def).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().Pretty().LineHeight(1.62).Selectable()
 				})
 			}
 			if dict.Exchange != "" {
@@ -465,7 +465,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 					ui.Row(c).Width(hangW).Justify(ui.End).Padding(1, 0, 0, 0).Shrink(0).Children(func() {
 						ui.Text(c, "网络").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 					})
-					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(13).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.55).Selectable()
+					ui.Text(c, strings.Join(dict.WebTrans, "；")).Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Grow(1).Wrap().LineHeight(1.55).Selectable()
 				})
 			}
 			if len(dict.Collins) > 0 {
@@ -476,7 +476,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 								if idx == 0 {
 									ui.Text(c, "双解").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 								} else {
-									ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(fontMono).FontFeatures("tnum").
+									ui.Text(c, fmt.Sprintf("%d.", idx+1)).Font(fontUI).FontFeatures("tnum").
 										FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 								}
 							})
@@ -485,7 +485,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 								if col.POS != "" {
 									line = col.POS + " · " + line
 								}
-								ui.Text(c, line).Font(fontUI).FontSize(13).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.55)
+								ui.Text(c, line).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.55)
 								if col.Example != "" {
 									ui.Text(c, col.Example).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.45)
 								}
@@ -523,7 +523,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 							ui.Row(c).Grow(1).AlignItems(ui.Stretch).Gap(Space2).Children(func() {
 								ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
 								ui.Column(c).Grow(1).Gap(2).Children(func() {
-									ui.Text(c, ex.En).Font(fontUI).FontSize(13).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.5)
+									ui.Text(c, ex.En).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.5)
 									ui.Text(c, ex.Zh).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted).Wrap().LineHeight(1.45)
 								})
 							})
@@ -539,7 +539,7 @@ func renderDictExplains(c *ui.Context, t *ui.Theme, dict *YoudaoDict, gdict *Dic
 					ui.Row(c).Width(hangW).Justify(ui.End).Padding(2, 0, 0, 0).Shrink(0).Children(func() {
 						ui.Text(c, e.POS).Font(fontHeadword).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 					})
-					ui.Text(c, e.Explain).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().LineHeight(1.62)
+					ui.Text(c, e.Explain).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Grow(1).Wrap().Pretty().LineHeight(1.62)
 				})
 			}
 		})

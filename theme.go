@@ -40,6 +40,7 @@ const (
 	FontHelper        float32 = 12
 	FontMicro         float32 = 12
 	FontIPASize       float32 = 12
+	FontKeycap        float32 = 11
 	SplitPaneMinWidth float32 = 720
 	IconSize          float32 = 16
 
@@ -47,6 +48,10 @@ const (
 	ControlColumn   float32 = 520
 	InputWidth      float32 = 240
 	ContentMaxWidth float32 = 760
+	MeasureProse    float32 = 660
+	TrackWordHead   float32 = -0.5
+	TrackPopupHead  float32 = -0.48
+	TrackBadge      float32 = 0.7
 	NavWidth                = 72
 	ListPaneWidth           = 272
 
@@ -449,11 +454,18 @@ func HelperText(c *ui.Context, t *ui.Theme, text string) ui.Element {
 		LineHeight(1.5).TextColor(at.TextSec).Wrap().MaxWidth(ControlColumn)
 }
 
+func headwordTracking(text string, track float32) float32 {
+	if containsCJK(text) {
+		return 0
+	}
+	return track
+}
+
 func PageTitle(c *ui.Context, t *ui.Theme, title, sub string) {
 	at := appTheme(t)
 	ui.Column(c).FillWidth().Gap(Space1).Children(func() {
 		ui.Text(c, title).Font(fontUI).FontSize(FontPageTitle).FontWeight(600).
-			LineHeight(1.35).TextColor(at.Text).Balance()
+			LineHeight(1.25).TextColor(at.Text).Balance()
 		if sub != "" {
 			HelperText(c, t, sub).MaxWidth(ContentMaxWidth)
 		}
@@ -463,11 +475,11 @@ func PageTitle(c *ui.Context, t *ui.Theme, title, sub string) {
 func SectionTitle(c *ui.Context, t *ui.Theme, text string) ui.Element {
 	at := appTheme(t)
 	return ui.Text(c, text).Font(fontUI).FontSize(FontSection).FontWeight(600).
-		LineHeight(1.45).TextColor(at.Text)
+		LineHeight(1.35).TextColor(at.Text)
 }
 
 func buttonLabel(c *ui.Context, at AppTheme, label string, color ui.Color) {
-	ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(500).
+	ui.Text(c, label).Font(fontUI).FontSize(FontControl).FontWeight(400).
 		TextColor(color).SingleLine()
 }
 
@@ -628,10 +640,10 @@ func PaperPane(c *ui.Context, t *ui.Theme) ui.Element {
 }
 
 func Keycap(c *ui.Context, at AppTheme, label string) ui.Element {
-	el := ui.Box(c).Height(22).Padding(0, 6).Radius(RadiusXS).
+	el := ui.Box(c).Height(24).Padding(0, 6).Radius(RadiusXS).
 		Background(at.SurfaceHover).Border(1, at.BorderCtrl).Center().Shrink(0)
 	el.Children(func() {
-		ui.Text(c, label).Font(fontMono).FontSize(12).FontWeight(400).
+		ui.Text(c, label).Font(fontMono).FontSize(FontKeycap).FontWeight(400).
 			TextColor(at.TextSec).SingleLine()
 	})
 	return el
@@ -734,7 +746,7 @@ func LongField(c *ui.Context, t *ui.Theme, label, desc string, control func() ui
 	ui.Box(c).FillWidth().Padding(Space4).Children(func() {
 		ui.Column(c).FillWidth().MaxWidth(ContentMaxWidth).Gap(Space2).Children(func() {
 			labelEl := ui.Text(c, label).Font(fontUI).FontSize(FontControl).
-				FontWeight(500).TextColor(at.TextSec)
+				FontWeight(400).TextColor(at.TextSec)
 			ctrl := control()
 			var captionEl ui.Element
 			if desc != "" {
@@ -1062,7 +1074,7 @@ func renderTipLabelRow(c *ui.Context, title, shortcut string, p chipTipStyle) {
 				Background(p.kbdBg).Border(1, p.kbdBorder).
 				Children(func() {
 					ui.Text(c, shortcut).Font(fontMono).FontFeatures("tnum").
-						FontSize(FontMicro).FontWeight(400).LineHeight(1.25).
+						FontSize(FontKeycap).FontWeight(400).LineHeight(1.25).
 						TextColor(p.kbdFg).SingleLine().MaxLines(1)
 				})
 		}

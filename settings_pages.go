@@ -104,7 +104,7 @@ func (a *app) pageGeneral(c *ui.Context, t *ui.Theme, cfg Config) {
 					status = "已就绪"
 					col = at.Accent
 				}
-				ui.Text(c, status).Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(col).SingleLine()
+				ui.Text(c, status).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(col).SingleLine()
 			})
 		})
 
@@ -296,8 +296,8 @@ func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
 							Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
 							ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 								ui.Box(c).Size(6, 6).Radius(3).Background(dotCol)
-								ui.Text(c, h.Engine).FontSize(FontHelper).FontWeight(600).TextColor(at.Text)
-								ui.Text(c, status).FontSize(FontMicro).TextColor(col).SingleLine()
+								ui.Text(c, h.Engine).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Text)
+								ui.Text(c, status).Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).TextColor(col).SingleLine()
 							})
 						})
 					}
@@ -392,8 +392,8 @@ func (a *app) pageTranslate(c *ui.Context, t *ui.Theme, cfg Config) {
 								ui.Box(c).Padding(4, 10).Radius(RadiusSM).
 									Background(at.SurfaceHover).Border(1, at.BorderSubtle).Children(func() {
 									ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-										ui.Text(c, item.Engine).FontSize(FontMicro).FontWeight(600).TextColor(at.Text)
-										ui.Text(c, status).FontSize(FontMicro).TextColor(col).SingleLine()
+										ui.Text(c, item.Engine).Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Text)
+										ui.Text(c, status).Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).TextColor(col).SingleLine()
 									})
 								})
 							}
@@ -761,7 +761,7 @@ func (a *app) aiTestField(sc *settingCard, t *ui.Theme, cfg Config) {
 	}
 	ui.Box(c).FillWidth().Padding(0, Space4, Space4, Space4).Children(func() {
 		ui.Box(c).FillWidth().Padding(Space2, Space3).Radius(RadiusSM).Background(bg).Children(func() {
-			ui.Text(c, state.msg).Font(fontMono).FontFeatures("tnum").
+			ui.Text(c, state.msg).Font(fontUI).FontFeatures("tnum").
 				FontSize(FontHelper).LineHeight(1.5).TextColor(ink).Wrap()
 		})
 	})
@@ -872,7 +872,7 @@ func (a *app) aiCacheRow(sc *settingCard, t *ui.Theme) {
 	c := sc.c
 	sc.Row("查询缓存", "翻译、生词提取与 AI 分析结果本地持久化缓存，相同文本复用零等待；改配置或点重新翻译自动刷新。", func() {
 		ui.Text(c, fmt.Sprintf("当前 %d 条", a.aiCacheCount())).
-			Font(fontMono).FontFeatures("tnum").FontSize(FontHelper).
+			Font(fontUI).FontFeatures("tnum").FontSize(FontHelper).
 			TextColor(t.TextMuted)
 		if DangerGhostButton(c, t, "清空查询缓存").Clicked() {
 			a.clearAICache()

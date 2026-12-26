@@ -120,17 +120,17 @@ func (a *app) renderMobileVocabDashboard(c *ui.Context, t *ui.Theme, at AppTheme
 
 			ui.Row(c).FillWidth().Padding(12, 14).Radius(RadiusTrack).Background(at.SurfaceSubtle).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(2).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d 天", sum.StreakDays)).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, fmt.Sprintf("%d 天", sum.StreakDays)).Font(fontUI).FontFeatures("tnum").FontSize(FontSection).FontWeight(600).TextColor(at.Text)
 					ui.Text(c, "连续打卡").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted)
 				})
 				ui.Box(c).Width(1).Height(28).Background(at.BorderHairline)
 				ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(2).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d 词", sum.TodayNewDone+sum.TodayReviewDone)).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Accent)
+					ui.Text(c, fmt.Sprintf("%d 词", sum.TodayNewDone+sum.TodayReviewDone)).Font(fontUI).FontFeatures("tnum").FontSize(FontSection).FontWeight(600).TextColor(at.Accent)
 					ui.Text(c, "今日已背").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted)
 				})
 				ui.Box(c).Width(1).Height(28).Background(at.BorderHairline)
 				ui.Column(c).Grow(1).AlignItems(ui.Center).Gap(2).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d", sum.MasteredTotal)).Font(fontUI).FontSize(FontSection).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, fmt.Sprintf("%d", sum.MasteredTotal)).Font(fontUI).FontFeatures("tnum").FontSize(FontSection).FontWeight(600).TextColor(at.Text)
 					ui.Text(c, "已标熟").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted)
 				})
 			})
@@ -146,7 +146,7 @@ func (a *app) renderMobileVocabDashboard(c *ui.Context, t *ui.Theme, at AppTheme
 							if sum.EstDaysRemaining > 0 {
 								meta += fmt.Sprintf(" · 约 %d 天学完", sum.EstDaysRemaining)
 							}
-							ui.Text(c, meta).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextSec)
+							ui.Text(c, meta).Font(fontUI).FontFeatures("tnum").FontSize(FontHelper).FontWeight(400).TextColor(at.TextSec)
 						})
 						changeBtn := ui.ButtonBase(c).Key("mdash-changebook").Height(mobileTouchTarget).Padding(0, 14).
 							Radius(RadiusSM).Background(at.Surface).Center().Shrink(0).Role(ui.RoleButton).Label("换词书")
@@ -180,11 +180,11 @@ func (a *app) renderMobileVocabDashboard(c *ui.Context, t *ui.Theme, at AppTheme
 					ui.Row(c).FillWidth().Gap(16).Children(func() {
 						ui.Column(c).Grow(1).Gap(2).Children(func() {
 							ui.Text(c, "今日新词").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted)
-							ui.Text(c, fmt.Sprintf("%d", sum.RemainingNew)).Font(fontUI).FontSize(FontPageTitle).FontWeight(600).TextColor(at.Text)
+							ui.Text(c, fmt.Sprintf("%d", sum.RemainingNew)).Font(fontUI).FontFeatures("tnum").FontSize(FontPageTitle).FontWeight(600).TextColor(at.Text)
 						})
 						ui.Column(c).Grow(1).Gap(2).Children(func() {
 							ui.Text(c, "今日复习").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted)
-							ui.Text(c, fmt.Sprintf("%d", sum.RemainingReview)).Font(fontUI).FontSize(FontPageTitle).FontWeight(600).TextColor(at.Accent)
+							ui.Text(c, fmt.Sprintf("%d", sum.RemainingReview)).Font(fontUI).FontFeatures("tnum").FontSize(FontPageTitle).FontWeight(600).TextColor(at.Accent)
 						})
 					})
 
@@ -398,7 +398,9 @@ func (a *app) renderMobileStudySession(c *ui.Context, t *ui.Theme, at AppTheme, 
 					})
 				}
 
-				ui.Text(c, card.Word).Font(fontHeadword).FontSize(FontWordHead).FontWeight(700).TextColor(at.Text).Wrap()
+				ui.Text(c, card.Word).Font(fontHeadword).FontSize(FontWordHead).FontWeight(700).
+					LineHeight(1.15).LetterSpacing(headwordTracking(card.Word, TrackWordHead)).
+					TextColor(at.Text).Wrap()
 
 				if card.Phonetic != "" {
 					phonBtn := ui.ButtonBase(c).Key("msess-phon").MinHeight(mobileTouchTarget).Padding(0, 12).

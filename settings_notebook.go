@@ -168,14 +168,14 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Column(c).FillWidth().Padding(Space3, 2, Space4, 2).Gap(Space2).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(Space3).Children(func() {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, kindLabel).Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.Accent).SingleLine()
+					ui.Text(c, kindLabel).Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.Accent).SingleLine()
 					if entry.Grammar != nil && len(entry.Grammar.Phrases) > 0 && !expanded {
 						ui.Text(c, fmt.Sprintf("%d 处短语", len(entry.Grammar.Phrases))).
-							Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
+							Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
 					}
 					if entry.Grammar != nil && len(entry.Grammar.Clauses) > 0 && !expanded {
 						ui.Text(c, fmt.Sprintf("%d 处从句", len(entry.Grammar.Clauses))).
-							Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
+							Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
 					}
 					if entry.Writing != nil && entry.Writing.Setting != "" && !expanded {
 						ui.Text(c, entry.Writing.Setting).Font(fontUI).FontSize(FontHelper).TextColor(at.TextMuted)
@@ -185,7 +185,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Children(func() {
 					if !entry.CreatedAt.IsZero() {
 						ui.Text(c, entry.CreatedAt.Format("2006-01-02")).
-							Font(fontMono).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
+							Font(fontUI).FontFeatures("tnum").FontSize(FontMicro).TextColor(at.TextMuted)
 					}
 
 					if GhostButton(c, t, expandLabel).Height(24).Padding(0, 6).Tooltip("展开或收起完整句法与批注").Clicked() {
@@ -237,7 +237,8 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 			})
 
 			ui.Row(c).FillWidth().Gap(Space2).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, entry.Source).Font(fontUI).FontSize(FontBody).FontWeight(400).TextColor(at.Text).Wrap().LineHeight(1.5).Grow(1)
+				ui.Text(c, entry.Source).Font(fontUI).FontSize(FontBody).FontWeight(400).
+					MaxWidth(MeasureProse).TextColor(at.Text).Wrap().Pretty().LineHeight(1.5).Grow(1)
 				if IconButton(c, t, iconSpeak, "朗读").Height(HeightCompact).Width(HeightCompact).Clicked() {
 					PlaySpeechLang(entry.Source, "", false)
 				}
@@ -248,7 +249,7 @@ func (a *app) pageNotebook(c *ui.Context, t *ui.Theme, cfg Config) {
 				if summary := notebookEntrySummary(entry); summary != "" {
 					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(2, 0, 0, 0).Children(func() {
 						ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
-						ui.Text(c, summary).Font(fontUI).FontSize(13).TextColor(at.TextSec).Wrap().LineHeight(1.55).Grow(1)
+						ui.Text(c, summary).Font(fontUI).FontSize(FontControl).TextColor(at.TextSec).Wrap().LineHeight(1.55).Grow(1)
 					})
 				}
 			} else {

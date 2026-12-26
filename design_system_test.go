@@ -23,6 +23,10 @@ func TestDesignSystemScale(t *testing.T) {
 	if FontPageTitle != 20 || FontControl != 13 || FontHelper != 12 || FontBody != 14 || FontPopupHead != 24 {
 		t.Errorf("字阶被改动：page=%v control=%v helper=%v body=%v popupHead=%v", FontPageTitle, FontControl, FontHelper, FontBody, FontPopupHead)
 	}
+	// Contract updated per docs/DESIGN.md §4: FontKeycap is calibrated to 11px integer for pure-ASCII monospace keycaps/shortcuts.
+	if FontKeycap != 11 {
+		t.Errorf("FontKeycap 应为 11px 整数（纯 ASCII 等宽键帽校准），得到 %v", FontKeycap)
+	}
 	for _, fs := range []float32{FontMicro, FontIPASize, FontHelper, FontControl, FontBody, FontSection, FontPageTitle, FontPopupHead, FontWordHead} {
 		if fs < 12 || fs != float32(int(fs)) {
 			t.Errorf("字号必须为 >=12 的整数，得到 %v", fs)

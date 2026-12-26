@@ -161,7 +161,10 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 	if h.dict != nil || h.gdict != nil {
 		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-				ui.Text(c, strings.TrimSpace(h.source)).Font(fontHeadword).FontSize(28).FontWeight(700).TextColor(at.Text).Grow(1).Selectable()
+				headText := strings.TrimSpace(h.source)
+				ui.Text(c, headText).Font(fontHeadword).FontSize(FontWordHead).FontWeight(700).
+					LineHeight(1.15).LetterSpacing(headwordTracking(headText, TrackWordHead)).
+					TextColor(at.Text).Grow(1).Selectable()
 				if IconButton(c, t, iconCopy, "复制单词").Clicked() {
 					mygo.Clipboard.WriteText(h.source)
 					a.mu.Lock()
@@ -207,7 +210,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 				ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(Space1, 0, 0, 0).Children(func() {
 					ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
 					ui.Row(c).Grow(1).AlignItems(ui.Center).Gap(Space2).Children(func() {
-						ui.Text(c, "速译").Font(fontUI).FontSize(FontHelper).FontWeight(600).TextColor(at.TextMuted).SingleLine()
+						ui.Text(c, "速译").Font(fontUI).FontSize(FontHelper).FontWeight(400).TextColor(at.TextMuted).SingleLine()
 						ui.Text(c, flattenTranslation(h.target)).Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextSec).Wrap().Grow(1).Selectable()
 						if IconButton(c, t, iconCopy, "复制译文").Clicked() {
 							mygo.Clipboard.WriteText(h.target)
@@ -226,7 +229,7 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 					ui.Box(c).Grow(1).Padding(Space2, Space3).Children(func() {
 						ui.Column(c).FillWidth().Gap(Space1).Children(func() {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
-								ui.Text(c, "AI 详释").Font(fontUI).FontSize(FontMicro).FontWeight(700).TextColor(at.Accent).SingleLine()
+								ui.Text(c, "AI 详释").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.Accent).SingleLine()
 								ui.Spacer(c).Grow(1)
 								if h.wordDetail != "" {
 									if IconButton(c, t, iconCopy, "复制详释").Clicked() {
@@ -240,9 +243,10 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 							})
 							switch {
 							case h.wordDetail != "":
-								ui.Text(c, h.wordDetail).Font(fontUI).FontSize(14).FontWeight(400).LineHeight(1.6).TextColor(at.Text).Wrap().Selectable()
+								ui.Text(c, h.wordDetail).Font(fontUI).FontSize(FontBody).FontWeight(400).LineHeight(1.6).
+									MaxWidth(MeasureProse).TextColor(at.Text).Wrap().Pretty().Selectable()
 							case h.wordDetailBusy:
-								ui.Text(c, "正在生成详细释义与口语用法…").Font(fontUI).FontSize(13).FontWeight(400).TextColor(at.TextMuted)
+								ui.Text(c, "正在生成详细释义与口语用法…").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.TextMuted)
 							}
 							if h.wordDetailErr != "" {
 								renderInlineErrorRow(c, t, at, h.wordDetailErr, func() {
@@ -268,8 +272,8 @@ func (a *app) renderHomeTranslateTab(c *ui.Context, t *ui.Theme, at AppTheme, cf
 		ui.Column(c).FillWidth().Gap(Space3).Children(func() {
 			ui.Column(c).FillWidth().Gap(Space2).Selectable().Children(func() {
 				for _, para := range splitDisplayParagraphs(h.target) {
-					ui.Text(c, para).Font(fontUI).FontSize(15).FontWeight(400).
-						TextColor(at.Text).LineHeight(1.7).Wrap()
+					ui.Text(c, para).Font(fontUI).FontSize(FontBody).FontWeight(400).
+						MaxWidth(MeasureProse).TextColor(at.Text).LineHeight(1.65).Wrap().Pretty()
 				}
 			})
 
@@ -312,7 +316,8 @@ func renderHomePhonePill(c *ui.Context, at AppTheme, tag, phone string, onSpeak 
 	b.Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 			if tag != "" {
-				ui.Text(c, tag).Font(fontUI).FontSize(FontMicro).FontWeight(500).TextColor(at.TextSec).SingleLine()
+				ui.Text(c, tag).Font(fontUI).FontSize(FontMicro).FontWeight(400).
+					LetterSpacing(headwordTracking(tag, TrackBadge)).TextColor(at.TextSec).SingleLine()
 			}
 			ui.Text(c, "/"+strings.Trim(phone, "/")+"/").Font(fontIPA).FontSize(FontIPASize).TextColor(at.TextMuted).SingleLine()
 			ui.Icon(c, iconSpeak).Size(12, 12).TextColor(at.TextSec)

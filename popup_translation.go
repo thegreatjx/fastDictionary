@@ -373,7 +373,9 @@ func (a *app) renderWordTranslationCard(c *ui.Context, t *ui.Theme, cfg Config, 
 	ui.Column(c).FillWidth().Gap(Space2+2).Padding(Space1, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Children(func() {
 			ui.Text(c, headText).Font(headFont).FontSize(FontPopupHead).
-				FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
+				FontWeight(700).LineHeight(1.2).
+				LetterSpacing(headwordTracking(headText, TrackPopupHead)).
+				TextColor(at.Text).Grow(1).Wrap()
 			copyIcon, copyTip := iconCopy, "复制原文"
 			if s.copiedMsg != "" {
 				copyIcon, copyTip = iconCheck, "已复制"
@@ -632,7 +634,9 @@ func (a *app) renderTranslationSource(c *ui.Context, t *ui.Theme, s snapshot) {
 		}
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(Space2).Padding(2, 2).Children(func() {
 			ui.Text(c, headText).Font(headFont).FontSize(FontPopupHead).
-				FontWeight(700).TextColor(at.Text).Grow(1).Wrap()
+				FontWeight(700).LineHeight(1.2).
+				LetterSpacing(headwordTracking(headText, TrackPopupHead)).
+				TextColor(at.Text).Grow(1).Wrap()
 			if renderIconButton(c, iconCopy, "复制原文", HeightIconMd, 14, false).Clicked() {
 				a.copyToClipboard(s.source)
 			}

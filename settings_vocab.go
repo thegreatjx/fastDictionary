@@ -111,12 +111,12 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 		ui.Column(c).FillWidth().Gap(Space4).Children(func() {
 			ui.Column(c).FillWidth().Gap(Space3).Padding(Space3, 0).Children(func() {
 				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-					ui.Text(c, "指令名称").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "指令名称").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.TextInput(c, &a.customizingAction.Name).FillWidth().Height(HeightControl).Radius(RadiusSM)
 				})
 
 				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-					ui.Text(c, "调用模型").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "调用模型").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					models := []string{"跟随全局（默认）"}
 					for _, m := range a.getAIModels(a.store.Get()) {
 						if m != "" && m != "跟随全局（默认）" {
@@ -149,7 +149,7 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 				})
 
 				ui.Column(c).FillWidth().Gap(Space1).Children(func() {
-					ui.Text(c, "自定义模型 ID（可选）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "自定义模型 ID（可选）").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.TextInput(c, &a.customizingAction.Model).FillWidth().Height(HeightControl).Radius(RadiusSM).Placeholder("留空则跟随全局默认模型")
 				})
 				ui.Box(c).FillWidth().Height(1).Background(at.BorderHairline)
@@ -157,7 +157,7 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 
 			ui.Column(c).FillWidth().Padding(Space2, 0).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "系统提示词（System Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "系统提示词（System Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.Spacer(c).Grow(1)
 					ui.Text(c, "指导 AI 的角色设定、专业规则与输出规范约定").Font(fontUI).FontSize(FontMicro).TextColor(at.TextMuted)
 				})
@@ -167,7 +167,7 @@ func (a *app) pageCustomActions(c *ui.Context, t *ui.Theme, cfg Config) {
 
 			ui.Column(c).FillWidth().Padding(Space2, 0).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "用户提示词（User Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(600).TextColor(at.Text)
+					ui.Text(c, "用户提示词（User Prompt）").Font(fontUI).FontSize(FontControl).FontWeight(400).TextColor(at.Text)
 					ui.Spacer(c).Grow(1)
 					ui.Row(c).Gap(Space1).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, "插入变量：").Font(fontUI).FontSize(FontMicro).FontWeight(400).TextColor(at.TextMuted)
@@ -507,12 +507,10 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(Space3).Children(func() {
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Grow(1).Wrap().Children(func() {
 					font := fontUI
-					size := float32(15)
 					if isWordEntry {
 						font = fontHeadword
-						size = 18
 					}
-					ui.Text(c, entry.Term).Font(font).FontSize(size).FontWeight(400).TextColor(at.Text).Wrap()
+					ui.Text(c, entry.Term).Font(font).FontSize(FontSection).FontWeight(400).TextColor(at.Text).Wrap()
 					if IconButton(c, t, iconSpeak, "朗读").Height(HeightCompact).Width(HeightCompact).Clicked() {
 						PlaySpeechLang(entry.Term, "", false)
 					}
@@ -541,7 +539,7 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 				})
 
 				ui.Row(c).Gap(Space2).AlignItems(ui.Center).Shrink(0).Children(func() {
-					ui.Text(c, entry.CreatedAt.Format("2006-01-02")).Font(fontMono).FontFeatures("tnum").
+					ui.Text(c, entry.CreatedAt.Format("2006-01-02")).Font(fontUI).FontFeatures("tnum").
 						FontSize(FontMicro).TextColor(at.TextMuted).SingleLine()
 					if isWordEntry {
 						label := "词卡"
@@ -598,14 +596,14 @@ func (a *app) pageVocabulary(c *ui.Context, t *ui.Theme, cfg Config) {
 			} else {
 				if entry.Definition != "" {
 					ui.Text(c, entry.Definition).Font(fontUI).FontSize(FontBody).FontWeight(400).
-						LineHeight(1.65).TextColor(at.Text).Wrap()
+						MaxWidth(MeasureProse).LineHeight(1.65).TextColor(at.Text).Wrap().Pretty()
 				}
 
 				if entry.Context != "" {
 					ui.Row(c).FillWidth().AlignItems(ui.Stretch).Gap(Space3).Padding(2, 0, 0, 0).Children(func() {
 						ui.Box(c).Width(2).Radius(1).Background(at.BorderCtrl).Shrink(0)
 						ui.Column(c).Grow(1).Gap(2).Children(func() {
-							ui.Text(c, entry.Context).Font(fontUI).FontSize(13).FontWeight(400).
+							ui.Text(c, entry.Context).Font(fontUI).FontSize(FontControl).FontWeight(400).
 								LineHeight(1.55).TextColor(at.TextSec).Wrap()
 							if entry.ContextTranslation != "" {
 								ui.Text(c, entry.ContextTranslation).Font(fontUI).FontSize(FontHelper).

@@ -505,7 +505,8 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Start).Gap(Space6).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(280).MaxWidth(472).Gap(Space4).Children(func() {
 			ui.Text(c, word).Font(fontHeadword).FontSize(FontWordHead).FontWeight(400).
-				LineHeight(1.15).TextColor(at.Text).SingleLine()
+				LineHeight(1.15).LetterSpacing(headwordTracking(word, TrackWordHead)).
+				TextColor(at.Text).SingleLine()
 
 			type phoneticBtn struct {
 				label string
@@ -644,12 +645,10 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 						}
 						btn.Children(func() {
 							col := at.TextSec
-							w := 400
 							if active {
 								col = at.Accent
-								w = 600
 							}
-							ui.Text(c, tb.label).Font(fontUI).FontSize(FontControl).FontWeight(w).
+							ui.Text(c, tb.label).Font(fontUI).FontSize(FontControl).FontWeight(400).
 								TextColor(col).SingleLine()
 						})
 						if btn.Clicked() {
@@ -704,12 +703,12 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 								Width(22).TextColor(at.TextMuted).SingleLine().Shrink(0)
 							if pos != "" {
 								ui.RichText(c,
-									ui.Span{Text: pos + "  ", Font: fontHeadword, Size: 14, Italic: true, Color: at.Accent},
+									ui.Span{Text: pos + "  ", Font: fontHeadword, Size: FontBody, Italic: true, Color: at.Accent},
 									ui.Span{Text: rest, Font: fontUI, Size: FontBody, Color: at.Text},
-								).LineHeight(1.65).Wrap().Grow(1)
+								).LineHeight(1.65).Wrap().Pretty().Grow(1)
 							} else {
 								ui.Text(c, rest).Font(fontUI).FontSize(FontBody).FontWeight(400).
-									LineHeight(1.65).TextColor(at.Text).Wrap().Grow(1)
+									LineHeight(1.65).TextColor(at.Text).Wrap().Pretty().Grow(1)
 							}
 						})
 					}
@@ -736,7 +735,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 									body = col.POS + " · " + body
 								}
 								ui.Text(c, body).Font(fontUI).FontSize(FontBody).FontWeight(400).
-									LineHeight(1.65).TextColor(at.Text).Wrap()
+									LineHeight(1.65).TextColor(at.Text).Wrap().Pretty()
 								if col.Example != "" {
 									ui.Text(c, col.Example).Font(fontUI).FontSize(FontControl).FontWeight(400).
 										LineHeight(1.55).TextColor(at.TextMuted).Wrap()
@@ -775,7 +774,7 @@ func (a *app) renderDictReadingPane(c *ui.Context, t *ui.Theme, at AppTheme, cfg
 							ui.Column(c).Grow(1).Gap(4).Children(func() {
 								ui.RichText(c, buildHighlightSpans(ex.En, word, at)...).
 									Font(fontUI).FontSize(FontBody).FontWeight(400).
-									LineHeight(1.7).TextColor(at.Text).Wrap()
+									LineHeight(1.7).TextColor(at.Text).Wrap().Pretty()
 								if ex.Zh != "" {
 									ui.Text(c, ex.Zh).Font(fontUI).FontSize(FontControl).FontWeight(400).
 										LineHeight(1.55).TextColor(at.TextSec).Wrap()
