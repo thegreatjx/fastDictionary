@@ -1,5 +1,33 @@
 # 更新日志
 
+## 1.10.1 — 2026-12-26（全端排版系统精修 · `FontKeycap` 11px 契约校准）
+
+### 变更
+
+- **设计规范与 Token 层收敛（`docs/DESIGN.md`、`AGENTS.md`、`theme.go`、`cross_platform_guard_test.go`、`design_system_test.go`）**：
+  - 新增 `MeasureProse = 660`、`TrackWordHead = -0.5`、`TrackPopupHead = -0.48`、`TrackBadge = 0.7` 与 `headwordTracking`（含 CJK 自动归零，避免中文负字距发挤）。
+  - 收紧标题行高（`PageTitle` `1.25`、`SectionTitle` `1.35`）；`buttonLabel` 与 `LongField` 标签字重统一为 `400`（并在 `DESIGN.md` 注明保留 Windows 非可变字体 `Microsoft YaHei UI` 中文 `400` 约束的原因）；`Keycap` 高度增至 `24` 防止降部贴边。
+  - 放开纯 ASCII 等宽键帽例外 `FontKeycap = 11`（仅限 `Keycap` 与 tooltip 快捷键微标），校准等宽字体偏大的 x-height；同步更新 `docs/DESIGN.md`、`AGENTS.md` 与 `TestCrossPlatform_GoFontSizeLiteralsAreIntegerAtLeast12`、`TestDesignSystemScale`。
+- **桌面端、移动端与悬浮卡片排版统一（`home.go`、`home_split.go`、`popup_translation.go`、`popup_view.go`、`actions.go`、`settings_*.go`、`mobile_*.go`、`OverlayCardView.kt`）**：
+  - 消除 `home.go`（`28`/`15`/`14`/`13`）、`popup_view.go`（`13`）、`actions.go`（`13`）、`settings_notebook.go`（`13`）、`settings_vocab.go`（`15`/`18`/`13`）中的散落硬编码字号，全部收敛至 `FontWordHead` / `FontSection` / `FontBody` / `FontControl`。
+  - 清理 `FontMicro` / `FontHelper` / `FontControl` 上的冗余 `500/600/700` 字重；移除含中文文案、日期和列表序号上的 `fontMono`，统一改为 `fontUI` + `FontFeatures("tnum")`。
+  - 长文译文、AI 详释、生词释义与笔记原文补齐 `MaxWidth(MeasureProse)` 与 `.Pretty()` 减少末尾孤字；英文词头（含 Kotlin `OverlayCardView` 非 CJK 词头）启用 `-0.02em` 负字距与紧凑行高；纯大写 ASCII 小徽标（`UK` / `US` / CEFR）启用正字距 `TrackBadge`；移动端与健康探针数值补齐 `tnum`。
+
+### 验证
+
+- `gofmt` / `go vet ./...` / `go build ./...`：全部通过。
+- 全量测试 `go test ./... -count=1`：`TOTAL=844 PASS=833 FAIL=0 SKIP=11`。
+- 桌面原生取证：`build/ui-evidence/v1.10.1-{home-sky,word-sky,home-paper,settings-sky}`（4 个视图人工核查通过，词头字距、`UK/US` 徽标正字距、暖纸底色与 400 字重层次清晰，无降部裁切）。
+- Android `arm64` 构建：`.\scripts\build-android.ps1 -Platform android/arm64` 编译打包通过（`1m 27s`）。
+
+### 分发
+
+- 源码提交：`4926fd7`
+- Windows 桌面端：`fastDictionary-v2026.12.26-win64.zip`（`71,537,037 bytes`；内含 `fastDictionary.exe` `18,736,128 bytes`，GUI 子系统已校验，桌面与开始菜单快捷方式已核对并启动）
+  - SHA256：`56D093490CF24619AA5F1315B56EAB9A8C169B7F59B0EBF6FA439EA4D4E80041`
+- Android 移动端：`fastdictionary-1.10.1.apk`（`35,820,561 bytes`，arm64，debug 签名；同步产物 `fastdictionary-1.10.1.aab` `24.2 MB`）
+  - SHA256：`4DD3E4F3A227AF26734ED6B40FAA72034D2763E134BEC67FC2C98115F0B98F2F`
+
 ## 1.10.0 — 2026-12-25（跨端 UI/UX 全面重构 · Phosphor 图标 · 清透暖纸 · 移除常驻悬浮球）
 
 ### 变更
